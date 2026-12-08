@@ -302,10 +302,10 @@ test('В пуле 30 событий, оплата смены меняет час
 test('Маршруты обходят мебель во всех офисах, в обе стороны и после расширения', () => {
   for (const variant of Object.keys(scenarios)) {
     for (const level of [1, 2, 3]) {
-      for (let frame = 0; frame <= 600; frame += 1) {
-        for (let worker = 0; worker < (level >= 2 ? 4 : 3); worker += 1) {
-          const [x, z] = crewPose(worker, frame / 600, frame * 10).position;
-          assert.ok(Math.abs(x) < 4.35 && Math.abs(z) < 3.12);
+      for (let shift = 0; shift < 3; shift += 1) for (let frame = 0; frame <= 600; frame += 1) {
+        for (let worker = 0; worker < level + 2; worker += 1) {
+          const [x, z] = crewPose(worker, frame / 600, frame * 10, shift).position;
+          assert.ok(x > -4.35 && x < (level === 3 ? 7.7 : 4.35) && Math.abs(z) < 3.12);
           for (const [a, b, width, depth] of officeObstacles(variant, level)) {
             const distance = Math.hypot(Math.max(0, Math.abs(x - a) - width / 2), Math.max(0, Math.abs(z - b) - depth / 2));
             assert.ok(distance >= .4, `${variant}, уровень ${level}, сотрудник ${worker}, кадр ${frame}`);

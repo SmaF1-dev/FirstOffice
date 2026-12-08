@@ -81,7 +81,7 @@ function plant(mesh, x, y, z, size = 1) {
 
 function person(scene, x, y, z, palette, pose = {}) {
   const { skin, shirt, hair, id } = palette;
-  const { sitting = false, facing = 0, stride = 0, talking = false, size = 1 } = pose;
+  const { sitting = false, facing = 0, stride = 0, talking = false, typing = 0, size = 1 } = pose;
   const mesh = new Mesh();
   const lift = sitting ? .88 : .83;
   const sway = stride ? Math.abs(stride) * .058 : 0;
@@ -96,7 +96,7 @@ function person(scene, x, y, z, palette, pose = {}) {
       mesh.box(hip, .09 + Math.max(0, step) * .07, step * .24, .20, .75, .20, '#414d53');
       mesh.box(hip, .028 + Math.max(0, step) * .10, .045 + step * .26, .22, .095, .28, '#e4dfc8');
     }
-    const gesture = talking && side > 0 ? .15 : 0;
+    const gesture = (talking && side > 0 ? .15 : 0) + typing * side * .055;
     const reach = sitting ? .21 : -.06 * step;
     mesh.box(side * .28, lift + sway + gesture, reach, .145, .31, .19, shirt);
     mesh.box(side * .28, lift - .04 + sway + gesture, reach + (sitting ? .16 : .07), .14, .12, .19, skin);
@@ -160,14 +160,14 @@ function workstation(mesh, x, z, variant, decorations) {
   }
 }
 
-const desks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90]];
-const seats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93]];
+const desks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90], [6.54, .50]];
+const seats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93], [6.54, 1.50]];
 const stations = {
   board: { anchor: [1.22, 2.23, -3.12], position: [.12, -1.77], facing: Math.PI },
   team: { anchor: [-1.77, 1.45, -.69], position: [-.44, .42], facing: -Math.PI / 2 },
-  laptop: { anchor: [1.50, 1.43, .58], position: [.16, 1.02], facing: Math.PI / 2 },
+  laptop: { anchor: [-1.72, .98, 2.10], position: [-.35, 1.77], facing: -Math.PI / 2 },
   shop: { anchor: [2.78, .85, -1.50], position: [1.79, -1.53], facing: Math.PI / 2 },
-  archive: { anchor: [-1.72, .70, 2.13], position: [-.35, 1.77], facing: -Math.PI / 2 },
+  archive: { anchor: [-1.65, 2.23, -3.12], position: [-1.65, -2.10], facing: Math.PI },
 };
 export const stationPosition = id => stations[id].position;
 export function directorRoute(from, to) {
@@ -193,33 +193,37 @@ const crewPaths = [
   [seats[1], [.87, 1.27], [.69, 1.45]],
   [[.12, -1.77], [.15, -.56], [.10, .40]],
   [seats[2], [2.20, 2.93], [1.07, 2.42]],
+  [seats[3], [5.16, 1.50], [5.16, .84]],
 ].map(path => {
   const lengths = path.slice(1).map(([x, z], i) => Math.hypot(x - path[i][0], z - path[i][1]));
   return { path, lengths, distance: lengths.reduce((sum, length) => sum + length, 0) };
 });
 
 export function officeObstacles(variant, level) {
-  const count = level >= 2 ? 3 : 2;
+  const count = level >= 3 ? 4 : level >= 2 ? 3 : 2;
   return [
     ...desks.slice(0, count).map(([x, z]) => [x, z, 1.85, .98]),
     ...seats.slice(0, count).map(([x, z]) => [x, z + chairBack, .52, .09]),
     [3.43, -2.80, 1.87, .93], [2.78, -1.50, .86, .55],
     [-4.12, 2.78, .6, .6], [4.31, -1.98, .6, .6],
-    ...(variant === 'lab' ? [[-2.72, 1.98, 1.96, 1.04], [-2.72, 1.62, 2.05, .15]]
-      : [[-3.12, 1.94, .92, 2.15], [-1.75, 2.13, .86, .86]]),
+    [-3.12, 1.94, .92, 2.15], [-1.75, 2.13, .86, .86],
+    ...(level >= 2 ? [[5.40, -2.78, .78, .79]] : []),
     ...(variant === 'social' ? [[4.01, -.02, .87, .58]] : []),
     ...(level < 2 ? [[3.46, 2.03, .81, .7], [4.06, 2.39, .81, .7]] : []),
   ];
 }
 
-export function crewPose(worker, progress, time) {
+export function crewPose(worker, progress, time, shift = 0) {
   const { path, lengths, distance } = crewPaths[worker];
-  if (progress === null || progress <= .10 || progress >= .94) {
-    return { position: path[0], sitting: worker !== 2, facing: worker === 2 ? .20 : Math.PI };
+  const resting = { position: path[0], sitting: worker !== 2, facing: worker === 2 ? .20 : Math.PI };
+  if (progress === null) return resting;
+  const crew = [[0, 1, 2, 3], [0, 2, 4], [1, 2, 3, 4]][shift % 3];
+  if (!crew.includes(worker) || progress <= .10 || progress >= .94) {
+    return { ...resting, typing: worker === 2 ? 0 : Math.sin(time / 72 + worker * 1.2) };
   }
   if (progress >= .45 && progress <= .66) {
-    const talking = (progress < .52 ? 0 : progress < .59 ? 2 : 1) === worker;
-    return { position: path.at(-1), facing: [1.6, -1.6, .27, -2.4][worker], talking };
+    const speaker = [[0, 2, 1], [2, 0, 4], [1, 2, 3]][shift % 3][progress < .52 ? 0 : progress < .59 ? 1 : 2];
+    return { position: path.at(-1), facing: [1.6, -1.6, .27, -2.4, 1.25][worker], talking: speaker === worker };
   }
   const returning = progress > .66;
   const movement = returning ? (.94 - progress) / .28 : (progress - .10) / .35;
@@ -238,22 +242,27 @@ export function crewPose(worker, progress, time) {
 
 function room(variant, director, state, poses, openWindow) {
   const mesh = new Mesh();
-  const wall = variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba';
-  mesh.box(0, -.40, 0, 9.6, .39, 7.08, '#718577');
-  mesh.box(0, -.16, 0, 9.65, .115, 7.12, '#a6a887');
-  mesh.box(0, -.055, 0, 9.6, .055, 7.08, '#e3b286');
-  const planks = ['#e7b888', '#eaba8c', '#e4b381', '#efc292', '#e1ae80'];
+  const marketWalls = { city: '#c2d6cf', region: '#ded0b9', home: '#bfc9e1', world: '#abc7c1' };
+  const wall = marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
+  const level = Math.min(3, state?.level ?? 1);
+  const extension = [0, 1.5, 3.35][level - 1];
+  const width = 9.6 + extension, offset = extension / 2;
+  mesh.box(offset, -.40, 0, width, .39, 7.08, '#718577');
+  mesh.box(offset, -.16, 0, width + .05, .115, 7.12, '#a6a887');
+  mesh.box(offset, -.055, 0, width, .055, 7.08, '#e3b286');
+  const planks = level === 3 ? ['#c4aa87', '#ccb18b', '#bea17c', '#d0b99b', '#c3ab91']
+    : ['#e7b888', '#eaba8c', '#e4b381', '#efc292', '#e1ae80'];
   for (let row = 0; row < 20; row += 1) {
     const z = -3.4 + row * .35;
     for (let segment = -1; segment < 5; segment += 1) {
       const left = Math.max(-4.75, -4.75 + segment * 2.34 + row % 3 * .79);
-      const right = Math.min(4.75, -4.75 + (segment + 1) * 2.34 + row % 3 * .79 - .018);
+      const right = Math.min(4.75 + extension, -4.75 + (segment + 1) * 2.34 + row % 3 * .79 - .018);
       if (right <= left) continue;
       mesh.box((left + right) / 2, .001, z, right - left, .018, .332, planks[(row * 3 + segment + 7) % planks.length]);
     }
   }
 
-  mesh.box(0, .015, -3.46, 9.6, 3.38, .19, wall);
+  mesh.box(offset, .015, -3.46, width, 3.38, .19, wall);
   if (openWindow) {
     for (const [left, right] of [[-3.375, -1.11], [.14, 3.435]]) {
       mesh.box(-4.7, .015, (left + right) / 2, .20, 3.38, right - left, '#f2e7cb');
@@ -263,9 +272,9 @@ function room(variant, director, state, poses, openWindow) {
   } else {
     mesh.box(-4.7, .015, .03, .20, 3.38, 6.81, '#f2e7cb');
   }
-  mesh.box(0, 3.38, -3.46, 9.64, .095, .24, '#e8e7d0');
+  mesh.box(offset, 3.38, -3.46, width + .04, .095, .24, '#e8e7d0');
   mesh.box(-4.7, 3.38, 0, .24, .095, 7.04, '#fff0d8');
-  mesh.box(0, .03, -3.33, 9.36, .15, .09, '#a1ac88');
+  mesh.box(offset, .03, -3.33, width - .24, .15, .09, '#a1ac88');
   mesh.box(-4.55, .03, .04, .09, .15, 6.69, '#c6b58d');
 
   if (openWindow) {
@@ -317,21 +326,8 @@ function room(variant, director, state, poses, openWindow) {
   plant(mesh, 3.89, 2.75, -2.86, .59);
   mesh.box(3.11, 2.75, -2.8, .53, .24, .40, '#dcc48d');
 
-  if (variant === 'lab') {
-    mesh.box(-2.68, .027, 1.96, 2.80, .10, 2.08, '#91a59a');
-    mesh.box(-2.72, .12, 1.98, 1.90, .82, .98, '#abb7a9');
-    mesh.box(-2.72, .93, 1.98, 1.96, .14, 1.04, '#5d7775');
-    for (const x of [-3.62, -1.84]) mesh.box(x, 1.06, 1.62, .096, 1.08, .10, '#72928b');
-    mesh.box(-2.72, 2.08, 1.62, 1.96, .14, .14, '#72928b');
-    mesh.box(-2.72, 1.79, 1.72, .39, .31, .29, '#3c5355');
-    mesh.lathe(-2.72, 1.66, 1.74, [[0, .084], [.13, .12]], '#445d60');
-    for (const [x, tint] of [[-3.1, '#e5ba77'], [-2.7, '#c88861'], [-2.3, '#d6a489']]) {
-      mesh.box(x, 1.08, 2.13, .31, .18, .29, tint);
-    }
-    mesh.box(-2.96, .29, 2.49, 1.03, .41, .05, '#e1e4c9');
-    mesh.box(-2.96, .41, 2.521, .43, .14, .025, '#62958c');
-  } else {
-    const seating = variant === 'social' ? ['#6b7e9c', '#839bb5', '#97b0c5', '#8ba5c1'] : ['#be714d', '#d88b60', '#efa371', '#e29767'];
+  {
+    const seating = variant === 'lab' ? ['#537e79', '#6b948b', '#80a69b', '#638880'] : variant === 'social' ? ['#6b7e9c', '#839bb5', '#97b0c5', '#8ba5c1'] : ['#be714d', '#d88b60', '#efa371', '#e29767'];
     mesh.box(-2.20, .026, 1.80, 2.68, .021, 2.13, '#d7c58e');
     mesh.box(-2.20, .051, 1.80, 2.53, .021, 1.98, '#ece1ab');
     for (let i = 0; i < 7; i += 1) mesh.box(-2.20, .073, 1.06 + i * .245, 2.47, .006, .06, '#e6d7a1');
@@ -342,7 +338,6 @@ function room(variant, director, state, poses, openWindow) {
     mesh.box(-3.17, .67, 2.49, .29, .28, .38, '#ebc773');
     mesh.lathe(-1.75, .08, 2.13, [[0, .19], [.48, .12]], '#98744e', 14);
     mesh.lathe(-1.75, .53, 2.13, [[0, .43], [.095, .43]], '#ad8560', 18);
-    mesh.box(-1.67, .625, 2.09, .29, .043, .22, '#648d81');
     mesh.lathe(-1.92, .63, 2.27, [[0, .07], [.13, .084]], '#f5e1bc');
   }
   plant(mesh, -4.12, .03, 2.78, 1.34);
@@ -350,9 +345,26 @@ function room(variant, director, state, poses, openWindow) {
 
   for (const [x, z] of desks.slice(0, 2)) workstation(mesh, x, z, variant, true);
   const pendingEvent = state?.phase === 'event';
-  mesh.box(1.83, 1.16, .58, .43, .035, .29, '#424e51');
-  mesh.box(1.83, 1.20, .46, .43, .25, .07, '#424e51');
-  mesh.box(1.83, 1.23, .503, .38, .18, .018, pendingEvent ? '#ff5553' : '#8bb5b0', true);
+  mesh.box(-1.70, .625, 2.05, .46, .035, .30, '#424e51');
+  mesh.box(-1.70, .65, 1.92, .46, .27, .07, '#424e51');
+  mesh.box(-1.70, .68, 1.96, .40, .20, .018, pendingEvent ? '#ff5553' : '#8bb5b0', true);
+  if (level >= 2) {
+    mesh.box(5.40, .05, -2.78, .78, 1.08, .79, '#637f78');
+    plant(mesh, 5.40, 1.13, -2.78, .85);
+    mesh.box(5.12, 2.18, -3.28, 1.38, .65, .07, '#728e85');
+    mesh.box(5.12, 2.22, -3.23, 1.30, .56, .035, '#e0e9d6');
+    for (let i = 0; i < 4; i += 1) mesh.box(4.72 + .26 * i, 2.30, -3.20, .13, .11 + i * .07, .025, '#96ad9b');
+  }
+  if (level === 3) {
+    mesh.box(6.70, .025, .68, 2.76, .031, 2.56, '#b0c7bc');
+    mesh.box(6.79, 1.26, -3.28, 1.72, 1.6, .08, '#6d8c85');
+    mesh.box(6.79, 1.31, -3.23, 1.57, 1.49, .04, '#cfe8e4');
+    mesh.box(6.79, 1.31, -3.20, .055, 1.49, .04, '#6d8c85');
+    workstation(mesh, ...desks[3], variant, true);
+    chair(mesh, ...seats[3]);
+    const [x, z] = poses[4].position;
+    person(mesh, x, .025, z, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }, poses[4]);
+  }
   const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
   const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
   for (const [x, z] of seats.slice(0, 2)) chair(mesh, x, z);
@@ -500,10 +512,11 @@ export function makeOffice(canvas, pins, speech) {
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
     }
-    const zoom = Math.min(width / 12.6, height / 9.8);
+    const expansion = Math.max(0, Math.min(3, settings.state?.level ?? 1) - 1);
+    const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35));
     const center = [-width * .005, -height * .12];
     const progress = started === null ? null : Math.min(1, time / settings.duration);
-    const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time));
+    const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
     if (progress === null) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
     const mesh = room(settings.scenario, settings.director, settings.state, poses, openWindow);
     drawMesh(mesh.faces, width, height, zoom, center, ratio);
@@ -512,14 +525,20 @@ export function makeOffice(canvas, pins, speech) {
       pin.style.left = `${width / 2 + center[0] + dot(point, X) * zoom}px`;
       pin.style.top = `${height / 2 - center[1] - dot(point, Y) * zoom}px`;
     }
-    const speaker = poses.findIndex(pose => pose.talking);
+    const staffCount = expansion + 3;
+    const speaker = poses.slice(0, staffCount).findIndex(pose => pose.talking);
     speech.hidden = speaker < 0;
     if (speaker >= 0) {
       const [x, z] = poses[speaker].position;
       const head = [x, 2.17, z];
       speech.style.left = `${width / 2 + center[0] + dot(head, X) * zoom}px`;
       speech.style.top = `${height / 2 - center[1] - dot(head, Y) * zoom}px`;
-      speech.textContent = ['Первая задача готова!', 'Проверю перед сдачей.', 'Сверим план.'][speaker];
+      const lines = [
+        ['Первая задача готова!', 'Проверю перед сдачей.', 'Сверим план.', 'Собрал материалы.'],
+        ['Нашёл, что поправить.', 'Сверяю часы.', 'Посмотри на этот вариант.', 'Готово.', 'Заберу эту задачу.'],
+        ['Закончил работу.', 'Проверка готова!', 'Можно отправлять.', 'Отправляю заказ.', 'Сохраняю отчёт.'],
+      ];
+      speech.textContent = lines[(settings.state?.index ?? 0) % 3][speaker];
     }
   }
   function animate(time) {

@@ -1,3 +1,4 @@
+import { portrait } from './portrait.js';
 import { directors, scenarios, countries, growth, national, foreignExample } from './scenarios.js';
 import {
   acceptGrant, buyEquipment, commitInvestment, equipmentStatus, finishAnimation, inspectPlan, investmentForecast, launch, newGame,
@@ -169,11 +170,7 @@ function officeAction(phase) {
   return button(action[0], action[1], { className: 'primary', glyph: 'arrow' });
 }
 
-function portrait(director) {
-  return `<span class="portrait ${director.id}" style="--skin:${director.skin};--hair:${director.hair};--shirt:${director.shirt}">
-    <i class="portrait-shadow"></i><i class="portrait-body"></i><i class="portrait-neck"></i><i class="portrait-head"></i><i class="portrait-hair"></i><i class="portrait-face"></i>
-  </span>`;
-}
+
 
 function controlView() {
   const phase = game?.phase;

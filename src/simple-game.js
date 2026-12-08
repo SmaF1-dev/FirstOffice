@@ -1,7 +1,9 @@
 import {
-  buyLesson, developmentTree, exchangeTokens, finishShift, lessons, locationNames, newCampaign, newProfile,
-  nextShift, remainingShifts, settleShift, shiftDetails, startShift, takeEvent, tokenPackCost, useDemo,
+  buyLesson, developmentDetails, exchangeTokens, finishShift, launchPlan, lessons, locationNames, manualTokens, newCampaign, newProfile,
+  nextShift, settleShift, shiftDetails, stageEvent, startShift, takeEvent, tokenPackCost, useDemo, worldReserve,
 } from './campaign.js';
+import { allocationScore, allocationTable } from './bellman.js';
+import { portrait } from './portrait.js';
 import { directors, scenarios } from './scenarios.js';
 import { enteringColumns, leavingRows, pivotFrames, preferredPivot, ratios, tableauPlan } from './tableau.js';
 import { vertices } from './optimization.js';
@@ -35,10 +37,12 @@ const saveGame = campaign => save({ ...profile, campaign });
 let company = game()?.company ?? 'studio';
 let director = game()?.director ?? 'lera';
 let view = '';
-let horizon = 3;
-let inspected = '';
+let developmentStep = 0;
+let draft = [null, null, null];
+let remainder = 4;
 let note = '';
 let pivotDisplay = null;
+let lastCalculation = null;
 let demoTimer;
 let releaseTimer;
 let audio;
@@ -72,14 +76,17 @@ function paintOffice() {
   const active = !!current;
   const phase = current?.phase;
   const sceneState = active ? {
-    phase, level: current.chapter ? 2 : 1, index: current.shift, upgraded: !!current.rental,
+    phase, level: current.chapter + 1, market: current.location, index: current.shift, upgraded: !!current.rental,
     equipment: current.rental ? { id: current.rental === 'check' ? 'bench' : 'tools', ready: 0 } : null,
     result: current.bankrupt ? { id: 'bankrupt' } : null,
   } : null;
+  dialog.classList.toggle('no-motion', !settings.motion);
   $('#office').dataset.company = company;
+  $('#office').dataset.level = sceneState?.level ?? 1;
+  $('#office').dataset.market = current?.location ?? 'university';
   $('#office').classList.toggle('closed', !!current?.bankrupt);
   $('#topbar').innerHTML = `<div class="brand"><span class="brand-icon">${icon('office', 23)}</span><strong>Первый офис</strong></div>
-    <nav aria-label="Разделы игры">${active ? button('Развитие', 'development', '', 'simple-nav') + button('Смены', 'archive', '', 'simple-nav') : ''}</nav>
+    <nav aria-label="Разделы игры">${active ? button('Развитие', 'development', '', 'simple-nav') + button('Разбор смен', 'archive', '', 'simple-nav') : ''}</nav>
     <div class="top-tools">${button(icon(settings.sound ? 'sound' : 'mute', 17) + '<span class="visually-hidden">Звук</span>', 'sound', '', 'icon-button', false, settings.sound)}
       <div class="cash-pill">${icon('cash', 18)}<span><small>КАССА</small><strong>${money(current?.cash ?? 0)}</strong></span></div></div>`;
   $('#workspace-heading').innerHTML = `<div><p class="eyebrow"><span></span>${scenarios[company].kind}</p><h1>${scenarios[company].name}</h1></div>
@@ -88,9 +95,9 @@ function paintOffice() {
   officePin('#team-pin', phase === 'production', 'work', 'Команда', 'team');
   officePin('#laptop-pin', phase === 'event', 'event', 'Новое событие', 'mail');
   officePin('#shop-pin', active, 'store', 'Жетоны', 'cash');
-  officePin('#archive-pin', active && phase !== 'running', 'archive', 'Смены', 'flag');
+  officePin('#archive-pin', active && current.history.length > 0 && phase !== 'running', 'archive', 'Разбор смен', 'flag');
   $('#office-caption').innerHTML = `<span>${active ? locationNames[current.location] : 'Новая компания'}</span>
-    <span>${phase === 'running' ? '<i class="pulse"></i> Команда работает' : ''}</span>`;
+    <span>${phase === 'running' ? '<i class="pulse"></i> Команда работает' : active ? (current.chapter + 2) + ' в команде' : ''}</span>`;
   $('#metrics').innerHTML = `<article><span class="metric-icon sage">${icon('play', 17)}</span><div><small>Автопоказы</small><strong>${current?.demos ?? 3}</strong></div></article>
     <article><span class="metric-icon sand">${icon('cash', 17)}</span><div><small>Жетоны</small><strong>${profile.tokens}</strong></div></article>`;
   const action = {
@@ -102,7 +109,7 @@ function paintOffice() {
     ${button(settings.motion ? 'Анимация вкл.' : 'Анимация выкл.', 'motion', '', 'text-button motion', false, settings.motion)}
     ${button('Магазин жетонов', 'store', '', 'text-button')}`;
   office({ scenario: company, director: directors.find(person => person.id === director), state: sceneState,
-    animated: phase === 'running' && settings.motion, duration: 1750 });
+    animated: phase === 'running' && settings.motion, duration: 3100 });
 }
 
 function layout(title, label, body, foot = '') {
@@ -151,47 +158,71 @@ function setup() {
     <div class="simple-choices">${Object.values(scenarios).map(item =>
       button(`<strong>${item.name}</strong><small>${item.kind}</small>`, 'company', item.id, 'simple-choice', false, item.id === company)).join('')}</div>
     <div class="simple-persons">${directors.map(item =>
-      button(item.name, 'director', item.id, 'secondary', false, item.id === director)).join('')}</div>
-    <p class="simple-callout">У вас $5 000 и две работы. Выберите, во что вложиться, а затем распределите часы команды.</p>`,
+      button(portrait(item) + `<span class="director-label">${item.name}</span><span class="choice-dot"></span>`, 'director', item.id, 'director', false, item.id === director)).join('')}</div>
+    <p class="simple-callout">Грант $5 000 поможет открыть офис и провести первые смены.</p>`,
     button('Получить грант', 'start', '', 'primary'));
 }
 
-function continuations(branch) {
-  if (!branch?.child?.remaining) return branch?.child ? [[branch]] : [];
-  const next = branch.child.branches.filter(option => option.value !== null && option.value === branch.child.value);
-  return next.flatMap(option => continuations(option).map(path => [branch, ...path]));
+function clearDevelopment() {
+  developmentStep = 0;
+  draft = [null, null, null];
+  remainder = 4;
 }
 
 function development() {
   const current = game();
-  if (!current || current.phase !== 'development') {
-    return layout('Развитие', 'ОФИС', '<p>Эта смена уже открыта. Продолжите работу с командой.</p>', button('К команде', 'work', '', 'primary', current?.phase !== 'production'));
+  const { rewards, titles, cost, rate } = developmentDetails(current);
+  const table = allocationTable(rewards);
+  const label = locationNames[current.location].toUpperCase();
+  const plan = current.development?.findLast(item => item.location === current.location);
+  if (current.phase !== 'development') {
+    return layout('Развитие', label, plan ? `<div class="bellman-path">${titles.map((title, i) =>
+      `<div><strong>${title}</strong><b>${plan.plan[i]} пак.</b><small>+${rewards[i][plan.plan[i]]} очк.</small></div>`).join('')}</div>
+      <p class="simple-callout">Развитие принесло ${signed(plan.profit)}. План: ${plan.score} из ${plan.value} очков.</p>`
+      : '<p>Решения по развитию открываются при переходе на новый рынок.</p>');
   }
-  const tree = developmentTree(current, horizon);
-  const chosen = tree.branches.find(branch => branch.action.id === inspected);
-  const paths = chosen ? continuations(chosen) : [];
-  const details = shiftDetails(current);
-  const tie = tree.branches.filter(branch => branch.value !== null && branch.value === tree.value).length > 1;
-  const guidance = current.chapter === 0 && current.shift === 0 ? (tree.remaining === 1
-    ? 'Теперь посмотрите на три смены. За это время покупка может окупиться.'
-    : 'Сравните одну смену и три. Откройте вариант, чтобы увидеть, из каких смен сложилась сумма.') : '';
-  return layout('Развитие', locationNames[current.location].toUpperCase(),
-    `<div class="simple-toolbar"><span>Зарплата ${money(details.salary)} за смену</span>
-      <div class="segmented" aria-label="Горизонт">${Array.from({ length: remainingShifts(current) }, (_, i) =>
-        button(i === 0 ? '1 смена' : `${i + 1} смены`, 'horizon', i + 1, '', false, i + 1 === tree.remaining)).join('')}</div></div>
-    <div class="simple-choices investment-choices">${tree.branches.map(branch => button(
-      `<strong>${branch.action.title}</strong><b>${branch.value === null ? 'Не хватает денег' : signed(branch.value - current.cash)}</b>
-      <small>${branch.action.id === 'hold' ? 'Без расходов сегодня' : money(branch.action.cost) + ' · +3 ч за смену до конца этапа'}</small>`,
-      'inspect', branch.action.id, 'simple-choice', false, inspected === branch.action.id)).join('')}</div>
-    ${guidance ? `<p class="simple-callout">${guidance}</p>` : ''}
-    ${chosen ? `<div class="simple-path">${paths.map(path => `<div class="simple-path-row">${path.slice().reverse().map((branch, i) => `<div>
-      <small>${i === 0 ? 'Финал' : 'Раньше'}</small><strong>${branch.action.title}</strong>
-      <b>${money(branch.outcome.state.cash)}</b></div>`).join('')}</div>`).join('')}</div>
-      ${chosen.value === null ? `<p class="simple-callout">В одной из смен денег не хватает на зарплату.</p>` : ''}
-      ${tie && chosen.value === tree.value ? '<p class="simple-callout">На этом сроке разные вложения дают одинаковую прибыль.</p>' : ''}` : ''}
+  const columns = ['А', 'Б', 'В'];
+  const rules = ['0 или от 2', 'от 1', 'от 0'];
+  const remaining = 4 - draft.reduce((sum, units) => sum + (units ?? 0), 0);
+  const score = allocationScore(rewards, draft);
+  const middle = table[1][remainder];
+  const guide = current.chapter === 0 ? [
+    `Начните с конца: один оставшийся пакет в «${titles[2]}» приносит ${rewards[2][1]} очка. Для других остатков берите числа из таблицы.`,
+    'Теперь найдите, сколько Б и В могут заработать вместе. Сложите их очки и выберите лучший вариант.',
+    'Решите, сколько пакетов отдать А. К очкам за А прибавьте отдачу от оставшихся пакетов у Б и В.',
+  ][developmentStep] : ['Отдача последнего направления.', 'Сравните продолжения для оставшихся пакетов.',
+    'Распределите четыре пакета между направлениями.'][developmentStep];
+  return layout('Развитие', label, `
+    <div class="simple-toolbar"><strong>4 пакета на развитие</strong><span>Вход ${money(cost)} · 1 очко = ${money(rate)}</span></div>
+    <div class="tableau-scroll"><table class="bellman-table"><thead><tr><th>Пакеты</th>${titles.map((title, i) =>
+      `<th>${columns[i]}. ${title}<small>${rules[i]}</small></th>`).join('')}</tr></thead>
+      <tbody>${Array.from({ length: 5 }, (_, units) => `<tr><th>${units}</th>${rewards.map((row, i) =>
+        `<td${i === 2 && developmentStep === 0 ? ' class="bellman-lit"' : ''}>${i === 0 && units === 1 || i === 1 && units === 0 ? '·' : row[units]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="simple-callout">${guide}</p>
+    ${current.chapter === 1 && developmentStep === 2 ? `<small>Мировой рынок: от 18 очков и ${money(worldReserve)} в кассе после смен.</small>` : ''}
+    ${developmentStep === 1 ? `<div class="simple-toolbar"><strong>Осталось пакетов</strong><div class="segmented" aria-label="Остаток">${[1, 2, 4].map(left =>
+      button(left, 'remainder', left, '', false, remainder === left)).join('')}</div></div>
+      <div class="simple-choices bellman-options">${middle.choices.map(choice => button(
+        `<strong>Б: ${choice.units} · В: ${remainder - choice.units}</strong><small>${choice.income} + ${choice.future} очк.</small>`,
+        'check-development', choice.units, 'simple-choice')).join('')}</div>` : ''}
+    ${developmentStep === 2 ? `<div class="bellman-path">${[0, 1, 2].map(i => {
+      const earlier = draft.slice(0, i);
+      const left = 4 - earlier.reduce((sum, units) => sum + (units ?? 0), 0);
+      const ready = earlier.every(units => units !== null);
+      const choices = ready ? table[i][left]?.choices ?? [] : [];
+      return `<div><strong>${titles[i]}</strong><div class="segmented" aria-label="${titles[i]}">${choices.map(choice =>
+        button(choice.units, 'allocate', `${i}:${choice.units}`, '', false, draft[i] === choice.units)).join('')}</div>
+        <small>${draft[i] === null ? (ready ? 'Выберите пакеты' : 'Ждёт предыдущего выбора') : '+' + rewards[i][draft[i]] + ' очк.'}</small></div>`;
+    }).join('')}</div>
+      ${draft[0] !== null ? `<details class="simple-rules"><summary>Как считается продолжение</summary>
+        <div class="bellman-path"><div><strong>А: ${draft[0]} пак.</strong><b>${rewards[0][draft[0]]} очк.</b></div>
+          <div class="bellman-branch">${table[1][4 - draft[0]].choices.map(branch =>
+            `<div><strong>Б: ${branch.units} пак.</strong><small>${branch.income} очк.</small></div>
+             <div><strong>В: ${4 - draft[0] - branch.units} пак.</strong><small>${branch.future} очк.</small></div>`).join('')}</div></div></details>` : ''}
+      <p class="simple-callout">${score === null ? 'Осталось распределить: ' + remaining : `План: ${score} очк. · Касса ${signed(score * rate - cost)}${current.chapter === 0 ? ' · ' + (draft[0] >= 2 ? 'Регион' : 'Город') : ''}`}</p>` : ''}
     ${note ? `<p class="feedback" role="status">${note}</p>` : ''}`,
-    chosen ? button(chosen.action.id === 'hold' ? 'Работать с текущей командой' : 'Купить и открыть смену', 'invest', chosen.action.id,
-      'primary', chosen.action.id !== 'hold' && current.cash - chosen.action.cost < details.salary) : '');
+    developmentStep === 0 ? button('Дальше: посчитать для Б и В', 'development-step', '', 'primary')
+      : developmentStep === 2 ? button('Подтвердить план', 'invest', '', 'primary', score === null) : '');
 }
 
 function pointGraph(plan, hours, trace) {
@@ -216,15 +247,18 @@ function work() {
   const display = pivotDisplay?.tableau ?? active.tableau;
   const plan = tableauPlan(active.tableau);
   const complete = !pivotDisplay && plan.optimal;
+  const launch = launchPlan(current);
+  const teaching = !current.history.length || active.mode === 'demo';
   const manual = active.mode === 'manual';
   const stage = pivotDisplay ? 'Заполняем таблицу' : complete ? 'Готово. План приносит наибольшую выручку.'
     : active.column === null ? '1. Выберите отрицательное число в строке «Выручка».'
       : active.row === null ? '2. Выберите строку с самым маленьким отношением.'
         : !active.pivot ? '3. Нажмите ячейку на пересечении строки и столбца.'
           : '4. Пересчитайте таблицу.';
-  const guidance = pivotDisplay?.operation === 'normalize' ? 'Делим опорную строку на ' + number(pivotDisplay.divisor) + '.'
-    : !pivotDisplay ? stage : pivotDisplay.factor === 0 ? 'В этой строке уже стоит ноль.'
-      : `${pivotDisplay.factor > 0 ? 'Вычитаем' : 'Прибавляем'} опорную строку, умноженную на ${number(Math.abs(pivotDisplay.factor))}.`;
+  const step = pivotDisplay ?? lastCalculation;
+  const guidance = step?.operation === 'normalize' ? 'Делим опорную строку на ' + number(step.divisor) + '.'
+    : !step ? stage : step.factor === 0 ? 'В этой строке уже стоит ноль.'
+      : `${step.factor > 0 ? 'Вычитаем' : 'Прибавляем'} опорную строку, умноженную на ${number(Math.abs(step.factor))}.`;
   const waiting = !manual || !!pivotDisplay || complete;
   const ratiosText = active.column === null ? [] : ratios(active.tableau, active.column);
   const ratioText = row => ratiosText[row] === null ? '—'
@@ -238,11 +272,19 @@ function work() {
       ? button(number(value), clickableColumn ? 'column' : 'pivot', clickableColumn ? column : `${row}:${column}`, 'tableau-selector', waiting)
       : number(value)}</td>`;
   };
-  const whole = plan.quantities.every(value => Math.abs(value - Math.round(value)) < 1e-8);
+  const rowLabel = row => row === 2 ? 'Выручка' : `Строка ${row + 1}`;
+  const calculation = step ? `<div class="simplex-calculation" role="status"><strong>${rowLabel(step.row)}</strong>
+    <span>${guidance}</span><div class="calculation-cells">${step.tableau.rows[step.row].map((value, column) => {
+      const old = step.before[column];
+      const expression = step.operation === 'normalize' ? `${number(old)} ÷ ${number(step.divisor)}`
+        : `${number(old)} − (${number(step.factor)} × ${number(step.normalized[column])})`;
+      return `<div style="--cell-delay:${column * 150}ms"><small>${column === 4 ? 'Итог' : names[column]}</small>
+        <b>${expression} = ${number(value)}</b></div>`;
+    }).join('')}</div></div>` : '';
   return layout('Симплекс', 'ПЛАН СМЕНЫ',
     `<div class="simple-toolbar"><span>Разработка ${details.hours[0]} ч · Проверка ${details.hours[1]} ч</span>
       ${button(`Автопоказ · ${current.demos}`, 'demo', '', 'secondary small-button', !current.demos || waiting)}</div>
-    <p class="simple-callout" aria-live="polite">${guidance}</p>
+    ${teaching && !pivotDisplay ? `<p class="simple-callout" aria-live="polite">${stage}</p>` : ''}
     <div class="tableau-layout"><div class="tableau-scroll"><table class="simple-tableau"><thead><tr><th>Базис</th>
       ${names.map(name => `<th>${name}</th>`).join('')}<th>Итог</th><th>Отношение</th></tr></thead><tbody>
       ${display.rows.map((values, row) => `<tr class="${row === 2 ? 'objective' : ''}">
@@ -251,20 +293,22 @@ function work() {
           ? button(ratioText(row), 'row', row, 'tableau-selector', waiting || active.row !== null)
           : '—'}</td></tr>`).join('')}
       </tbody></table></div><div>${pointGraph(plan, details.hours, active.trace ?? [plan.quantities])}</div></div>
-    <div class="shift-summary"><span>Продукт <strong>${number(plan.quantities[0])}</strong></span><span>Заказы <strong>${number(plan.quantities[1])}</strong></span>
-      <span>Выручка <strong>${money(plan.revenue)}</strong></span><span>Прибыль <strong>${signed(plan.revenue - details.salary)}</strong></span></div>
+    ${calculation}<div class="shift-summary"><span>Продукт <strong>${launch.point[0]}</strong></span><span>Заказы <strong>${launch.point[1]}</strong></span>
+      <span>Выручка <strong>${money(launch.sales)}</strong></span><span>Прибыль <strong>${signed(launch.profit)}</strong></span></div>
     ${note ? `<p class="feedback" role="status">${note}</p>` : ''}
-    ${complete && manual ? '<p class="simple-callout">За этот ручной расчёт получите 1 жетон после запуска смены.</p>' : ''}
+    ${complete && manual && !active.mistakes ? '<p class="simple-callout">Точный расчёт вручную принесёт 2 жетона.</p>' : ''}
     <details class="simple-rules"><summary>Откуда числа</summary><p>Продукт занимает 2 ч разработки и 1 ч проверки, оплата ${money(details.prices[0])}.
     Заказ занимает 1 ч разработки и 2 ч проверки, оплата ${money(details.prices[1])}. Зарплата ${money(details.salary)} за смену.</p>
     <p>Базис показывает, что сейчас считывается из столбца «Итог». В начале это свободные часы.</p></details>`,
     `${manual && active.pivot && !complete ? button('Пересчитать таблицу', 'apply', '', 'secondary', !!pivotDisplay) : ''}
-    ${button('Запустить смену', 'launch', '', 'primary', !!pivotDisplay || !active.turns || !whole || (!manual && !complete))}`);
+    ${button('Запустить смену', 'launch', '', 'primary', !!pivotDisplay || (!current.history.length && !active.turns) || (!manual && !complete))}`);
 }
 
 function event() {
-  return layout('Небольшой грант', locationNames[game().location].toUpperCase(), '<p>За показ работы вашей компании начислили <strong>$200</strong>.</p>',
-    button('Получить $200', 'take-event', '', 'primary'));
+  const entry = stageEvent(game());
+  return layout(entry.title, locationNames[game().location].toUpperCase(),
+    `<p>${entry.detail} <strong>${signed(entry.amount)}</strong></p>`,
+    button(entry.amount > 0 ? 'Получить' : 'Оплатить', 'take-event', '', 'primary'));
 }
 
 function store() {
@@ -274,10 +318,10 @@ function store() {
     `<div class="simple-choices">${lessons.map(lesson => {
       const bought = profile.upgrades.includes(lesson.id);
       return `<article class="simple-choice"><strong>${lesson.title}</strong><small>${lesson.detail}</small>
-        ${button(bought ? 'Куплено' : `${lesson.price} жет.`, 'buy', lesson.id, 'secondary small-button', bought || profile.tokens < lesson.price)}</article>`;
+        ${button(bought ? 'Куплено' : `${lesson.price} жет.`, 'buy', lesson.id, 'secondary small-button', bought || buyLesson(profile, lesson.id) === profile)}</article>`;
     }).join('')}</div>
-    <p class="simple-callout">Ручное решение даёт 1 жетон. Покупки сохраняются между кампаниями.</p>
-    <div class="board-tools"><span>Раз за этап</span>${button(`Купить 2 жетона за ${money(tokenPackCost)}`, 'exchange', '', 'secondary', !canExchange)}</div>`);
+    <p class="simple-callout">Точный ручной расчёт даёт 2 жетона. Покупки открываются на последнем этапе и сохраняются между кампаниями.</p>
+    <div class="board-tools"><span>Раз на последнем этапе</span>${button(`Купить 1 жетон за ${money(tokenPackCost)}`, 'exchange', '', 'secondary', !canExchange)}</div>`);
 }
 
 function report() {
@@ -285,23 +329,28 @@ function report() {
   const result = current.history.at(-1);
   if (current.phase === 'end') {
     return layout(current.bankrupt ? 'Кассовый разрыв' : current.location === 'world' ? 'Международная компания' : 'Устойчивая компания',
-      'ИТОГ', `<p>Касса <strong>${money(current.cash)}</strong>.</p>
-      <p>Сохранено автопоказов: ${current.demos} из 3. Жетоны: ${profile.tokens}.</p>`, button('Начать заново', 'restart', '', 'primary'));
+      'ИТОГ', `<p>Касса <strong>${money(current.cash)}</strong>.${current.due ? ` Не хватило ${money(current.due - current.cash)} для платежа ${money(current.due)}.` : ''}</p>
+      <p>Сохранено автопоказов: ${current.demos} из 3. Жетоны: ${profile.tokens}.</p>`, button('Разбор смен', 'archive', '', 'secondary', !current.history.length) + button('Начать заново', 'restart', '', 'primary'));
   }
   const next = nextShift(current);
   return layout('Смена завершена', locationNames[current.location].toUpperCase(),
     `<div class="shift-summary"><span>Выручка <strong>${money(result.sales)}</strong></span><span>Зарплата <strong>${money(result.salary)}</strong></span>
     <span>Прибыль смены <strong>${signed(result.profit)}</strong></span><span>В кассе <strong>${money(current.cash)}</strong></span></div>
-    ${result.investment ? `<p>Оборудование стоило ${money(result.investment)}.</p>` : ''}
+    ${current.shift === 0 && current.development?.at(-1) ? `<p>С плана развития в кассу: ${signed(current.development.at(-1).profit)}.</p>` : ''}
+    ${result.missed ? `<p>На этой смене можно было заработать ещё ${money(result.missed)}.</p>` : ''}
     ${current.event ? `<p>Событие: ${signed(current.event)}.</p>` : ''}
-    ${result.manual ? '<p class="simple-callout">Решили вручную. Заработан 1 жетон.</p>' : ''}
-    ${next.chapter > current.chapter ? `<p>Следующий этап: <strong>${locationNames[next.location]}</strong>.</p>` : ''}`,
+    ${result.manual ? '<p class="simple-callout">Точный ручной расчёт принёс 2 жетона.</p>' : ''}
+    ${next.chapter > current.chapter ? `<p>Следующий этап: <strong>${locationNames[next.location]}</strong>. Переезд стоит ${money(next.moving)}.</p>` : ''}`,
     button(next.phase === 'end' ? 'Посмотреть итог' : 'Дальше', 'next', '', 'primary'));
 }
 
 function archive() {
-  return layout('Смены', 'ЖУРНАЛ', game().history.length ? `<div class="simple-path">${game().history.map((item, i) =>
-    `<div class="simple-path-row"><div><small>Смена ${i + 1}</small><strong>Продукт ${item.point[0]} · Заказы ${item.point[1]}</strong><b>${signed(item.profit)}</b></div></div>`).join('')}</div>`
+  return layout('Разбор смен', 'ДОСКА', game().history.length ? `<p>Сравните прибыль и посмотрите, сколько принесла бы полная загрузка.</p>
+    <div class="simple-path">${game().history.map((item, i) => `<div class="simple-path-row"><div>
+      <small>${locationNames[item.location] ?? 'Ранние смены'} · Смена ${i + 1}</small>
+      <strong>Продукт ${item.point[0]} · Заказы ${item.point[1]}</strong></div>
+      <div><small>Прибыль</small><b>${signed(item.profit)}</b></div>
+      ${item.missed === undefined ? '' : `<div><small>Упущенная выручка</small><b>${money(item.missed)}</b></div>`}</div>`).join('')}</div>`
     : '<p>Завершённые смены появятся здесь.</p>');
 }
 
@@ -324,6 +373,12 @@ function updateWork(details, check = true) {
   saveGame({ ...current, work });
 }
 
+function rejectMove(hint) {
+  const current = game();
+  if (current.history.length) updateWork({ mistakes: (current.work.mistakes ?? 0) + 1 }, false);
+  note = current.history.length ? 'Ход отклонён. Можно выбрать другую ячейку или запустить текущий план.' : hint;
+}
+
 function applyPivot() {
   const active = game().work;
   if (pivotDisplay || !active.pivot) return;
@@ -332,6 +387,7 @@ function applyPivot() {
   let frame = 0;
   const advance = () => {
     if (frame >= frames.length) {
+      lastCalculation = pivotDisplay;
       pivotDisplay = null;
       const tableau = frames.at(-1).tableau;
       const trace = [...(active.trace ?? [tableauPlan(active.tableau).quantities]), tableauPlan(tableau).quantities];
@@ -340,9 +396,12 @@ function applyPivot() {
       scheduleDemo();
       return;
     }
-    pivotDisplay = frames[frame++];
+    const step = frames[frame];
+    const before = (frames[frame - 1]?.tableau ?? active.tableau).rows[step.row];
+    pivotDisplay = { ...step, before, normalized: frames[0].tableau.rows[active.row] };
+    frame += 1;
     if (view === 'work') paintDialog();
-    setTimeout(advance, settings.motion ? 330 : 0);
+    setTimeout(advance, settings.motion ? 1100 : 0);
   };
   advance();
 }
@@ -393,7 +452,7 @@ document.addEventListener('click', event => {
     case 'company': company = value; render(); return;
     case 'director': director = value; render(); return;
     case 'start':
-      saveGame(newCampaign(company, director)); horizon = 3; inspected = ''; chime(); render(); open('development'); return;
+      saveGame(newCampaign(company, director)); clearDevelopment(); chime(); render(); open('development'); return;
     case 'development': openAt('board', 'development'); return;
     case 'archive': openAt('archive', 'archive'); return;
     case 'work':
@@ -407,7 +466,7 @@ document.addEventListener('click', event => {
     case 'sound': settings.sound = !settings.sound; write(preferenceKey, settings); chime(); break;
     case 'motion': settings.motion = !settings.motion; write(preferenceKey, settings); break;
     case 'reset': {
-      clearTimeout(demoTimer); clearTimeout(releaseTimer);
+      clearTimeout(demoTimer); clearTimeout(releaseTimer); lastCalculation = null;
       saveGame(null); close();
       const setup = () => { $('#app').inert = false; $('#office').classList.remove('restarting'); office.position('board'); render(); open('setup'); };
       if (settings.motion) {
@@ -417,40 +476,57 @@ document.addEventListener('click', event => {
       } else setup();
       return;
     }
-    case 'horizon': horizon = Number(value); break;
-    case 'inspect': inspected = value; break;
+    case 'development-step': developmentStep = 1; break;
+    case 'remainder': remainder = Number(value); note = ''; break;
+    case 'check-development': {
+      const middle = allocationTable(developmentDetails(current).rewards)[1][remainder];
+      if (middle.best.includes(Number(value))) { developmentStep = 2; note = ''; }
+      else note = 'Сложите очки Б и В для каждого варианта. Есть продолжение с большей суммой.';
+      break;
+    }
+    case 'allocate': {
+      const [index, units] = value.split(':').map(Number);
+      draft = draft.map((previous, i) => i < index ? previous : i === index ? units : null);
+      break;
+    }
     case 'invest': {
-      const next = startShift(current, value);
+      const next = startShift(current, draft);
       if (next === current) { note = 'На покупку и зарплату сейчас не хватает денег.'; break; }
-      saveGame(next); inspected = ''; chime(); close(); render();
+      saveGame(next); clearDevelopment(); chime(); close(); render();
       if (next.phase === 'end') open('report');
       return;
     }
     case 'column':
+      lastCalculation = null;
       if (enteringColumns(current.work.tableau).includes(Number(value))) { updateWork({ column: Number(value) }); note = ''; }
-      else note = 'В нижней строке выберите число меньше нуля.';
+      else rejectMove('В нижней строке выберите число меньше нуля.');
       paintDialog(); return;
     case 'row':
       if (leavingRows(current.work.tableau, current.work.column).includes(Number(value))) { updateWork({ row: Number(value) }); note = ''; }
-      else note = 'Сравните только числа в столбце «Отношение». Нужен минимум.';
+      else rejectMove('Сравните числа в столбце «Отношение». Нужен минимум.');
       paintDialog(); return;
     case 'pivot':
       if (value === `${current.work.row}:${current.work.column}`) { updateWork({ pivot: true }); note = ''; }
-      else note = 'Найдите клетку на пересечении подсвеченных строки и столбца.';
+      else rejectMove('Найдите клетку на пересечении строки и столбца.');
       paintDialog(); return;
     case 'apply': note = ''; applyPivot(); return;
-    case 'demo': saveGame(useDemo(current)); note = ''; scheduleDemo(); break;
+    case 'demo': lastCalculation = null; saveGame(useDemo(current)); note = ''; scheduleDemo(); break;
     case 'launch': {
+      lastCalculation = null;
       const next = settleShift(profile);
       if (next === profile) return;
       save(next); chime(); close(); render();
-      if (settings.motion) releaseTimer = setTimeout(finish, 1750);
+      if (game().phase === 'end') { open('report'); return; }
+      if (settings.motion) releaseTimer = setTimeout(finish, 3100);
       else finish();
       return;
     }
     case 'finish': if (current?.phase === 'running') finish(); return;
     case 'take-event': saveGame(takeEvent(current, true)); chime(); render(); open('report'); return;
-    case 'next': saveGame(nextShift(current)); horizon = 3; inspected = ''; close(); render(); return;
+    case 'next':
+      saveGame(nextShift(current)); clearDevelopment(); close(); render();
+      if (game().phase === 'end') open('report');
+      return;
     case 'buy': save(buyLesson(profile, value)); chime(); break;
     case 'exchange': save(exchangeTokens(profile)); chime(); break;
   }

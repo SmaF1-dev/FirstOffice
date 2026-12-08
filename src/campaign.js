@@ -1,82 +1,97 @@
-import { bellman } from './optimization.js';
+import { allocationScore, allocationTable } from './bellman.js';
 import { bestShift, makeTableau, tableauPlan } from './tableau.js';
 
 export const demosPerCampaign = 3;
 export const shiftsPerStage = 3;
 export const stageCount = 3;
+export const manualTokens = 2;
+export const tokenPackCost = 3000;
 export const lessons = [
-  { id: 'column', title: 'Входящая переменная', price: 2, detail: 'Выбирает опорный столбец.' },
-  { id: 'row', title: 'Выходящая переменная', price: 3, detail: 'Выбирает строку с наименьшим отношением.' },
-  { id: 'pivot', title: 'Опорный элемент', price: 2, detail: 'Выбирает ячейку на пересечении.' },
-];
-export const rentals = [
-  { id: 'hold', title: 'Сохранить деньги', cost: 0, hours: [0, 0] },
-  { id: 'maker', title: 'Стол разработки', cost: 500, hours: [3, 0] },
-  { id: 'check', title: 'Стол проверки', cost: 1400, hours: [0, 3] },
+  { id: 'column', title: 'Опорный столбец', price: 12, detail: 'Выбирает входящую переменную.' },
+  { id: 'row', title: 'Опорная строка', price: 14, detail: 'Выбирает выходящую переменную.' },
+  { id: 'pivot', title: 'Опорная ячейка', price: 16, detail: 'Выбирает ячейку на пересечении.' },
 ];
 
-const wages = [1800, 2150, 2600];
+const wages = [2550, 3700, 4100];
 const pay = { studio: [400, 500], social: [500, 400], lab: [460, 480] };
 const stock = {
   university: [10, 8], city: [11, 13], region: [13, 11], home: [13, 14], world: [14, 13],
+};
+const moveCosts = { city: 700, region: 500, home: 500, world: 1400 };
+export const worldReserve = 5750;
+const openingCosts = { university: 2200, city: 2600, region: 2600, home: 2800, world: 3350 };
+const revenues = {
+  university: [[0, 2, 7, 12, 16], [0, 5, 9, 12, 14], [0, 3, 8, 13, 17]],
+  city: [[0, 4, 10, 14, 16], [0, 6, 9, 12, 14], [0, 3, 8, 14, 17]],
+  region: [[0, 4, 10, 15, 17], [0, 5, 10, 12, 15], [0, 3, 7, 14, 19]],
+  home: [[0, 4, 12, 17, 20], [0, 6, 11, 13, 17], [0, 3, 8, 15, 18]],
+  world: [[0, 5, 13, 18, 22], [0, 7, 12, 17, 19], [0, 4, 9, 16, 20]],
+};
+const directions = {
+  studio: ['Своя игра', 'Контракты', 'Фестиваль'],
+  social: ['Функции', 'Партнёры', 'Реклама'],
+  lab: ['Прототип', 'Заказчики', 'Выставка'],
 };
 
 export const locationNames = {
   university: 'Университет', city: 'Город', region: 'Регион', home: 'Свой рынок', world: 'Мировой рынок',
 };
+const events = {
+  university: { title: 'День открытых дверей', detail: 'Университет оплатил показ проекта.', amount: 200 },
+  city: { title: 'Городской фестиваль', detail: 'Организаторы оплатили участие в программе.', amount: 300 },
+  region: { title: 'Новая доставка', detail: 'Подрядчик взял доплату за срочную доставку.', amount: -250 },
+  home: { title: 'Налоговая проверка', detail: 'Пришёл счёт за исправление декларации.', amount: -300 },
+  world: { title: 'Международная выставка', detail: 'Партнёр оплатил показ вашей работы.', amount: 400 },
+};
 
 export const newProfile = () => ({ tokens: 0, upgrades: [], campaign: null });
-export const remainingShifts = game => shiftsPerStage - game.shift;
 
 export function newCampaign(company, director) {
   return {
     company, director, cash: 5000, chapter: 0, shift: 0, location: 'university',
     phase: 'development', rental: null, demos: demosPerCampaign, exchangeUsed: false,
-    totals: [0, 0], history: [], work: null, event: null,
+    totals: [0, 0], history: [], development: [], work: null, event: null,
   };
 }
 
 export function shiftDetails(game) {
-  const lease = rentals.find(item => item.id === game.rental);
   return {
-    hours: stock[game.location].map((amount, i) => amount + (lease?.hours[i] ?? 0)),
-    prices: pay[game.company], salary: wages[game.chapter],
+    hours: stock[game.location].map((hours, i) => hours + (game.rental === ['maker', 'check'][i] ? 3 : 0)),
+    prices: pay[game.company], salary: wages[game.chapter] + (game.location === 'world' ? 250 : 0),
   };
 }
 
-export function availableRentals(game) {
-  return game.rental ? rentals.slice(0, 1) : rentals;
+export function developmentDetails(game) {
+  return { titles: directions[game.company], rewards: revenues[game.location], cost: openingCosts[game.location], rate: 190 };
 }
 
-function selectRental(game, action) {
-  return { ...game, rental: action.id === 'hold' ? game.rental : action.id, cash: game.cash - action.cost };
+export function stageEvent(game) {
+  return events[game.location];
 }
 
-export function developmentTree(game, horizon) {
-  return bellman(game, Math.min(horizon, remainingShifts(game)), availableRentals, (current, action) => {
-    const changed = selectRental(current, action);
-    const { hours, prices, salary } = shiftDetails(changed);
-    if (changed.cash < salary) return { missing: salary - changed.cash };
-    const shift = bestShift(hours, prices);
-    const profit = Math.round(shift.revenue) - salary;
-    const state = { ...changed, cash: changed.cash + profit, shift: changed.shift + 1 };
-    return { state, profit, pay: action.cost };
-  }, current => [current.shift, current.cash, current.rental].join('/'));
+function endInDebt(game, required) {
+  return { ...game, phase: 'end', bankrupt: true, due: required };
 }
 
-export function startShift(game, id) {
-  if (game.phase !== 'development') return game;
-  const action = availableRentals(game).find(item => item.id === id);
-  if (!action) return game;
-  const changed = selectRental(game, action);
-  const { hours, prices, salary } = shiftDetails(changed);
-  if (changed.cash < salary) {
-    return id === 'hold' ? { ...game, phase: 'end', bankrupt: true } : game;
-  }
-  return { ...changed, phase: 'production', work: {
+function openShift(game) {
+  const { hours, prices, salary } = shiftDetails(game);
+  if (game.cash < salary) return endInDebt(game, salary);
+  return { ...game, phase: 'production', work: {
     tableau: makeTableau(hours, prices), column: null, row: null, pivot: false,
-    mode: 'manual', turns: 0, trace: [[0, 0]], investment: action.cost,
+    mode: 'manual', turns: 0, trace: [[0, 0]], mistakes: 0,
   } };
+}
+
+export function startShift(game, plan) {
+  if (game.phase !== 'development' || !Array.isArray(plan)) return game;
+  const { rewards, cost, rate } = developmentDetails(game);
+  const score = allocationScore(rewards, plan);
+  if (score === null) return game;
+  if (game.cash < cost) return endInDebt(game, cost);
+  const value = allocationTable(rewards)[0][4].value;
+  const profit = score * rate - cost;
+  const development = [...(game.development ?? []), { location: game.location, plan, score, value, profit }];
+  return openShift({ ...game, cash: game.cash + profit, development });
 }
 
 export function useDemo(game) {
@@ -84,21 +99,26 @@ export function useDemo(game) {
   return { ...game, demos: game.demos - 1, work: { ...game.work, mode: 'demo', column: null, row: null, pivot: false } };
 }
 
+export function launchPlan(game) {
+  const { quantities, optimal } = tableauPlan(game.work.tableau);
+  const { prices, hours, salary } = shiftDetails(game);
+  const point = quantities.map(value => Math.floor(value + 1e-8));
+  const sales = point.reduce((sum, units, i) => sum + units * prices[i], 0);
+  return { point, sales, optimal, profit: sales - salary, salary, missed: Math.max(0, Math.round(bestShift(hours, prices).revenue) - sales) };
+}
+
 export function settleShift(profile) {
   const game = profile.campaign;
   if (game?.phase !== 'production') return profile;
-  const { quantities, revenue, optimal } = tableauPlan(game.work.tableau);
-  const point = quantities.map(Math.round);
-  if (!game.work.turns || point.some((value, i) => Math.abs(value - quantities[i]) >= 1e-8)) return profile;
-  const salary = shiftDetails(game).salary;
-  if (game.cash < salary) return profile;
-  const profit = Math.round(revenue) - salary;
-  const manual = optimal && game.work.mode === 'manual';
-  const report = { point, profit, salary, sales: Math.round(revenue), manual, investment: game.work.investment };
+  const plan = launchPlan(game);
+  if (game.cash < plan.salary) return { ...profile, campaign: endInDebt(game, plan.salary) };
+  if ((!game.history.length && !game.work.turns) || (game.work.mode === 'demo' && !plan.optimal)) return profile;
+  const manual = plan.optimal && game.work.mode === 'manual' && (game.work.mistakes ?? 0) === 0;
+  const report = { ...plan, manual, mistakes: game.work.mistakes ?? 0, location: game.location };
   return {
-    ...profile, tokens: profile.tokens + Number(manual),
-    campaign: { ...game, cash: game.cash + profit, phase: 'running',
-      totals: game.totals.map((value, i) => value + point[i]), history: [...game.history, report] },
+    ...profile, tokens: profile.tokens + (manual ? manualTokens : 0),
+    campaign: { ...game, cash: game.cash + plan.profit, phase: 'running',
+      totals: game.totals.map((value, i) => value + plan.point[i]), history: [...game.history, report] },
   };
 }
 
@@ -109,34 +129,37 @@ export function finishShift(game) {
 
 export function takeEvent(game, accept) {
   if (game?.phase !== 'event') return game;
-  const bonus = accept ? 200 : 0;
+  const bonus = accept ? stageEvent(game).amount : 0;
+  if (game.cash + bonus < 0) return endInDebt(game, -bonus);
   return { ...game, cash: game.cash + bonus, phase: 'report', event: bonus };
 }
 
 export function nextShift(game) {
   if (game?.phase !== 'report') return game;
-  if (game.shift + 1 < shiftsPerStage) {
-    const next = { ...game, phase: 'development', work: null, shift: game.shift + 1, event: null };
-    return game.rental ? startShift(next, 'hold') : next;
-  }
+  if (game.shift + 1 < shiftsPerStage) return openShift({ ...game, shift: game.shift + 1, event: null });
   if (game.chapter + 1 >= stageCount) return { ...game, phase: 'end' };
-  const location = game.chapter === 0 ? (game.totals[0] >= game.totals[1] ? 'region' : 'city') : (game.cash >= 8000 ? 'world' : 'home');
+  const plan = game.development?.at(-1);
+  const location = game.chapter === 0 ? (plan?.plan[0] >= 2 ? 'region' : 'city')
+    : (plan?.score >= 18 && game.cash >= worldReserve ? 'world' : 'home');
+  const moving = moveCosts[location];
+  if (game.cash < moving) return endInDebt(game, moving);
   return {
     ...game, chapter: game.chapter + 1, shift: 0, location, totals: [0, 0], rental: null,
+    moving, cash: game.cash - moving,
     exchangeUsed: false, event: null, work: null, phase: 'development',
   };
 }
 
 export function buyLesson(profile, id) {
   const lesson = lessons.find(option => option.id === id);
-  if (!lesson || profile.upgrades.includes(id) || profile.tokens < lesson.price) return profile;
+  if (!lesson || profile.upgrades.includes(id) || profile.tokens < lesson.price ||
+    (profile.campaign && profile.campaign.chapter < stageCount - 1)) return profile;
   return { ...profile, tokens: profile.tokens - lesson.price, upgrades: [...profile.upgrades, id] };
 }
 
-export const tokenPackCost = 450;
 export function exchangeTokens(profile) {
   const game = profile.campaign;
-  if (!game || !['development', 'production', 'report'].includes(game.phase) || game.exchangeUsed ||
-    game.cash - tokenPackCost < shiftDetails(game).salary) return profile;
-  return { ...profile, tokens: profile.tokens + 2, campaign: { ...game, exchangeUsed: true, cash: game.cash - tokenPackCost } };
+  if (!game || game.chapter < stageCount - 1 || !['development', 'production', 'report'].includes(game.phase) ||
+    game.exchangeUsed || game.cash - tokenPackCost < shiftDetails(game).salary) return profile;
+  return { ...profile, tokens: profile.tokens + 1, campaign: { ...game, exchangeUsed: true, cash: game.cash - tokenPackCost } };
 }

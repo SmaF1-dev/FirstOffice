@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { allocationScore, allocationTable } from '../src/bellman.js';
 import {
-  buyLesson, developmentTree, exchangeTokens, finishShift, newCampaign, newProfile, nextShift, settleShift,
-  shiftDetails, startShift, takeEvent, useDemo,
+  buyLesson, developmentDetails, exchangeTokens, finishShift, newCampaign, newProfile, nextShift, settleShift,
+  startShift, takeEvent, useDemo,
 } from '../src/campaign.js';
 import { bestShift, enteringColumns, leavingRows, makeTableau, pivotFrames, preferredPivot, tableauPlan } from '../src/tableau.js';
 
@@ -16,16 +17,33 @@ function solve(game) {
   return { ...game, work: { ...game.work, tableau, turns } };
 }
 
-test('Одна смена оставляет резерв, за три смены два разных пути дают одинаковую прибыль', () => {
+function bestAllocation(game) {
+  let remaining = 4;
+  return allocationTable(developmentDetails(game).rewards).slice(0, 3).map(stage => {
+    const units = stage[remaining].best[0];
+    remaining -= units;
+    return units;
+  });
+}
+
+test('Беллман переносит отдачу последнего направления назад и сохраняет равные продолжения', () => {
   const game = newCampaign('studio', 'lera');
-  assert.deepEqual(developmentTree(game, 1).branches.map(item => item.value), [5800, 5600, 5000]);
-  const horizon = developmentTree(game, 3);
-  assert.deepEqual(horizon.branches.map(item => item.value), [7500, 7800, 7800]);
-  assert.equal(horizon.branches[1].child.branches[0].child.branches[0].child.state.rental, 'maker');
-  assert.equal(horizon.branches[2].child.branches[0].child.branches[0].child.state.rental, 'check');
+  const { rewards } = developmentDetails(game);
+  const table = allocationTable(rewards);
+  assert.deepEqual(table[2].map(state => state.value), [0, 3, 8, 13, 17]);
+  assert.deepEqual(table[1].map(state => state.value), [null, 5, 9, 13, 18]);
+  assert.deepEqual(table[0][4].choices.map(choice => [choice.units, choice.value]), [[0, 18], [2, 16], [3, 17]]);
+  assert.deepEqual(bestAllocation(game), [0, 1, 3]);
+  assert.equal(allocationScore(rewards, [0, 2, 2]), 17);
+  assert.equal(startShift(game, [1, 1, 2]), game);
+  assert.equal(startShift(game, [0, 0, 4]), game);
+  assert.equal(startShift(game, [3, 1, 0]).cash, 6030);
+  assert.equal(startShift(game, [0, 1, 3]).cash, 6220);
+  const city = { ...game, location: 'city' };
+  assert.deepEqual(allocationTable(developmentDetails(city).rewards)[0][4].best, [0, 3]);
 });
 
-test('Симплекс выбирает столбец, минимум отношения и проводит преобразования таблицы', () => {
+test('Симплекс проверяет минимум отношения и находит максимум', () => {
   const initial = makeTableau([10, 8], [400, 500]);
   assert.deepEqual(enteringColumns(initial), [0, 1]);
   assert.deepEqual(leavingRows(initial, 1), [1]);
@@ -33,59 +51,79 @@ test('Симплекс выбирает столбец, минимум отно�
   const frames = pivotFrames(initial, 1, 1);
   assert.equal(frames[0].tableau.rows[1][1], 1);
   assert.equal(frames[1].tableau.rows[0][1], 0);
-  const first = frames.at(-1).tableau;
-  assert.deepEqual(tableauPlan(first).quantities, [0, 4]);
-  assert.equal(tableauPlan(first).revenue, 2000);
+  assert.deepEqual(tableauPlan(frames.at(-1).tableau).quantities, [0, 4]);
   assert.deepEqual(bestShift([10, 8], [400, 500]), { quantities: [4, 2], revenue: 2600, optimal: true });
 });
 
-test('Автопоказ списывается один раз за запуск и ручной финиш даёт один жетон', () => {
-  const game = startShift(newCampaign('studio', 'lera'), 'hold');
+test('Автопоказ списывается один раз, точный ручной расчёт даёт два жетона', () => {
+  const game = startShift(newCampaign('studio', 'lera'), [0, 1, 3]);
   const shown = useDemo(game);
   assert.equal(shown.demos, 2);
   assert.equal(useDemo(shown), shown);
   const profile = newProfile();
   const automatic = settleShift({ ...profile, campaign: solve(shown) });
   assert.equal(automatic.tokens, 0);
-  assert.equal(automatic.campaign.cash, 5800);
+  assert.equal(automatic.campaign.cash, 6270);
   const manual = settleShift({ ...profile, campaign: solve(game) });
-  assert.equal(manual.tokens, 1);
-  assert.equal(settleShift(JSON.parse(JSON.stringify(manual))).tokens, 1);
+  assert.equal(manual.tokens, 2);
+  assert.equal(settleShift(JSON.parse(JSON.stringify(manual))).tokens, 2);
   assert.equal(useDemo({ ...game, demos: 0 }).demos, 0);
 });
 
-test('Магазин берёт оплату один раз и сохраняет приобретения после перезапуска', () => {
-  const start = { ...newProfile(), campaign: newCampaign('studio', 'lera') };
-  const credit = exchangeTokens(start);
-  assert.equal(credit.tokens, 2);
-  assert.equal(credit.campaign.cash, 4550);
+test('После обучения можно запустить неполный план, потерять выручку и обанкротиться', () => {
+  const first = startShift(newCampaign('studio', 'lera'), [0, 1, 3]);
+  const profile = { ...newProfile(), campaign: first };
+  assert.equal(settleShift(profile), profile);
+  const trained = settleShift({ ...profile, campaign: solve(first) });
+  const second = nextShift(takeEvent(finishShift(trained.campaign), true));
+  const early = settleShift({ ...trained, campaign: second });
+  assert.equal(early.campaign.history.at(-1).missed, 2600);
+  assert.equal(early.campaign.history.at(-1).profit, -2550);
+  assert.equal(early.tokens, trained.tokens);
+  const third = nextShift(finishShift(early.campaign));
+  const report = finishShift(settleShift({ ...early, campaign: third }).campaign);
+  const later = nextShift(report);
+  assert.equal(startShift(later, bestAllocation(later)).bankrupt, true);
+});
+
+test('Магазин продаёт жетон за $3000 и открывает улучшения на третьем этапе', () => {
+  const game = newCampaign('studio', 'lera');
+  const early = { ...newProfile(), tokens: 12, campaign: game };
+  assert.equal(exchangeTokens(early), early);
+  assert.equal(buyLesson(early, 'column'), early);
+  const final = { ...early, campaign: { ...game, chapter: 2, location: 'world', cash: 9000 } };
+  const credit = exchangeTokens(final);
+  assert.equal(credit.tokens, 13);
+  assert.equal(credit.campaign.cash, 6000);
   assert.equal(exchangeTokens(credit), credit);
   const upgraded = buyLesson(credit, 'column');
   assert.deepEqual(upgraded.upgrades, ['column']);
-  assert.equal(upgraded.tokens, 0);
+  assert.equal(upgraded.tokens, 1);
   assert.equal(buyLesson(upgraded, 'column'), upgraded);
-  assert.deepEqual({ ...upgraded, campaign: newCampaign('lab', 'misha') }.upgrades, ['column']);
 });
 
-test('Компании доходят до финала, оборудование освобождается между этапами', () => {
+test('Каждая компания проходит девять смен и три события, ведёт один план на рынок', () => {
   for (const company of ['studio', 'social', 'lab']) {
-    let profile = { ...newProfile(), campaign: newCampaign(company, 'lera') };
-    let opportunities = 0;
-    while (profile.campaign.phase !== 'end') {
-      const game = profile.campaign;
-      const shift = solve(startShift(game, game.shift === 0 ? 'maker' : 'hold'));
-      assert.ok(shiftDetails(shift).hours[0] > shiftDetails(game).hours[0] || game.shift !== 0);
-      profile = settleShift({ ...profile, campaign: shift });
-      assert.equal(profile.campaign.phase, 'running');
-      let after = finishShift(profile.campaign);
-      if (after.phase === 'event') {
-        after = takeEvent(after, true);
-        opportunities += 1;
+    for (const first of [[0, 1, 3], [3, 1, 0]]) {
+      let profile = { ...newProfile(), campaign: newCampaign(company, 'lera') };
+      let opportunities = 0;
+      while (profile.campaign.phase !== 'end') {
+        let game = profile.campaign;
+        if (game.phase === 'development') game = startShift(game, game.chapter ? bestAllocation(game) : first);
+        profile = settleShift({ ...profile, campaign: solve(game) });
+        assert.equal(profile.campaign.phase, 'running');
+        let after = finishShift(profile.campaign);
+        if (after.phase === 'event') {
+          after = takeEvent(after, true);
+          opportunities += 1;
+        }
+        profile = { ...profile, campaign: nextShift(after) };
       }
-      profile = { ...profile, campaign: nextShift(after) };
+      assert.equal(profile.tokens, 18);
+      assert.equal(opportunities, 3);
+      assert.equal(profile.campaign.history.length, 9);
+      assert.equal(profile.campaign.development[1].location, first[0] ? 'region' : 'city');
+      assert.equal(profile.campaign.bankrupt, undefined);
     }
-    assert.equal(profile.tokens, 9);
-    assert.equal(opportunities, 3);
-    assert.equal(profile.campaign.history.length, 9);
   }
 });

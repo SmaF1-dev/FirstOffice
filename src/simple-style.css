@@ -86,3 +86,27 @@
   .tableau-graph { max-width: 145px; margin: auto; }
 }
 @media (max-width: 460px) { .shift-summary { grid-template-columns: 1fr 1fr; } }
+
+dialog[data-view="simple-setup"] { max-width: 625px; }
+.simple-persons .director { min-width: 130px; flex: 1; }
+.simple-persons .director-label { font-size: 14px; }
+.bellman-table { width: 100%; min-width: 300px; font-variant-numeric: tabular-nums; }
+.bellman-table th, .bellman-table td { padding: 5px 7px; text-align: center; font-size: 12px; }
+.bellman-table th { background: #eff4e9; }
+.bellman-table small { display: block; color: #546e5d; font-weight: 400; }
+.bellman-table .bellman-lit { background: #dcebdd; color: #244f37; font-weight: 700; }
+.bellman-options { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
+.bellman-path { display: flex; align-items: stretch; gap: 12px; overflow-x: auto; padding: 3px 0; }
+.bellman-path > div { position: relative; display: grid; gap: 5px; flex: 1 0 auto; min-width: 112px; padding: 8px; background: #eaf1e5; border: 1px solid #cfdcc9; border-radius: 7px; font-size: 12px; }
+.bellman-path > div + div::before { position: absolute; top: 50%; right: 100%; width: 12px; height: 1px; background: #9cae95; content: ''; }
+.bellman-path .bellman-branch { grid-template-columns: 1fr 1fr; flex: 2; background: #f4f7ef; }
+.bellman-branch > div { display: grid; gap: 3px; padding: 2px 7px; }
+.simplex-calculation { margin-top: 8px; padding: 8px 9px; border: 1px solid #bfcfae; border-radius: 8px; background: #f0f5e9; font-size: 12px; }
+.simplex-calculation > strong { display: inline-block; margin-right: 7px; color: #28563e; }
+.calculation-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 4px; margin-top: 6px; }
+.calculation-cells > div { display: grid; gap: 2px; padding: 5px; border-radius: 5px; background: #fbfdf7; animation: calculation-write 280ms ease both; animation-delay: var(--cell-delay); }
+.calculation-cells small { color: #5d7162; }
+.calculation-cells b { font-variant-numeric: tabular-nums; }
+@keyframes calculation-write { from { opacity: 0; transform: translateY(3px); } }
+.no-motion .calculation-cells > div { animation: none; }
+@media (prefers-reduced-motion: reduce) { .calculation-cells > div { animation: none; } }
