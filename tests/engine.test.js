@@ -6,6 +6,10 @@ import {
   launch, newGame, nextPeriod, prepare, resolveEvent,
 } from '../src/engine.js';
 import { foreignExample, scenarios } from '../src/scenarios.js';
+import { exchangeOffers, exchangePoint, startingPlans } from '../src/meeting.js';
+import { chooseStageGoal } from '../src/stages.js';
+import { crewPose, officeObstacles } from '../src/scene.js';
+import { extraEvents } from '../src/events.js';
 
 const start = (scenario = 'studio', director = 'lera') => acceptGrant(newGame(scenario, director));
 const run = (state, point) => finishAnimation(launch(state, point));
@@ -97,13 +101,16 @@ test('Три периода студии, ручной план и оба вид
   assert.equal(success.cash - failed.cash, 450);
   assert.equal(resolveEvent(success, [0, 1, 2]), success);
   state = commitInvestment(nextPeriod(success), 'hold');
-  const offer = run(state, [4, 4]);
+  const third = run(state, [4, 4]);
+  assert.equal(third.phase, 'report');
+  const alternate = { ...state, eventSeed: 1 };
+  const offer = run(alternate, [4, 4]);
   assert.equal(resolveEvent(offer, 0).cash - offer.cash, 500);
   assert.equal(resolveEvent(offer, 1).cash - offer.cash, -150);
-  const final = nextPeriod(resolveEvent(offer, 'skip'));
-  assert.equal(final.result.id, 'stable');
-  assert.equal(final.cash, balance(final));
-  assert.equal(final.history.length, 3);
+  const next = nextPeriod(resolveEvent(offer, 'skip'));
+  assert.equal(next.stageId, 'city');
+  assert.equal(next.cash, balance(next));
+  assert.equal(next.history.length, 3);
 });
 
 test('Убыток допускает следующий период, а наступивший непокрытый платёж завершает игру', () => {
@@ -130,28 +137,107 @@ test('Польша выигрывает на коротком горизонте
 });
 
 test('Филиал и первая оплаченная зарубежная поставка нужны вместе', () => {
-  const ready = { ...start(), index: 2, cash: 15000, level: 2, market: 'Региональный', delivery: 10, product: 6 };
+  const ready = { ...start(), index: 11, stageId: 'europe', cash: 15000, level: 2, market: 'Региональный', delivery: 10, product: 6 };
   assert.ok(actionsFor(ready).some(action => action.id === 'poland'));
-  for (const [site, point, result] of [['poland', [2, 0], 'world'], ['poland', [1, 0], 'stable'], ['singapore', [2, 0], 'stable']]) {
+  for (const [site, point, result] of [['poland', [2, 0], 'world'], ['poland', [1, 0], 'stable']]) {
     const invested = commitInvestment(ready, site);
     const model = prepare(ready, actionsFor(ready).find(action => action.id === site));
     assert.equal(Boolean(inspectPlan(model, point).foreign), result === 'world');
     const final = nextPeriod(resolveEvent(run(invested, point), 'skip'));
     assert.equal(final.result.id, result);
   }
+  const asia = { ...ready, stageId: 'asia' };
+  assert.equal(nextPeriod(run(commitInvestment(asia, 'singapore'), [2, 0])).result.id, 'stable');
 });
 
-test('Каждая компания проходит три периода с действующим выпуском и журналом', () => {
+test('Каждая компания проходит полный маршрут с одним событием на этап', () => {
   for (const scenario of Object.keys(scenarios)) {
     let state = start(scenario);
+    let events = 0;
     while (state.phase !== 'end') {
       state = commitInvestment(state, 'hold');
       state = run(state, bestProduction(state.current.work).point);
-      if (state.phase === 'event') state = resolveEvent(state, state.current.event.correct ?? 'skip');
+      if (state.phase === 'event') {
+        events += 1;
+        state = resolveEvent(state, state.current.event.correct ?? 'skip');
+      }
       state = nextPeriod(state);
       assert.equal(balance(state), state.cash);
     }
     assert.equal(state.result.id, 'stable');
-    assert.equal(state.history.length, 3);
+    assert.equal(state.history.length, 12);
+    assert.equal(events, 4);
+  }
+});
+
+test('Планёрка принимает один и два обмена, отклоняет третий и показывает эффект в кассе', () => {
+  const state = commitInvestment(start(), 'hold');
+  const work = state.current.work;
+  const [, orders] = startingPlans(work.model);
+  const [offer] = exchangeOffers(work.model, orders);
+  assert.deepEqual(offer.step, [2, -1]);
+  assert.equal(offer.count, 2);
+  assert.ok(offer.stops.some(limit => limit.id === 'role0'));
+  assert.deepEqual([0, 1, 2].map(count => inspectPlan(work, count ? exchangePoint(work.model, orders, offer, count) : orders).cash),
+    [5200, 5500, 5800]);
+  assert.equal(exchangePoint(work.model, orders, offer, 3), null);
+  const reduced = lessonModel(7);
+  assert.equal(exchangeOffers(reduced, [0, 4])[0].count, 1);
+});
+
+test('Цель этапа открывает реальное ответвление и сохраняет кассу при пропуске рынков', () => {
+  const base = { ...start(), index: 2, stageCounts: [8, 4] };
+  for (const [goal, point, stage] of [['clients', [0, 2], 'city'], ['demo', [0, 0], 'region'], ['pilot', [4, 0], 'europe'], ['pilot', [1, 0], 'city']]) {
+    const choice = chooseStageGoal(base, goal);
+    const report = run(commitInvestment(choice, 'hold'), point);
+    const next = nextPeriod(report);
+    assert.equal(next.stageId, stage);
+    assert.equal(next.index, stage === 'europe' ? 9 : 3);
+    assert.equal(next.cash, report.cash);
+    assert.deepEqual(next.stageCounts, [0, 0]);
+    assert.equal(next.stageHistory[0].destination, stage);
+  }
+});
+
+test('Подписанный договор платит аванс один раз, учитывает сдачу или штраф', () => {
+  const state = { ...start(), cash: 9000, index: 4, stageId: 'city' };
+  const offer = run(commitInvestment(state, 'hold'), [2, 2]);
+  const accepted = resolveEvent(offer, 'accept');
+  assert.equal(accepted.cash - offer.cash, 320);
+  const work = commitInvestment(nextPeriod(accepted), 'hold');
+  assert.equal(inspectPlan(work.current.work, [4, 0]).commission, 1450);
+  assert.equal(inspectPlan(work.current.work, [0, 0]).commission, -850);
+  assert.equal(run(work, [4, 0]).contract, null);
+});
+
+test('В пуле 30 событий, оплата смены меняет часы только в следующем ходу', () => {
+  const titles = [...extraEvents, ...Object.values(scenarios).flatMap(scenario => scenario.periods.map(period => period.event).filter(Boolean))];
+  assert.equal(new Set(titles.map(event => event.title)).size, 30);
+  const initial = { ...start(), eventSeed: 2 };
+  const first = run(commitInvestment(initial, 'hold'), [4, 2]);
+  assert.equal(first.current.event.title, 'Вечер в университетской лаборатории');
+  const accepted = resolveEvent(first, 'accept');
+  assert.equal(accepted.cash, 5710);
+  const next = commitInvestment(nextPeriod(accepted), 'hold');
+  assert.equal(next.current.work.roles[1].capacity, 12);
+  const following = run(next, [3, 2]);
+  assert.equal(following.phase, 'report');
+  assert.equal(following.shift, null);
+});
+
+test('Маршруты обходят мебель во всех офисах, в обе стороны и после расширения', () => {
+  for (const variant of Object.keys(scenarios)) {
+    for (const level of [1, 2, 3]) {
+      for (let frame = 0; frame <= 600; frame += 1) {
+        for (let worker = 0; worker < (level >= 2 ? 4 : 3); worker += 1) {
+          const [x, z] = crewPose(worker, frame / 600, frame * 10).position;
+          assert.ok(Math.abs(x) < 4.35 && Math.abs(z) < 3.12);
+          for (const [a, b, width, depth] of officeObstacles(variant, level)) {
+            const distance = Math.hypot(Math.max(0, Math.abs(x - a) - width / 2), Math.max(0, Math.abs(z - b) - depth / 2));
+            assert.ok(distance >= .4, `${variant}, уровень ${level}, сотрудник ${worker}, кадр ${frame}`);
+          }
+        }
+      }
+    }
   }
 });

@@ -261,7 +261,9 @@ function syncNav() {
 function renderOverlay() {
   const focus = document.activeElement;
   const focused = dialog.contains(focus) ? focus.dataset : null;
-  const scroll = $('.dialog-body')?.scrollTop ?? 0;
+  const sameView = dialog.dataset.view === overlay;
+  const scroll = sameView ? $('.dialog-body')?.scrollTop ?? 0 : 0;
+  const openPanels = sameView ? [...dialog.querySelectorAll('details[data-panel][open]')].map(panel => panel.dataset.panel) : [];
   dialog.dataset.view = overlay;
   if (overlay === 'board') renderBoard();
   if (overlay === 'offers') renderOffers();
@@ -280,6 +282,7 @@ function renderOverlay() {
       `${button('Отмена', 'close', { className: 'secondary' })}${button('Начать новую игру', 'reset-campaign', { className: 'primary', glyph: 'arrow' })}`);
   }
   if ($('.dialog-body')) $('.dialog-body').scrollTop = scroll;
+  for (const panel of dialog.querySelectorAll('details[data-panel]')) panel.open = openPanels.includes(panel.dataset.panel);
   if (focused?.action) {
     const replacement = [...dialog.querySelectorAll('[data-action]')].find(element =>
       element.dataset.action === focused.action && element.dataset.value === focused.value && !element.disabled);
@@ -317,6 +320,40 @@ function renderBoard() {
       })}`);
 }
 
+function renderOffers() {
+  const stage = stageOf(game);
+  const titles = currentPeriod().jobs.map(job => job.title);
+  const content = `<p class="stage-brief">Выберите, чем хотите закончить этот этап. На следующих планёрках команда будет держать цель перед глазами.</p>
+    <div class="stage-offers">${stageForecasts(game).map(({ offer, near, ahead }) => {
+      const entryFee = stages[offer.next]?.entryFee;
+      const target = offer.job === 0 ? 'работ своего продукта' : 'клиентских работ';
+      return `<article><h3>${offer.title}</h3><p>До конца этапа сдать ${offer.minimum} ${target}. В эту смену это «${titles[offer.job]}».</p>
+        <p>Премия за цель ${money(offer.bonus)}.${entryFee ? ` Для продолжения нужно оплатить ${money(entryFee)} до выручки.` : ''}</p>
+        <dl class="facts"><dt>В кассе после этапа</dt><dd>${near === null ? 'Не хватает резерва' : money(near)}</dd>
+        ${offer.next ? `<dt>После первого хода дальше</dt><dd>${ahead === null ? 'Не хватает резерва' : money(ahead)}</dd>` : ''}</dl>
+        ${button('Взять эту цель', 'stage-goal', { value: offer.id, className: 'secondary', glyph: 'arrow' })}</article>`;
+    }).join('')}</div>
+    <p class="note">Прогноз разворачивает ходы до конца и возвращает лучший доступный остаток. Он учитывает расходы и выбранную цель. Событие может изменить результат.</p>`;
+  dialog.innerHTML = modal(`Этап «${stage.title}»`, 'ПРЕДЛОЖЕНИЯ НА СТОЛЕ', content);
+}
+
+function stageForecasts(state) {
+  const remaining = 3 - state.index % 3;
+  return stageOf(state).offers.map(offer => {
+    const choice = chooseStageGoal(state, offer.id);
+    const near = investmentForecast(choice, remaining);
+    const future = offer.next ? investmentForecast(choice, remaining + 1) : near;
+    const continuation = [];
+    let node = future;
+    while (node.remaining && node.value !== null) {
+      const branch = node.branches.find(candidate => candidate.value === node.value);
+      continuation.unshift({ action: branch.action.title, cash: branch.child.state.cash });
+      node = branch.child;
+    }
+    return { offer, near: near.value, ahead: future.value, continuation };
+  });
+}
+
 function treeView(root, choices, study) {
   const first = root.state.index + 1;
   const end = first + root.remaining - 1;
@@ -330,10 +367,10 @@ function treeView(root, choices, study) {
         { value: i + 1, pressed: root.remaining === i + 1 })).join('')}</div>
       <p>Каждый следующий уровень показывает, что можно сделать после выбора выше. Выберите продолжение, чтобы увидеть, как изменится итог. Там, где вы ничего не выбрали, берётся самый выгодный вариант.</p></div>
     <div class="decision-root"><div><span>НАЧАЛО ПЕРИОДА ${first}</span><strong>В кассе ${currency(root.state.cash)}</strong></div>
-      <p>Сравниваем остаток к концу периода ${end}.${study && root.remaining === 1 ? ' Затем переключитесь на период 3 и сравните результаты.' : ''}</p>
+      <p>Сравниваем остаток ${study ? `к концу периода ${end}` : `через ${root.remaining} ${root.remaining === 1 ? 'ход' : 'хода'}`}.${study && root.remaining === 1 ? ' Затем переключитесь на период 3 и сравните результаты.' : ''}</p>
     </div>
     ${selected ? `<p class="tree-summary" role="status">${selected.action.title} · ${chosenValue === null ? 'денег не хватит к концу прогноза'
-      : `к концу периода ${end} в кассе ${currency(chosenValue)}`}.</p>` : ''}
+      : `на выбранный срок в кассе ${currency(chosenValue)}`}.</p>` : ''}
     <ul class="decision-forest">${root.branches.map(branch => branchCard(branch, root, choices, '', end, currency, study, false)).join('')}</ul>
     <div class="board-tools">
       ${!study ? button('Зарубежные рынки', 'markets', { className: 'text-button' }) : ''}</div>
@@ -361,7 +398,7 @@ function branchCard(branch, node, choices, parent, end, currency, study, parentC
     <h4>${action.title}</h4>
     <p>${action.price ? `Списывается ${currency(action.price)}.` : 'Расходов на вложение нет.'} ${delta}</p>
     <p>${current}</p>
-    <div class="branch-result"><span>Конец периода ${end}</span><strong>${value === null ? 'Не хватает денег' : currency(value)}</strong></div>
+    <div class="branch-result"><span>${study ? `Конец периода ${end}` : 'К концу прогноза'}</span><strong>${value === null ? 'Не хватает денег' : currency(value)}</strong></div>
     ${button(chosen ? 'Выбрано' : parent ? 'Выбрать продолжение' : 'Выбрать сейчас', 'pick-branch', {
       value: path, pressed: chosen, className: 'small-button', disabled: !!unavailable,
     })}
@@ -413,7 +450,7 @@ function meetingPanel(model, titles, state, preview, unit) {
       <div>${offerCount.map(count => button(`× ${count}`, 'meeting-exchange', { value: count, className: 'secondary small-button' })).join('')}</div></div>`
       : offers.length ? '' : '<p class="note">На этом плане нет следующего выгодного обмена по обычным ценам. Можно утвердить его или вручную перераспределить задачи под договор.</p>'}
     ${state.note ? `<p class="feedback" role="status">${state.note}</p>` : ''}
-    <details class="meeting-manual"><summary>Разложить отдельные задачи</summary>
+    <details class="meeting-manual" data-panel="task-cards"><summary>Разложить отдельные задачи</summary>
       <div class="board-tools">${titles.flatMap((title, i) => [-1, 1].map(delta => {
         const point = state.point.map((value, index) => value + (index === i ? delta : 0));
         return button(`${delta < 0 ? 'Снять' : 'Взять'} «${title}»`, 'meeting-card', {
@@ -441,6 +478,7 @@ function productionView(work, plan) {
       ? `До конца этапа осталось сдать ${work.goal.left} ед. работы «${titles[work.goal.job]}» за ${work.goal.periods} ${work.goal.periods === 1 ? 'ход' : 'хода'}.`
       : 'Цель выполнена, премия поступит в конце этапа.'}</p>` : ''}
     ${work.contract ? `<p class="feedback">Сегодня срок договора «${work.contract.title}». Нужно ${work.contract.minimum} ед. «${titles[work.contract.job]}». При срыве списывается ${money(work.contract.penalty)}.</p>` : ''}
+    ${work.shift ? `<p class="note">Часы сегодня учитывают решение «${work.shift.title}».</p>` : ''}
     ${work.period.bonus ? `<p class="note">Доплата ${money(work.period.bonus.amount)} за ${work.period.bonus.minimum} ед. «${titles[work.period.bonus.job]}».</p>` : ''}
     ${work.foreign ? `<p class="note">Зарубежный заказ оплачивает ${money(work.foreign.price)} за выпуск от ${work.foreign.requirement} ед. «${titles[0]}».</p>` : ''}
     <div class="plan-totals">${[
@@ -448,7 +486,7 @@ function productionView(work, plan) {
       ['Прибыль', signed(plan.profit)], ['Касса до продаж', money(plan.cashBeforeSales)], ['Касса после работы', money(plan.cash)],
     ].map(([label, amount]) => `<div><small>${label}</small><strong>${amount}</strong></div>`).join('')}</div>
     ${meetingPanel(work.model, titles, companyMeeting, point => inspectPlan(work, point).cash, money)}
-    <details class="meeting-resources"><summary>Часы команды и стоимость работ</summary>
+    <details class="meeting-resources" data-panel="resources"><summary>Часы команды и стоимость работ</summary>
       <div class="meters">${work.roles.map((role, i) => meter(role.title, plan.usage[i], role.capacity, 'ч')).join('')}
       ${meter('Закупка', plan.consumables, work.available, '$')}</div>
       ${work.jobs.map(job => `<p class="note">${job.title} · оплачивают ${money(job.price)} · расходники ${money(job.cost)} · спрос до ${job.demand}</p>`).join('')}
@@ -478,7 +516,7 @@ function renderTutorial() {
       question: 'Сколько заказов команда сможет целиком закончить?',
       options: [{ id: '4', title: 'Четыре заказа' }, { id: '10', title: 'Десять заказов' }],
       correct: '4',
-      why: 'Для каждого заказа нужны оба ресурса. Тестирование закончится после четвёртого заказа. Это первая граница: до неё можно двигаться по графику. Так начинается симплекс.',
+      why: 'Для каждого заказа нужны оба ресурса. Тестирование закончится после четвёртого заказа. На планёрке можно освободить эти часы, сняв часть заказов.',
       retry: 'На десять заказов понадобилось бы 20 часов тестирования, а у команды только 8. Разделите 8 на 2.',
     },
     {
@@ -495,7 +533,7 @@ function renderTutorial() {
     {
       title: 'Теперь вы директор',
       intro: 'В «Развитии» выберите срок и сравните ветки. Вы можете оставить резерв или выбрать другой доступный вариант, даже если он принесёт меньше денег.',
-      content: `<div class="tutorial-recap"><p><strong>На доске «Выпуск»</strong> задайте количество работ сами или найдите, какой ресурс первым остановит симплекс-шаг.</p>
+      content: `<div class="tutorial-recap"><p><strong>На планёрке</strong> выберите черновик, примерьте обмен задач и проверьте, хватит ли часов. Любой допустимый план можно утвердить.</p>
         <p><strong>По ходу игры</strong> к этому уроку можно вернуться кнопкой «Обучение». В тренажёре можно менять часы и пробовать другие решения.</p></div>`,
     },
   ];
@@ -524,7 +562,7 @@ function renderPractice() {
     content = `<div class="board-toolbar"><div><h3>Контент и заказы</h3><p>Пакет контента приносит 4 монеты после расходов и занимает 2 ч разработки и 1 ч тестирования. Заказ приносит 5 монет и требует 1 ч разработки и 2 ч тестирования.</p>
       <p><strong>В наличии:</strong> ${shortHours ? 3 : 10} ч разработки и 8 ч тестирования.</p></div>
       ${button(shortHours ? 'Исходные часы' : 'Сократить разработку', 'short-hours', { className: 'secondary small-button' })}</div>
-      ${simplexPanel(model, sandboxPoint, ['Пакет контента', 'Клиентский заказ'], value => `${fmt(value)} мон.`)}`;
+      ${meetingPanel(model, ['Пакет контента', 'Клиентский заказ'], lessonMeeting, point => marginAt(model, point), value => `${fmt(value)} мон.`)}`;
   }
   if (exercise === 'bellman') {
     content = `<div class="board-tools practice-options"><span>Исходная касса</span>${[10, 20].map(value =>
@@ -561,12 +599,70 @@ function renderHistory() {
     ${item.event ? `<p class="note">${item.event.text}</p>` : ''}</div></div>`
     : `<div class="empty-state">${icon('history', 38)}<h3>${game?.ledger?.length ? 'Грант зачислен' : 'Журнал пока пуст'}</h3><p>${game?.ledger?.length ? `Первый платёж: ${money(grant)}. Подробный отчёт появится после расчёта периода.` : 'Первое поступление появится после получения гранта.'}</p></div>`;
   const report = overlay === 'report';
-  dialog.innerHTML = modal(report ? `Итоги периода ${game.index + 1}` : 'История компании', 'ОТЧЁТ', tabs + content,
-    report ? button(game.index === 2 ? 'Посмотреть финал' : 'Следующий период', 'next', { className: 'primary', glyph: 'arrow' }) : '');
+  const stageEnd = report && lastStagePeriod(game);
+  const evidence = item?.meeting?.length ? `<details class="meeting-proof"><summary>Показать расчёт планёрки</summary>
+    <ol>${item.meeting.map(move => `<li><strong>${move.vertex ? 'Симплекс: переход к соседней вершине' : 'Обмен целых задач по границе'}</strong>.
+      ${describeExchange(item.jobs.map(job => job.title), move.step)}, повторов ${move.count}. План ${amounts(move.before)} → ${amounts(move.after)}.
+      Предел шага: ${move.limits.map(limitTitle).join(', ')}. Изменение маржи ${signed(move.margin)}.</li>`).join('')}</ol></details>` : '';
+  const route = stageEnd ? routeReview(nextPeriod(game)) : overlay === 'history' && game?.stageHistory?.length ? routeReview(game) : '';
+  dialog.innerHTML = modal(stageEnd ? `Итоги этапа «${stageOf(game).title}»` : report ? `Итоги хода ${game.index % 3 + 1}` : 'История компании',
+    'ОТЧЁТ', route + tabs + content + evidence,
+    report ? button(finalPeriod() ? 'Посмотреть финал' : stageEnd ? 'Перейти дальше' : 'Следующий ход', 'next', { className: 'primary', glyph: 'arrow' }) : '');
+}
+
+function routeReview(state) {
+  const walked = state.stageHistory ?? [];
+  const actual = walked.at(-1);
+  const coordinates = {
+    university: [10, 50], city: [34, 27], region: [34, 76], country: [57, 50],
+    domestic: [85, 18], europe: [85, 50], asia: [85, 82],
+  };
+  const routes = Object.entries(stages).flatMap(([from, stage]) =>
+    [...new Set(stage.offers.map(offer => offer.next).filter(Boolean))].map(to => ({
+      from, to, visited: walked.some(step => step.stage === from && step.destination === to),
+    }))).sort((a, b) => Number(a.visited) - Number(b.visited));
+  const value = amount => amount === null ? 'Нет доступного продолжения' : money(amount);
+  return `<section class="route-review"><h3>Маршрут компании</h3>
+    ${actual ? `<p>${stages[actual.stage].title} · ${actual.goal ? `${actual.goal}. ${actual.reached ? 'Цель выполнена' : 'Цель не выполнена'}.` : 'Работа завершена.'}
+      В кассе ${money(actual.cash)}.${actual.destination ? ` Открылся этап «${stages[actual.destination].title}».` : ''}</p>` : ''}
+    <div class="route-scroll"><div class="route-stages">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${routes.map(({ from, to, visited }) => {
+        const [x, y] = coordinates[from];
+        const [u, v] = coordinates[to];
+        const line = from === 'university' && to === 'europe' ? `M${x},${y} H19 V5 H74 V${v} H${u}` : `M${x},${y} H${(x + u) / 2} V${v} H${u}`;
+        return `<path class="${visited ? 'done' : ''}" d="${line}" vector-effect="non-scaling-stroke"/>`;
+      }).join('')}</svg>
+      ${Object.entries(coordinates).map(([id, [x, y]]) => {
+      const status = walked.some(item => item.stage === id) ? 'done' : stageIdOf(state) === id && state.phase !== 'end' ? 'next' : 'locked';
+      return `<span class="${status}" style="left:${x}%;top:${y}%">${stages[id].title}<small>${({ done: 'Пройден', next: 'Открыт', locked: 'Закрыт' })[status]}</small></span>`;
+    }).join('')}</div></div>
+    ${actual?.comparisons ? `<details class="meeting-proof"><summary>Показать расчёт Беллмана</summary>
+      <p>Здесь прогноз, который был доступен перед выбором цели. Ходы идут от конца продолжения к первому решению.</p>
+      <ul>${actual.comparisons.map(({ offer, near, ahead, continuation }) =>
+        `<li><strong>${offer.title}</strong>. После этапа ${value(near)}${offer.next ? `, после первого хода дальше ${value(ahead)}` : ''}.
+          ${continuation.map(step => `${step.action} · ${money(step.cash)}`).join(' ← ')}.</li>`).join('')}</ul>
+      </details>` : ''}</section>`;
 }
 
 function renderEvent() {
   const event = game.current.event;
+  if (event.type === 'decision') {
+    const impact = event.hours.map((hours, i) => hours ? `${hours > 0 ? '+' : '−'}${Math.abs(hours)} ч · ${game.current.work.roles[i].title}` : '').filter(Boolean).join(', ');
+    dialog.innerHTML = modal(event.title, 'СОБЫТИЕ ЭТАПА',
+      `<p>${event.detail}</p><p>Сегодня ${signed(event.amount)}. В следующую смену ${impact}.</p>`,
+      `${button('Пропустить', 'event-skip', { className: 'secondary' })}${button(event.label, 'event-accept', {
+        className: 'primary', disabled: game.cash + event.amount < 0,
+      })}`);
+    return;
+  }
+  if (event.type === 'commission') {
+    const next = scenario().periods[game.index + 1];
+    dialog.innerHTML = modal(event.title, 'ПРЕДЛОЖЕНИЕ КЛИЕНТА',
+      `<p>Клиент заплатит аванс ${money(event.advance)} сегодня. В следующем ходу нужно сдать ${event.minimum} ед. «${next.jobs[event.job].title}».</p>
+       <p>После сдачи поступит ещё ${money(event.payout)}. При срыве срока списывается ${money(event.penalty)}.</p>`,
+      `${button('Отказаться', 'event-skip', { className: 'secondary' })}${button('Подписать договор', 'event-accept', { className: 'primary' })}`);
+    return;
+  }
   const arranging = event.type === 'order';
   const content = arranging
     ? `<p>${event.detail} В этом периоде можно потерять до ${money(Math.min(event.loss, game.current.plan.sales))}.</p>
@@ -609,6 +705,7 @@ function openBoard() {
   if (!settings.trained) { startTutorial(); return; }
   if (!game || game.phase === 'letter') { showOverlay(game ? 'letter' : 'setup'); return; }
   if (game.phase === 'event') { showOverlay('event'); return; }
+  if (game.phase === 'development' && !game.stageGoal) { showOverlay('offers'); return; }
   if (['end', 'report'].includes(game.phase)) { showOverlay(game.phase === 'end' ? 'final' : 'report'); return; }
   if (game.phase !== 'running') showOverlay('board');
 }
@@ -629,49 +726,55 @@ function chooseBranch(path) {
   renderOverlay();
 }
 
-function handleSimplex(action, value) {
+function handleMeeting(action, value) {
   const training = overlay === 'practice';
   const model = training ? lessonModel(shortHours ? 3 : 10) : game.current.work.model;
-  const at = training ? sandboxPoint : point;
-  if (action === 'direction') { direction = Number(value); stop = ''; graphNote = ''; }
-  if (action === 'stop') { stop = value; graphNote = ''; }
-  if (action === 'simplex-tip') showTip = !showTip;
-  if (action === 'origin') {
-    if (training) sandboxPoint = [0, 0]; else point = [0, 0];
-    resetMove();
-  }
-  if (action === 'step') {
-    const selected = simplexDirections(model, at)[direction];
-    const proposed = selected?.bounds.find(bound => bound.id === stop);
-    if (!selected?.stops.includes(stop)) {
-      const limit = selected.bounds.find(bound => selected.stops.includes(bound.id));
-      const titles = training ? ['Пакет контента', 'Клиентский заказ'] : game.current.work.jobs.map(job => job.title);
-      const reachable = addDirection(at, selected.delta, limit.distance);
-      const proposedPlan = addDirection(at, selected.delta, proposed.distance);
-      graphNote = `Если остановиться на «${limitTitle(proposed.title)}», получится ${describePlan(titles, proposedPlan)}. Такой план не поместится: «${limitTitle(limit.title)}» остановит вас раньше, на плане ${describePlan(titles, reachable)}. Выберите эту границу и проверьте ещё раз.`;
-    } else {
-      if (training) sandboxPoint = selected.next; else point = selected.next;
-      const gain = marginAt(model, selected.next) - marginAt(model, at);
-      resetMove();
-      const titles = training ? ['Пакет контента', 'Клиентский заказ'] : game.current.work.jobs.map(job => job.title);
-      graphNote = `Новый план: ${describePlan(titles, selected.next)}. После оплаты расходников он приносит на ${training ? fmt(gain) + ' мон.' : money(gain)} больше.`;
-      if (!training && selected.next.some(value => !Number.isInteger(value))) graphNote += ' Для запуска выберите целые объёмы.';
+  const state = training ? lessonMeeting : companyMeeting;
+  state.note = '';
+  if (action === 'meeting-reset') Object.assign(state, newMeeting());
+  if (action === 'meeting-draft') state.point = startingPlans(model)[Number(value)];
+  if (action === 'meeting-proposal') state.selected = Number(value);
+  if (action === 'meeting-card') {
+    const [index, delta] = value.split(':').map(Number);
+    const point = state.point.map((amount, i) => amount + (index === i ? delta : 0));
+    if (feasible(model, point)) {
+      state.point = point; state.selected = null; state.pending = null;
     }
+  }
+  if (action === 'meeting-exchange') {
+    const offer = state.pending ?? exchangeOffers(model, state.point)[state.selected];
+    const count = Number(value);
+    const point = exchangePoint(model, state.point, offer, count);
+    if (!point) {
+      state.note = `Столько обменов не поместится. Раньше закончится ресурс «${offer.stops.map(limit => limitTitle(limit.title)).join(', ')}». Выполнимых обменов: ${offer.count}.`;
+      renderOverlay();
+      return;
+    }
+    const delta = training ? marginAt(model, point) - marginAt(model, state.point)
+      : inspectPlan(game.current.work, point).cash - inspectPlan(game.current.work, state.point).cash;
+    const limits = offer.stops.map(limit => limit.title);
+    state.changes.push({
+      before: state.point, after: point, step: offer.step, count, limits, margin: offer.gain * count,
+      vertex: samePoint(point, offer.next),
+    });
+    state.point = point;
+    state.pending = count < offer.count ? { ...offer, count: offer.count - count } : null;
+    state.selected = state.pending ? 0 : null;
+    const amount = training ? (delta > 0 ? '+' : '') + fmt(delta) + ' мон.' : signed(delta);
+    state.note = `Команда обновила задачи. ${training ? 'Изменение дохода' : 'Изменение кассы после выпуска'}: ${amount}.`;
+    if (!state.pending) state.note += ` Дальше в этом направлении остановит «${limits.map(limitTitle).join(', ')}».`;
   }
   renderOverlay();
 }
 
 function resetPeriod() {
-  point = [0, 0];
+  companyMeeting = newMeeting();
   order = [];
   offerChoice = null;
-  horizon = 3 - game.index;
+  horizon = horizonLimit();
   companyChoices = new Map();
   historyIndex = -1;
-  resetMove();
 }
-
-const simplexActions = ['direction', 'stop', 'step', 'simplex-tip', 'origin'];
 
 document.addEventListener('click', event => {
   const target = event.target.closest('button[data-action]');
@@ -681,7 +784,7 @@ document.addEventListener('click', event => {
     startTutorial();
     return;
   }
-  if (simplexActions.includes(action)) { handleSimplex(action, value); return; }
+  if (action.startsWith('meeting-')) { handleMeeting(action, value); return; }
   switch (action) {
     case 'director': directorId = value; render(); renderOverlay(); break;
     case 'scenario': scenarioId = value; render(); renderOverlay(); break;
@@ -707,13 +810,17 @@ document.addEventListener('click', event => {
       break;
     case 'setup': showOverlay('setup'); break;
     case 'letter': showOverlay('letter'); break;
-    case 'start': update(newGame(scenarioId, directorId)); render(); showOverlay('letter'); break;
+    case 'start': update(newGame(scenarioId, directorId, crypto.getRandomValues(new Uint32Array(1))[0])); render(); showOverlay('letter'); break;
     case 'grant': update(acceptGrant(game)); resetPeriod(); playSound(); render(); openBoard(); break;
-    case 'board': resetMove(); openBoard(); break;
-    case 'practice': resetMove(); showOverlay('practice'); break;
+    case 'board': openBoard(); break;
+    case 'offers': showOverlay('offers'); break;
+    case 'stage-goal':
+      if (update(chooseStageGoal(game, value, stageForecasts(game)))) { render(); openBoard(); }
+      break;
+    case 'practice': showOverlay('practice'); break;
     case 'markets': exercise = 'markets'; showOverlay('practice'); break;
-    case 'exercise': exercise = value; resetMove(); renderOverlay(); break;
-    case 'short-hours': shortHours = !shortHours; sandboxPoint = [0, 0]; resetMove(); renderOverlay(); break;
+    case 'exercise': exercise = value; renderOverlay(); break;
+    case 'short-hours': shortHours = !shortHours; lessonMeeting = newMeeting(); renderOverlay(); break;
     case 'lesson-budget': lessonBudget = Number(value); lessonChoices.clear(); renderOverlay(); break;
     case 'horizon':
       if (overlay === 'practice') lessonHorizon = Number(value);
@@ -730,14 +837,10 @@ document.addEventListener('click', event => {
       }
       break;
     }
-    case 'quantity': {
-      const [i, delta] = value.split(':').map(Number);
-      const cap = game.current.work.jobs[i].demand;
-      point[i] = Math.max(0, Math.min(cap, Math.round(point[i]) + delta));
-      resetMove(); renderOverlay(); break;
-    }
     case 'launch':
-      if (update(launch(game, point))) { closeOverlay(); playSound(); render(); startAnimation(); }
+      if (companyMeeting.point && update(launch(game, companyMeeting.point, companyMeeting.changes))) {
+        closeOverlay(); playSound(); render(); startAnimation();
+      }
       break;
     case 'finish': finish(); break;
     case 'event': showOverlay('event'); break;
@@ -745,8 +848,9 @@ document.addEventListener('click', event => {
     case 'event-clear': order = []; renderOverlay(); break;
     case 'event-offer': offerChoice = Number(value); renderOverlay(); break;
     case 'event-confirm':
+    case 'event-accept':
     case 'event-skip': {
-      const selection = action === 'event-skip' ? 'skip' : game.current.event.type === 'order' ? order : offerChoice;
+      const selection = action === 'event-skip' ? 'skip' : action === 'event-accept' ? 'accept' : game.current.event.type === 'order' ? order : offerChoice;
       if (update(resolveEvent(game, selection))) { playSound(); render(); historyIndex = -1; showOverlay('report'); }
       break;
     }
@@ -763,18 +867,8 @@ document.addEventListener('click', event => {
   }
 });
 
-document.addEventListener('change', event => {
-  const input = event.target;
-  if (!input.matches('input[data-job]')) return;
-  point[Number(input.dataset.job)] = Number(input.value);
-  resetMove();
-  const id = input.id;
-  renderOverlay();
-  document.getElementById(id)?.focus({ preventScroll: true });
-});
-
 dialog.addEventListener('cancel', event => { event.preventDefault(); closeOverlay(); });
-if (game) horizon = 3 - game.index;
+if (game) horizon = horizonLimit();
 render();
 if (game && !settings.trained) startTutorial();
 else if (game?.phase === 'running') finish();

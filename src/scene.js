@@ -106,7 +106,6 @@ function person(scene, x, y, z, palette, pose = {}) {
   mesh.lathe(0, lift + .47 + sway, 0, [[0, .18], [.095, .26], [.34, .275], [.455, .21]], skin, 12, .94);
   mesh.lathe(0, lift + .74 + sway, -.02, [[0, .255], [.13, .285], [.23, .23], [.28, .12]], hair, 12);
   if (id === 'lera') mesh.lathe(-.11, lift + .84 + sway, -.20, [[0, .11], [.14, .16], [.2, .105]], hair);
-  if (id !== 'lera') mesh.box(-.19, lift + .684 + sway, .147, .14, .12, .11, hair);
   for (const side of [-1, 1]) mesh.box(side * .093, lift + .667 + sway, .247, .036, .036, .019, '#3b302f');
   mesh.box(0, lift + .581 + sway, .245, .075, talking ? .048 : .017, .014, '#a35f48');
   const cosine = Math.cos(facing), sine = Math.sin(facing);
@@ -120,12 +119,15 @@ function person(scene, x, y, z, palette, pose = {}) {
   }
 }
 
+const chairBack = .46;
+
 function chair(mesh, x, z) {
   mesh.box(x, .12, z, .11, .54, .12, palette.dark);
   mesh.box(x, .075, z, .60, .1, .10, palette.dark);
   mesh.box(x, .075, z, .1, .10, .60, palette.dark);
   mesh.box(x, .62, z, .57, .13, .52, '#709489');
-  mesh.box(x, .62, z + .33, .52, .53, .09, '#709489');
+  mesh.box(x, .43, z + .28, .10, .26, .31, palette.dark);
+  mesh.box(x, .62, z + chairBack, .52, .53, .09, '#709489');
 }
 
 function computer(mesh, x, y, z, variant) {
@@ -158,16 +160,35 @@ function workstation(mesh, x, z, variant, decorations) {
   }
 }
 
+const desks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90]];
+const seats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93]];
 const crewPaths = [
-  [[-1.81, .02], [-.84, .51], [-.45, 1.07]],
-  [[1.60, 1.27], [1.29, 1.76], [.70, 1.30]],
-  [[.12, -1.77], [.17, -.58], [.13, .42]],
-  [[3.32, 2.93], [2.00, 2.82], [1.08, 2.02]],
-];
+  [seats[0], [-.62, .02], [-.61, .61], [-.56, 1.15]],
+  [seats[1], [.87, 1.27], [.69, 1.45]],
+  [[.12, -1.77], [.15, -.56], [.10, .40]],
+  [seats[2], [2.20, 2.93], [1.07, 2.42]],
+].map(path => {
+  const lengths = path.slice(1).map(([x, z], i) => Math.hypot(x - path[i][0], z - path[i][1]));
+  return { path, lengths, distance: lengths.reduce((sum, length) => sum + length, 0) };
+});
 
-function crewPose(worker, progress, time) {
-  const path = crewPaths[worker];
-  if (progress === null || progress < .10 || progress > .94) {
+export function officeObstacles(variant, level) {
+  const count = level >= 2 ? 3 : 2;
+  return [
+    ...desks.slice(0, count).map(([x, z]) => [x, z, 1.85, .98]),
+    ...seats.slice(0, count).map(([x, z]) => [x, z + chairBack, .52, .09]),
+    [3.43, -2.80, 1.87, .93],
+    [-4.12, 2.78, .6, .6], [4.31, -1.98, .6, .6],
+    ...(variant === 'lab' ? [[-2.72, 1.98, 1.96, 1.04], [-2.72, 1.62, 2.05, .15]]
+      : [[-3.12, 1.94, .92, 2.15], [-1.75, 2.13, .86, .86]]),
+    ...(variant === 'social' ? [[4.01, -.02, .87, .58]] : []),
+    ...(level < 2 ? [[3.46, 2.03, .81, .7], [4.06, 2.39, .81, .7]] : []),
+  ];
+}
+
+export function crewPose(worker, progress, time) {
+  const { path, lengths, distance } = crewPaths[worker];
+  if (progress === null || progress <= .10 || progress >= .94) {
     return { position: path[0], sitting: worker !== 2, facing: worker === 2 ? .20 : Math.PI };
   }
   if (progress >= .45 && progress <= .66) {
@@ -176,8 +197,13 @@ function crewPose(worker, progress, time) {
   }
   const returning = progress > .66;
   const movement = returning ? (.94 - progress) / .28 : (progress - .10) / .35;
-  const leg = Math.min(1, Math.floor(movement * 2));
-  const fraction = movement * 2 - leg;
+  let remaining = Math.min(distance, Math.max(0, movement * distance));
+  const leg = lengths.findIndex((length, i) => {
+    if (remaining <= length || i === lengths.length - 1) return true;
+    remaining -= length;
+    return false;
+  });
+  const fraction = Math.min(1, remaining / lengths[leg]);
   const [x, z] = path[leg];
   const [dx, dz] = path[leg + 1].map((value, i) => value - path[leg][i]);
   return { position: [x + dx * fraction, z + dz * fraction], facing: Math.atan2(dx, dz) + (returning ? Math.PI : 0),
@@ -275,12 +301,10 @@ function room(variant, director, state, poses) {
   plant(mesh, -4.12, .03, 2.78, 1.34);
   plant(mesh, 4.31, .03, -1.98, 1.15);
 
-  workstation(mesh, -1.81, -.93, variant, true);
-  workstation(mesh, 1.60, .30, variant, true);
+  for (const [x, z] of desks.slice(0, 2)) workstation(mesh, x, z, variant, true);
   const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
   const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
-  chair(mesh, -1.81, .02);
-  chair(mesh, 1.60, 1.27);
+  for (const [x, z] of seats.slice(0, 2)) chair(mesh, x, z);
   contact(mesh, .12, -1.77, .39, .29);
   for (const [i, skin] of [staffA, staffB, director].entries()) {
     const [x, z] = poses[i].position;
@@ -288,8 +312,8 @@ function room(variant, director, state, poses) {
   }
 
   if (state?.level >= 2) {
-    workstation(mesh, 3.32, 2.07, variant, false);
-    chair(mesh, 3.32, 2.93);
+    workstation(mesh, ...desks[2], variant, false);
+    chair(mesh, ...seats[2]);
     const [x, z] = poses[3].position;
     person(mesh, x, .025, z, staffA, poses[3]);
   } else {

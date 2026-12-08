@@ -1,16 +1,17 @@
 import { countries, globalLaunch, growth, national, scenarios } from './scenarios.js';
 import { bellman, bestInteger, feasible, marginAt } from './optimization.js';
 import { advanceStage, lastStagePeriod, stageIdOf, stageOf, stageOfferOf, stageUnits } from './stages.js';
+import { extraEvents } from './events.js';
 
 const record = (code, title, amount) => ({ code, title, amount: amount || 0 });
 const total = entries => entries.reduce((sum, item) => sum + item.amount, 0);
 const scalar = (a, b) => a.reduce((sum, item, i) => sum + item * b[i], 0);
 const reserve = { id: 'hold', title: 'Сохранить резерв', price: 0 };
 
-export function newGame(scenario, director) {
+export function newGame(scenario, director, eventSeed = 0) {
   return {
-    scenario, director, cash: 0, index: 0, phase: 'letter', level: 1, market: 'Локальный',
-    upgraded: false, branch: null, contract: null, delivery: 0, product: 0, internationalPaid: false,
+    scenario, director, eventSeed, cash: 0, index: 0, phase: 'letter', level: 1, market: 'Локальный',
+    upgraded: false, branch: null, contract: null, shift: null, delivery: 0, product: 0, internationalPaid: false,
     stageId: 'university', stageGoal: null, stageCounts: [0, 0], stageHistory: [],
     ledger: [], history: [], current: null, result: null,
   };
@@ -66,9 +67,10 @@ export function prepare(state, action) {
     return runningCash < 0;
   });
   const shortfall = overdue ? -runningCash : 0;
+  const shift = state.shift?.due === state.index ? state.shift : null;
   const roles = period.roles.map((role, i) => ({
-    title: role.title, capacity: role.capacity + (upgraded ? scenario.upgrade.hours[i] : 0) +
-      (level >= 2 ? growth.hours[i] : 0) + (level >= 3 ? national.hours[i] : 0),
+    title: role.title, capacity: Math.max(0, role.capacity + (upgraded ? scenario.upgrade.hours[i] : 0) +
+      (level >= 2 ? growth.hours[i] : 0) + (level >= 3 ? national.hours[i] : 0) + (shift?.hours[i] ?? 0)),
   }));
   const jobs = period.jobs.map((job, i) => ({ ...job, cost: job.cost - (upgraded ? scenario.upgrade.saving : 0), demand: job.demand + (stage.demand?.[i] ?? 0) }));
   const offer = stageOfferOf(state);
@@ -88,9 +90,9 @@ export function prepare(state, action) {
   return {
     action, period, jobs, roles, model, opening: state.cash, available, payments,
     overdue, shortfall, market: branch ? 'Мировой' : level >= 3 ? 'Национальный' : level === 2 ? 'Региональный' : state.market,
-    level: branch ? 4 : level, branch, upgraded, foreign, salaries, rent,
+    level, branch, upgraded, foreign, salaries, rent,
     fees: fees + (stage.entryFee && state.index % 3 === 0 ? stage.entryFee : 0),
-    goal, contract: state.contract?.due === state.index ? state.contract : null,
+    goal, shift, contract: state.contract?.due === state.index ? state.contract : null,
   };
 }
 
@@ -140,6 +142,7 @@ function progress(state, work, plan) {
   return {
     ...state, upgraded: work.upgraded, level: work.level, market: work.market, branch: work.branch,
     contract: work.contract ? null : state.contract,
+    shift: work.shift ? null : state.shift ?? null,
     stageCounts: (state.stageCounts ?? [0, 0]).map((count, i) => count + plan.point[i]),
     delivery: state.delivery + totalUnits(plan.point), product: state.product + plan.point[0],
     internationalPaid: state.internationalPaid || !!plan.foreign, cash: plan.cash,
@@ -159,7 +162,7 @@ export function investmentForecast(state, horizon) {
     }, current => [
       current.index, current.cash, current.upgraded, current.level, current.branch?.id, current.branch?.opened,
       current.delivery, current.product, current.internationalPaid,
-      current.contract?.title, current.contract?.due,
+      current.contract?.title, current.contract?.due, current.shift?.title, current.shift?.due,
       stageIdOf(current), current.stageGoal, current.stageCounts?.join(','),
     ].join('/'));
 }
@@ -202,8 +205,22 @@ export function launch(state, point, meeting = []) {
   ];
   return {
     ...progress(state, work, plan), phase: 'running', ledger: [...state.ledger, ...entries],
-    current: { work, plan, meeting, entries: [...work.payments, ...entries], event: work.period.event ?? null },
+    current: { work, plan, meeting, entries: [...work.payments, ...entries], event: eventFor(state) },
   };
+}
+
+function eventFor(state) {
+  const start = state.index - state.index % 3;
+  const candidates = scenarioOf(state).periods.slice(start, start + 3)
+    .flatMap((period, i) => period.event ? [{ event: period.event, index: start + i }] : []);
+  const { group, sites } = stageOf(state);
+  for (const [i, event] of extraEvents.entries()) {
+    if ((!event.foreign || sites) && event.groups.includes(group) && (!event.variants || event.variants.includes(state.scenario))) {
+      candidates.push({ event, index: start + (i % 2) });
+    }
+  }
+  const selected = candidates[((state.eventSeed ?? 0) * (group + 1)) % candidates.length];
+  return selected?.index === state.index ? selected.event : null;
 }
 
 function fileReport(state, amount = 0, eventResult = null) {
@@ -231,6 +248,12 @@ export function finishAnimation(state) {
 export function resolveEvent(state, selection) {
   if (state.phase !== 'event') return state;
   const event = state.current.event;
+  if (event.type === 'decision') {
+    if (selection === 'skip') return fileReport(state, 0, { title: event.title, text: 'Предложение пропущено.' });
+    if (selection !== 'accept' || state.cash + event.amount < 0) return state;
+    const shift = { title: event.title, due: state.index + 1, hours: event.hours };
+    return { ...fileReport(state, event.amount, { title: event.title, text: 'Следующая смена пересчитана.' }), shift };
+  }
   if (event.type === 'commission') {
     if (selection === 'skip') return fileReport(state, 0, { title: event.title, text: 'Договор отклонён. Следующий выпуск остаётся свободным.' });
     if (selection !== 'accept') return state;

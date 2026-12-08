@@ -1,16 +1,8 @@
 @font-face {
   font-family: Rubik;
-  src: url(../assets/rubik-cyrillic.woff2) format("woff2");
+  src: url(../assets/rubik.ttf) format("truetype");
   font-weight: 300 900;
   font-display: swap;
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-@font-face {
-  font-family: Rubik;
-  src: url(../assets/rubik-latin.woff2) format("woff2");
-  font-weight: 300 900;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 :root {
@@ -366,6 +358,43 @@ dialog .control-content p { font-size: 13px; line-height: 1.45; }
 .tutorial-options { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 7px; }
 .tutorial-options [aria-pressed="true"] { border-color: #729781; background: #dbe9d9; }
 .tutorial-recap p + p { margin-top: 9px; }
+.stage-brief { background: #eaf2e6; border: 1px solid #dde8d8; border-radius: 9px; padding: 8px 11px; margin: 7px 0; font-size: 13px; line-height: 1.4; }
+.stage-offers, .meeting-drafts, .meeting-offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap: 9px; }
+.stage-offers { margin: 11px 0; }
+.stage-offers article, .meeting-card, .meeting-queue article { display: grid; align-content: start; gap: 5px; padding: 9px 11px; border: 1px solid #dce7d8; border-radius: 9px; background: #f5f8ef; }
+.stage-offers h3, .meeting h3, .route-review h3 { font-size: 15px; }
+.stage-offers p, .meeting p, .route-review p { color: #526e5d; font-size: 12px; line-height: 1.45; }
+.meeting-heading { display: flex; gap: 8px; justify-content: space-between; align-items: start; }
+.meeting { margin-top: 9px; }
+.meeting-drafts, .meeting-offers { margin-top: 7px; }
+.meeting-card { text-align: left; cursor: pointer; }
+.meeting-card:hover, .meeting-card[aria-pressed="true"] { background: #e6efe1; border-color: #8ba998; }
+.meeting-card span { color: #536e5e; font-size: 11px; line-height: 1.35; }
+.meeting-card strong, .meeting-card b { font-size: 13px; }
+.meeting-queue { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 7px 0; }
+.meeting-queue article { grid-template-columns: auto 1fr; align-items: center; padding: 5px 8px; background: #f9f5e9; border-color: #ece2cd; font-size: 12px; }
+.task-count { display: grid; place-items: center; background: #f0e2c6; border-radius: 6px; min-width: 23px; min-height: 23px; font-weight: 700; }
+.task-papers { grid-column: 2; display: flex; gap: 2px; min-height: 5px; }
+.task-papers i { width: 7px; height: 5px; border-radius: 2px; background: #c99c67; }
+.meeting-rounds { margin-top: 7px; display: grid; gap: 5px; padding: 7px 9px; border-radius: 8px; background: #eaf1e6; font-size: 12px; }
+.meeting-rounds > span { color: #536e5e; }
+.meeting-rounds > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.meeting-manual, .meeting-resources, .meeting-proof { margin-top: 7px; border-radius: 7px; border: 1px solid #e0e7da; padding: 6px 8px; font-size: 12px; }
+.meeting-manual summary, .meeting-resources summary, .meeting-proof summary { cursor: pointer; color: #416552; font-weight: 600; }
+.meeting-resources .meters, .meeting-resources .note { margin-top: 6px; }
+.meeting-proof li { margin-top: 5px; line-height: 1.35; }
+.route-review { padding: 8px 10px; border: 1px solid #dce7d9; border-radius: 9px; background: #eef3e9; margin-bottom: 8px; }
+.route-review p { margin-top: 4px; }
+.route-scroll { overflow-x: auto; }
+.route-stages { position: relative; min-width: 450px; height: 136px; margin-top: 6px; }
+.route-stages svg { position: absolute; width: 100%; height: 100%; }
+.route-stages path { fill: none; stroke: #bccab8; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.route-stages path.done { stroke: #698e74; stroke-width: 2.5; stroke-dasharray: none; }
+.route-stages span { position: absolute; min-width: 72px; white-space: nowrap; text-align: center; transform: translate(-50%, -50%); border: 1px solid #dce5d7; border-radius: 6px; background: #f7f6ee; padding: 4px 6px; font-size: 11px; }
+.route-stages small { display: block; font-size: 9px; }
+.route-stages .done { background: #dbe9db; }
+.route-stages .next { background: #f1dfbc; }
+.route-stages .locked { color: #647368; }
 @media (max-width: 700px) {
   .workspace-heading { top: 102px; }
   .office-caption { display: none; }

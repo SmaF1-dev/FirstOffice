@@ -107,27 +107,69 @@ try {
     const result = await send('Page.captureScreenshot', { format: 'png' });
     await writeFile(join(screenshots, name + '.png'), Buffer.from(result.data, 'base64'));
   }
-  async function release(expect, screenshot = false) {
+  async function release(expect, showAnimation = false, reload = false) {
     await scope('launch');
-    let active = await state();
-    if (active.phase === 'running') {
-      assert.equal(active.cash, expect);
-      if (screenshot) await capture('team-working-1280x720');
-      await click('finish');
-      active = await state();
+    const running = await state();
+    assert.equal(running.phase, 'running');
+    if (expect !== undefined) assert.equal(running.cash, expect);
+    if (showAnimation) {
+      await until(() => evaluate('!document.querySelector("#office-speech").hidden'), 'сотрудники дошли до обсуждения');
+      await capture('team-working-1280x720');
     }
-    assert.equal(active.cash, expect);
-    return active;
+    if (reload) {
+      await send('Page.reload', { ignoreCache: true });
+      await ready();
+      await until(async () => (await state()).phase === 'event', 'возврат к событию');
+      assert.equal((await state()).cash, running.cash);
+    } else {
+      await click('finish');
+    }
+    return state();
   }
+  async function resolve() {
+    const campaign = await state();
+    if (campaign.phase !== 'event') return;
+    const event = campaign.current.event;
+    if (event.type !== 'order') {
+      await scope('event-skip');
+    } else {
+      for (const choice of event.correct) await scope('event-order', choice);
+      await scope('event-confirm');
+    }
+  }
+  async function grantFor(scenario, setupIsOpen = false) {
+    if (!setupIsOpen) await click('setup');
+    await scope('scenario', scenario);
+    await scope('director', scenario === 'studio' ? 'misha' : 'lera');
+    await scope('start');
+    assert.equal((await state()).phase, 'letter');
+    await scope('grant');
+    assert.equal((await state()).cash, 5000);
+  }
+  async function beginPeriod(investment = 'hold', goal = 'clients', open = true) {
+    if (open) await clickAt('#control button');
+    if (!(await state()).stageGoal) await scope('stage-goal', goal);
+    await scope('pick-branch', investment);
+    await scope('approve');
+  }
+  async function reset() {
+    await evaluate('localStorage.removeItem("first-office-campaign-v1")');
+    await send('Page.reload', { ignoreCache: true });
+    await ready();
+  }
+  const dialogText = () => evaluate('document.querySelector("dialog").innerText');
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Network.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: 'Object.defineProperty(crypto, "getRandomValues", { value: values => values.fill(0) });',
+  });
   await viewport(1280, 720);
   await send('Page.navigate', { url: page });
   await ready();
   assert.match(await evaluate('document.body.innerText'), /Островная почта/);
   await until(() => evaluate('document.querySelector("canvas").width > 400'), 'отрисовка офиса');
-  await delay(400);
+  await until(() => evaluate('[...document.fonts].some(font => font.family === "Rubik" && font.status === "loaded")'), 'кириллический Rubik');
   const scenePixel = await evaluate(`(() => {
     const canvas = document.querySelector('canvas'), gl = canvas.getContext('webgl');
     if (!gl) return null;
@@ -138,148 +180,126 @@ try {
   assert.ok(scenePixel === null || scenePixel.pixel[3], JSON.stringify(scenePixel));
   await capture('first-office-1280x720');
   const screenshotLayout = () => evaluate(`(() => {
-    const action = document.querySelector('.control-foot button').getBoundingClientRect();
-    return [document.documentElement.scrollHeight, action.bottom, window.innerHeight];
+    const action = document.querySelector('#control button').getBoundingClientRect();
+    const canvas = document.querySelector('canvas').getBoundingClientRect();
+    return [document.documentElement.scrollHeight, action.bottom, canvas.height];
   })()`);
   assert.ok((await screenshotLayout()).every(value => value <= 720), JSON.stringify(await screenshotLayout()));
   await viewport(1366, 768);
   assert.ok((await screenshotLayout()).every(value => value <= 768));
   await viewport(1280, 720);
   await click('sound');
-  await click('director', 'misha');
-  await click('start');
-  assert.equal((await state()).phase, 'letter');
-  await click('grant');
-  assert.equal((await state()).cash, 5000);
+
+  await clickAt('#control button');
+  assert.match(await dialogText(), /Как работает ваш офис/);
+  await scope('tutorial-next');
+  await scope('tutorial-answer', '10');
+  assert.ok(await evaluate('document.querySelector("[data-action=tutorial-next]").disabled'));
+  await scope('tutorial-answer', '4');
+  await scope('tutorial-next');
+  await scope('tutorial-answer', 'buy');
+  await scope('tutorial-next');
+  await scope('tutorial-complete');
+
+  await grantFor('studio', true);
+  await capture('stage-offers-1280x720');
+  await scope('stage-goal', 'pilot');
   await capture('development-board-1280x720');
   await scope('practice');
   await scope('exercise', 'bellman');
   await scope('horizon', '1');
   await scope('pick-branch', 'hold');
-  await scope('fold');
-  assert.match(await evaluate('document.querySelector("dialog").innerText'), /записан: 25/);
+  assert.match(await dialogText(), /25 мон/);
   await scope('horizon', '3');
-  await scope('descend', 'big');
-  await scope('descend', 'hold');
-  await scope('pick-branch', 'hold');
-  await scope('fold');
-  assert.match(await evaluate('document.querySelector("dialog").innerText'), /записан: 42/);
+  await scope('pick-branch', 'big');
+  assert.match(await dialogText(), /42 мон/);
+  assert.ok(await evaluate('document.querySelectorAll(".decision-children").length > 1'));
   await scope('board');
   await scope('pick-branch', 'hold');
   await scope('approve');
-  await evaluate(`${query('#job-0')}.focus()`);
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
-  assert.equal(await evaluate(`${query('output[for="job-0"]')}.value`), '1');
-  await scope('origin');
-  await scope('direction', '1');
-  await scope('stop', 'role0');
-  await scope('step');
-  assert.match(await evaluate('document.querySelector("dialog").innerText'), /заканчивается/);
-  await scope('stop', 'role1');
-  await scope('step');
-  await scope('direction', '0');
-  await scope('stop', 'role0');
-  await scope('step');
-  assert.match(await evaluate('document.querySelector("dialog").innerText'), /\(4; 2\)/);
-  await capture('production-board-1280x720');
-  const launchBottom = await evaluate(`${query('dialog [data-action="launch"]')}.getBoundingClientRect().bottom`);
-  assert.ok(launchBottom <= 720);
+  assert.equal(await evaluate('document.querySelectorAll("input[type=range]").length'), 0);
+  await scope('meeting-draft', '1');
+  assert.match(await dialogText(), /\$5\s*200/);
+  await scope('meeting-proposal', '0');
+  await capture('exchange-offer-1280x720');
+  await scope('meeting-exchange', '3');
+  assert.match(await dialogText(), /Столько обменов не поместится/);
+  await scope('meeting-exchange', '1');
+  assert.match(await dialogText(), /\$5\s*500/);
+  await scope('meeting-exchange', '1');
+  assert.match(await dialogText(), /\$5\s*800/);
+  await capture('planning-meeting-1280x720');
+  assert.ok(await evaluate('document.querySelector("dialog [data-action=launch]").getBoundingClientRect().bottom <= 720'));
   const beforeLaunch = await state();
-  await delay(350);
+  await delay(300);
   assert.deepEqual(await state(), beforeLaunch);
   assert.equal((await release(5800, true)).phase, 'report');
-  await click('next');
-  await click('board');
-  await scope('pick-branch', 'expand');
-  await scope('approve');
-  for (const [job, units] of [[0, 3], [1, 4]]) {
-    for (let i = 0; i < units; i += 1) await scope('quantity', `${job}:1`);
+  assert.match(await dialogText(), /Показать расчёт планёрки/);
+  await scope('next');
+  await beginPeriod('upgrade');
+  await scope('meeting-draft', '0');
+  await release(undefined, false, true);
+  await resolve();
+  await scope('next');
+  await beginPeriod();
+  await scope('meeting-draft', '0');
+  await release();
+  assert.match(await dialogText(), /Открылся этап «Европа»/);
+  assert.match(await dialogText(), /Показать расчёт Беллмана/);
+  await capture('stage-route-1280x720');
+  await scope('next');
+  assert.equal((await state()).stageId, 'europe');
+  for (let period = 0; period < 3; period += 1) {
+    await beginPeriod(period === 0 ? 'poland' : 'hold', 'demo');
+    await scope('meeting-draft', '0');
+    await release();
+    await resolve();
+    await scope('next');
   }
-  await scope('launch');
-  const suspended = await state();
-  await send('Page.reload', { ignoreCache: true });
-  await ready();
-  await until(async () => (await state()).phase === 'event', 'возврат к событию');
-  assert.equal((await state()).cash, suspended.cash);
-  for (const choice of [1, 2, 0]) await scope('event-order', choice);
-  await scope('event-confirm');
-  await click('next');
-  await click('board');
-  await scope('pick-branch', 'poland');
-  await scope('approve');
-  for (let i = 0; i < 2; i += 1) await scope('quantity', '0:1');
-  await scope('launch');
-  await click('finish');
-  await scope('event-offer', '0');
-  await scope('event-confirm');
-  await click('next');
   assert.equal((await state()).result.id, 'world');
   assert.equal((await state()).ledger.filter(item => item.code === 'grant').length, 1);
   await capture('company-ending-1280x720');
-  await click('history');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await until(() => evaluate('!document.querySelector("dialog").open'), 'закрытие по Escape');
-  console.log('Студия: симплекс, Беллман, события, международный финал, повторная загрузка и фокус.');
+  console.log('Студия: обучение, обмены задач, касса, расчёты Беллмана, развилка этапа, анимация, перезагрузка и международный финал.');
 
   if (!studioOnly) {
-    for (const scenarioId of ['social', 'lab']) {
-      await evaluate('localStorage.removeItem("first-office-campaign-v1")');
-      await send('Page.reload', { ignoreCache: true });
-      await ready();
-      await click('scenario', scenarioId);
-      await click('director', 'lera');
-      await capture(scenarioId + '-office-1280x720');
-      await click('start');
-      await click('grant');
-      for (let period = 0; period < 3; period += 1) {
-        if (period) await click('board');
-        await scope('pick-branch', 'hold');
-        await scope('approve');
-        for (const i of [0, 1]) for (let count = 0; count < 2; count += 1) await scope('quantity', `${i}:1`);
-        await scope('launch');
-        if (period === 0 && scenarioId === 'lab') {
-          await until(async () => (await state()).phase !== 'running', 'анимация без пропуска');
-        } else {
-          await click('finish');
-        }
-        const campaign = await state();
-        if (campaign.phase === 'event') {
-          if (campaign.current.event.type === 'offer') await scope('event-skip');
-          else {
-            for (const choice of campaign.current.event.correct) await scope('event-order', choice);
-            await scope('event-confirm');
-          }
-        }
-        await click('next');
+    for (const scenario of ['social', 'lab']) {
+      await reset();
+      await grantFor(scenario);
+      for (let period = 0; period < 12; period += 1) {
+        await beginPeriod(period === 0 ? 'upgrade' : 'hold', 'clients', period > 0);
+        const latest = await state();
+        const draft = latest.current.work.jobs[1].price >= latest.current.work.jobs[0].price ? '1' : '0';
+        await scope('meeting-draft', draft);
+        await release();
+        await resolve();
+        await scope('next');
       }
-      assert.equal((await state()).result.id, 'stable');
-      console.log(`${scenarioId}: три периода, оба события и внутренний финал.`);
+      const final = await state();
+      assert.equal(final.result.id, 'stable');
+      assert.equal(final.history.length, 12);
+      assert.equal(final.stageHistory.length, 4);
+      console.log(scenario + ': полный маршрут из 12 ходов и внутренний финал.');
     }
-    await evaluate('localStorage.removeItem("first-office-campaign-v1")');
-    await send('Page.reload', { ignoreCache: true });
-    await ready();
-    await click('start');
-    await click('grant');
+    await reset();
+    await grantFor('studio');
     for (let period = 0; period < 2; period += 1) {
-      if (period) await click('board');
-      await scope('pick-branch', 'hold');
-      await scope('approve');
-      await scope('launch');
-      await click('finish');
-      if (period) {
-        for (const choice of [0, 1, 2]) await scope('event-order', choice);
-        await scope('event-confirm');
-      }
-      await click('next');
+      await beginPeriod('hold', 'clients', period > 0);
+      await scope('meeting-draft', '2');
+      await release();
+      await resolve();
+      await scope('next');
     }
-    await click('board');
+    await clickAt('#control button');
     await scope('pick-branch', 'hold');
     await scope('approve');
     assert.equal((await state()).result.id, 'bankrupt');
-    assert.match(await evaluate('document.querySelector("#control").innerText'), /Банкротство/);
-    console.log('Банкротство: обязательный платёж после двух слабых периодов, сумма разрыва на экране.');
+    assert.match(await dialogText(), /Банкротство/);
+    console.log('Банкротство: обязательный платёж после двух слабых ходов.');
   }
-  for (const asset of ['src/scene.js', 'src/style.css', 'assets/paper.png', 'assets/confirm.wav']) {
+
+  for (const asset of ['src/scene.js', 'src/style.css', 'assets/paper.png', 'assets/confirm.wav', 'assets/rubik.ttf']) {
     assert.ok(paths.has(base + asset), asset);
   }
   assert.deepEqual(failures, []);
