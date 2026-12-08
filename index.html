@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4ed">
+    <meta name="description" content="Первый офис. Игра про управление стартапом и экономику решений.">
+    <title>Первый офис</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./src/style.css">
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar" id="topbar"></header>
+      <main class="dashboard">
+        <section class="workspace" aria-label="Офис стартапа">
+          <div class="workspace-heading" id="workspace-heading"></div>
+          <div class="office-view" id="office">
+            <canvas id="scene" aria-label="Трёхмерная модель офиса"></canvas>
+            <div id="office-speech" class="office-speech" hidden></div>
+            <div class="office-badges" id="office-badges"></div>
+            <button type="button" class="scene-pin" id="board-pin" data-action="board"></button>
+            <div class="office-outcome" id="office-outcome"></div>
+            <div class="office-caption" id="office-caption"></div>
+          </div>
+          <div class="metrics" id="metrics"></div>
+        </section>
+        <aside class="control" id="control" aria-label="Панель управления"></aside>
+      </main>
+      <footer class="footer" id="footer"></footer>
+    </div>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <div aria-live="polite" id="announcement" class="visually-hidden"></div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
