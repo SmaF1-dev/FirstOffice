@@ -81,7 +81,7 @@ function plant(mesh, x, y, z, size = 1) {
 
 function person(scene, x, y, z, palette, pose = {}) {
   const { skin, shirt, hair, id } = palette;
-  const { sitting = false, facing = 0, stride = 0, talking = false } = pose;
+  const { sitting = false, facing = 0, stride = 0, talking = false, size = 1 } = pose;
   const mesh = new Mesh();
   const lift = sitting ? .88 : .83;
   const sway = stride ? Math.abs(stride) * .058 : 0;
@@ -113,7 +113,7 @@ function person(scene, x, y, z, palette, pose = {}) {
   for (const face of mesh.faces) {
     const points = face.points.map(point => {
       const [a, b, c] = rotate(point);
-      return [x + a, y + b, z + c];
+      return [x + a * size, y + b * size, z + c * size];
     });
     scene.faces.push({ points, normal: rotate(face.normal), color: face.color });
   }
@@ -162,6 +162,32 @@ function workstation(mesh, x, z, variant, decorations) {
 
 const desks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90]];
 const seats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93]];
+const stations = {
+  board: { anchor: [1.22, 2.23, -3.12], position: [.12, -1.77], facing: Math.PI },
+  team: { anchor: [-1.77, 1.45, -.69], position: [-.44, .42], facing: -Math.PI / 2 },
+  laptop: { anchor: [1.50, 1.43, .58], position: [.16, 1.02], facing: Math.PI / 2 },
+  shop: { anchor: [2.78, .85, -1.50], position: [1.79, -1.53], facing: Math.PI / 2 },
+  archive: { anchor: [-1.72, .70, 2.13], position: [-.35, 1.77], facing: -Math.PI / 2 },
+};
+export const stationPosition = id => stations[id].position;
+export function directorRoute(from, to) {
+  const hub = stations.board.position;
+  return [stations[from].position, hub, stations[to].position].filter((position, i, path) => i === 0 || path[i - 1] !== position);
+}
+
+export const windowApproach = [[.12, -1.77], [.12, -2.13], [-3.61, -2.13], [-3.61, -.46]];
+
+export function windowJumpPose(progress) {
+  return {
+    position: [-3.61 - 1.99 * progress, -.46],
+    elevation: 1.5 * (4 * progress * (1 - progress)) ** .92,
+    facing: -Math.PI / 2,
+    stride: Math.sin(progress * Math.PI) * .9,
+    size: 1 - Math.min(.28, Math.sin(progress * Math.PI) * .42),
+    hidden: progress >= .9,
+  };
+}
+
 const crewPaths = [
   [seats[0], [-.62, .02], [-.61, .61], [-.56, 1.15]],
   [seats[1], [.87, 1.27], [.69, 1.45]],
@@ -177,7 +203,7 @@ export function officeObstacles(variant, level) {
   return [
     ...desks.slice(0, count).map(([x, z]) => [x, z, 1.85, .98]),
     ...seats.slice(0, count).map(([x, z]) => [x, z + chairBack, .52, .09]),
-    [3.43, -2.80, 1.87, .93],
+    [3.43, -2.80, 1.87, .93], [2.78, -1.50, .86, .55],
     [-4.12, 2.78, .6, .6], [4.31, -1.98, .6, .6],
     ...(variant === 'lab' ? [[-2.72, 1.98, 1.96, 1.04], [-2.72, 1.62, 2.05, .15]]
       : [[-3.12, 1.94, .92, 2.15], [-1.75, 2.13, .86, .86]]),
@@ -210,7 +236,7 @@ export function crewPose(worker, progress, time) {
     stride: Math.sin(time / 53) * .8 };
 }
 
-function room(variant, director, state, poses) {
+function room(variant, director, state, poses, openWindow) {
   const mesh = new Mesh();
   const wall = variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba';
   mesh.box(0, -.40, 0, 9.6, .39, 7.08, '#718577');
@@ -228,20 +254,41 @@ function room(variant, director, state, poses) {
   }
 
   mesh.box(0, .015, -3.46, 9.6, 3.38, .19, wall);
-  mesh.box(-4.7, .015, .03, .20, 3.38, 6.81, '#f2e7cb');
+  if (openWindow) {
+    for (const [left, right] of [[-3.375, -1.11], [.14, 3.435]]) {
+      mesh.box(-4.7, .015, (left + right) / 2, .20, 3.38, right - left, '#f2e7cb');
+    }
+    mesh.box(-4.7, .015, -.485, .20, 1.115, 1.25, '#f2e7cb');
+    mesh.box(-4.7, 2.91, -.485, .20, .485, 1.25, '#f2e7cb');
+  } else {
+    mesh.box(-4.7, .015, .03, .20, 3.38, 6.81, '#f2e7cb');
+  }
   mesh.box(0, 3.38, -3.46, 9.64, .095, .24, '#e8e7d0');
   mesh.box(-4.7, 3.38, 0, .24, .095, 7.04, '#fff0d8');
   mesh.box(0, .03, -3.33, 9.36, .15, .09, '#a1ac88');
   mesh.box(-4.55, .03, .04, .09, .15, 6.69, '#c6b58d');
 
-  mesh.box(-4.55, 1.13, -.48, .085, 1.86, 3.75, '#9a9e85');
-  mesh.box(-4.496, 1.22, -.48, .067, 1.67, 3.53, '#b8d7d4', true);
+  if (openWindow) {
+    for (const z of [-1.73, .75]) {
+      mesh.box(-4.55, 1.13, z, .085, 1.86, 1.18, '#9a9e85');
+      mesh.box(-4.496, 1.22, z, .067, 1.67, 1.10, '#b8d7d4', true);
+      mesh.box(-4.41, 1.78, z, .12, .075, 1.18, '#f8ead2');
+    }
+    mesh.box(-4.91, 1.23, -1.11, .78, 1.63, .03, '#a8c3bd', true);
+    for (const y of [1.22, 2.86]) mesh.box(-4.91, y, -1.11, .83, .06, .07, '#f8ead2');
+    mesh.box(-5.32, 1.22, -1.11, .07, 1.70, .07, '#f8ead2');
+  } else {
+    mesh.box(-4.55, 1.13, -.48, .085, 1.86, 3.75, '#9a9e85');
+    mesh.box(-4.496, 1.22, -.48, .067, 1.67, 3.53, '#b8d7d4', true);
+    mesh.box(-4.41, 1.78, -.48, .12, .075, 3.76, '#f8ead2');
+  }
   for (let i = 0; i < 14; i += 1) {
     const height = .14 + ((i * 13 + 7) % 21) * .032;
-    mesh.box(-4.447, 1.27, -2.05 + i * .237, .017, height, .19, ['#a7beb1', '#a8c8c0', '#99b5ae'][i % 3], true);
+    const z = -2.05 + i * .237;
+    if (!openWindow || z < -1.23 || z > .24) mesh.box(-4.447, 1.27, z, .017, height, .19, ['#a7beb1', '#a8c8c0', '#99b5ae'][i % 3], true);
   }
   for (const z of [-2.32, -1.11, .14, 1.36]) mesh.box(-4.41, 1.14, z, .10, 1.84, .078, '#f8ead2');
-  for (const y of [1.12, 1.78, 2.91]) mesh.box(-4.41, y, -.48, .12, .075, 3.76, '#f8ead2');
+  for (const y of [1.12, 2.91]) mesh.box(-4.41, y, -.48, .12, .075, 3.76, '#f8ead2');
   mesh.box(-4.31, 1.08, -.48, .38, .09, 3.95, '#e0c29b');
   plant(mesh, -4.17, 1.17, .86, .54);
 
@@ -302,13 +349,17 @@ function room(variant, director, state, poses) {
   plant(mesh, 4.31, .03, -1.98, 1.15);
 
   for (const [x, z] of desks.slice(0, 2)) workstation(mesh, x, z, variant, true);
+  const pendingEvent = state?.phase === 'event';
+  mesh.box(1.83, 1.16, .58, .43, .035, .29, '#424e51');
+  mesh.box(1.83, 1.20, .46, .43, .25, .07, '#424e51');
+  mesh.box(1.83, 1.23, .503, .38, .18, .018, pendingEvent ? '#ff5553' : '#8bb5b0', true);
   const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
   const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
   for (const [x, z] of seats.slice(0, 2)) chair(mesh, x, z);
   contact(mesh, .12, -1.77, .39, .29);
   for (const [i, skin] of [staffA, staffB, director].entries()) {
     const [x, z] = poses[i].position;
-    person(mesh, x, .025, z, skin, poses[i]);
+    if (!poses[i].hidden) person(mesh, x, .025 + (poses[i].elevation ?? 0), z, skin, poses[i]);
   }
 
   if (state?.level >= 2) {
@@ -341,6 +392,12 @@ function room(variant, director, state, poses) {
     mesh.box(2.18, .03, -3.23, .075, 2.26, .07, '#ba9567');
     mesh.box(2.54, 1.66, -3.21, .70, .52, .035, '#f4e7c7');
     mesh.box(2.54, 1.66, -3.18, .70, .24, .021, '#bd6e64');
+  }
+  if (state?.equipment) {
+    mesh.box(2.78, .03, -1.50, .86, .61, .53, '#708779');
+    mesh.box(2.78, .65, -1.50, .52, .28, .31, state.equipment.id === 'bench' ? '#83aab0' : '#bb9c65');
+    mesh.box(2.89, .76, -1.334, .07, .043, .023,
+      state.equipment.ready <= state.index ? '#99d4a1' : '#ecbc78', true);
   }
   return mesh;
 }
@@ -417,7 +474,7 @@ function software(canvas) {
   };
 }
 
-export function makeOffice(canvas, pin, speech) {
+export function makeOffice(canvas, pins, speech) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
     const replacement = canvas.cloneNode();
@@ -429,6 +486,11 @@ export function makeOffice(canvas, pin, speech) {
   let frame = 0;
   let lastFrame = 0;
   let started = null;
+  let location = 'board';
+  let director;
+  let visiting = false;
+  let directorFrame = 0;
+  let openWindow = false;
   function draw(time = 0) {
     if (!settings) return;
     const { width, height } = canvas.getBoundingClientRect();
@@ -442,11 +504,14 @@ export function makeOffice(canvas, pin, speech) {
     const center = [-width * .005, -height * .12];
     const progress = started === null ? null : Math.min(1, time / settings.duration);
     const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time));
-    const mesh = room(settings.scenario, settings.director, settings.state, poses);
+    if (progress === null) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
+    const mesh = room(settings.scenario, settings.director, settings.state, poses, openWindow);
     drawMesh(mesh.faces, width, height, zoom, center, ratio);
-    const point = [1.22, 2.23, -3.12];
-    pin.style.left = `${width / 2 + center[0] + dot(point, X) * zoom}px`;
-    pin.style.top = `${height / 2 - center[1] - dot(point, Y) * zoom}px`;
+    for (const [id, pin] of Object.entries(pins)) {
+      const point = stations[id].anchor;
+      pin.style.left = `${width / 2 + center[0] + dot(point, X) * zoom}px`;
+      pin.style.top = `${height / 2 - center[1] - dot(point, Y) * zoom}px`;
+    }
     const speaker = poses.findIndex(pose => pose.talking);
     speech.hidden = speaker < 0;
     if (speaker >= 0) {
@@ -466,7 +531,7 @@ export function makeOffice(canvas, pin, speech) {
     frame = requestAnimationFrame(animate);
   }
   new ResizeObserver(() => draw()).observe(canvas);
-  return update => {
+  const refresh = update => {
     settings = update;
     cancelAnimationFrame(frame);
     if (!settings.animated) {
@@ -476,4 +541,90 @@ export function makeOffice(canvas, pin, speech) {
       frame = requestAnimationFrame(animate);
     }
   };
+  function stopDirector() {
+    cancelAnimationFrame(directorFrame);
+    director = undefined;
+    visiting = false;
+    for (const pin of Object.values(pins)) pin.removeAttribute('aria-busy');
+  }
+  refresh.position = where => {
+    stopDirector();
+    openWindow = false;
+    location = where;
+    draw();
+  };
+  refresh.visit = (where, arrive) => {
+    if (visiting) return true;
+    if (where === location || settings?.animated) return false;
+    visiting = true;
+    for (const pin of Object.values(pins)) pin.setAttribute('aria-busy', 'true');
+    const route = directorRoute(location, where);
+    const segments = route.slice(1).map(([x, z], i) => {
+      const [a, b] = route[i];
+      return { from: [a, b], dx: x - a, dz: z - b, length: Math.hypot(x - a, z - b) };
+    });
+    const journey = segments.reduce((length, segment) => length + segment.length, 0);
+    const duration = Math.min(950, 220 + journey * 115);
+    let departure;
+    function walk(time) {
+      departure ??= time;
+      const elapsed = time - departure;
+      if (elapsed >= duration) {
+        refresh.position(where);
+        arrive();
+        return;
+      }
+      let distance = elapsed / duration * journey;
+      const leg = segments.find(segment => {
+        if (distance <= segment.length) return true;
+        distance -= segment.length;
+        return false;
+      });
+      const length = distance / leg.length;
+      director = { position: [leg.from[0] + leg.dx * length, leg.from[1] + leg.dz * length],
+        facing: Math.atan2(leg.dx, leg.dz), stride: Math.sin(elapsed / 45) * .72 };
+      draw();
+      directorFrame = requestAnimationFrame(walk);
+    }
+    directorFrame = requestAnimationFrame(walk);
+    return true;
+  };
+  refresh.jumpOut = arrive => {
+    const origin = director?.position ?? stationPosition(location);
+    stopDirector();
+    openWindow = true;
+    const route = [origin, ...windowApproach].filter((point, i, path) => i === 0 ||
+      point.some((coordinate, j) => coordinate !== path[i - 1][j]));
+    const legs = route.slice(1).map(([x, z], i) => {
+      const [a, b] = route[i];
+      return { from: [a, b], dx: x - a, dz: z - b, length: Math.hypot(x - a, z - b) };
+    });
+    const journey = legs.reduce((sum, leg) => sum + leg.length, 0);
+    const runTime = 800;
+    const jumpTime = 520;
+    let departure;
+    function run(time) {
+      departure ??= time;
+      const elapsed = time - departure;
+      if (elapsed < runTime) {
+        let distance = elapsed / runTime * journey;
+        const leg = legs.find(segment => {
+          if (distance <= segment.length) return true;
+          distance -= segment.length;
+          return false;
+        });
+        const part = distance / leg.length;
+        director = { position: [leg.from[0] + leg.dx * part, leg.from[1] + leg.dz * part],
+          facing: Math.atan2(leg.dx, leg.dz), stride: Math.sin(elapsed / 36) * .85 };
+      } else {
+        const progress = (elapsed - runTime) / jumpTime;
+        if (progress >= 1) { arrive(); return; }
+        director = windowJumpPose(progress);
+      }
+      draw();
+      directorFrame = requestAnimationFrame(run);
+    }
+    directorFrame = requestAnimationFrame(run);
+  };
+  return refresh;
 }

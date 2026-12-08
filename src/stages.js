@@ -39,6 +39,14 @@ export const stageOf = state => stages[stageIdOf(state)];
 export const stageOfferOf = state => stageOf(state).offers.find(offer => offer.id === state.stageGoal);
 export const stageUnits = (state, job) => (state.stageCounts ?? [0, 0])[job];
 export const lastStagePeriod = state => state.index % 3 === 2;
+export const requiredReviews = (state, offer = stageOfferOf(state)) => {
+  if (!state.rules || !offer) return 0;
+  return stages[offer.next]?.sites ? 2 : stageOf(state).sites && offer.job === 0 ? 1 : 0;
+};
+export const stageGoalReached = state => {
+  const offer = stageOfferOf(state);
+  return !!offer && stageUnits(state, offer.job) >= offer.minimum && (state.stageReviews ?? 0) >= requiredReviews(state, offer);
+};
 
 export function chooseStageGoal(state, choice, comparisons = null) {
   if (state.phase !== 'development' || state.stageGoal ||
@@ -50,12 +58,13 @@ export function advanceStage(state) {
   if (!lastStagePeriod(state)) return { ...state, index: state.index + 1 };
   const stage = stageOf(state);
   const offer = stageOfferOf(state);
-  const reached = !!offer && stageUnits(state, offer.job) >= offer.minimum;
+  const reached = stageGoalReached(state);
   const destination = (reached && offer.next) || stage.fallback;
   const stageHistory = [...(state.stageHistory ?? []), {
     stage: stageIdOf(state), goal: offer?.title, reached, destination, cash: state.cash, comparisons: state.stageComparison ?? null,
+    reviewCount: state.stageReviews ?? 0, reviewTarget: requiredReviews(state, offer),
   }];
   const next = { ...state, stageHistory };
   if (!destination) return next;
-  return { ...next, stageId: destination, index: stages[destination].group * 3, stageGoal: null, stageCounts: [0, 0], stageComparison: null };
+  return { ...next, stageId: destination, index: stages[destination].group * 3, stageGoal: null, stageCounts: [0, 0], stageReviews: 0, stageComparison: null };
 }

@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bellman, investmentLesson, lessonModel, simplexDirections, solveSimplex } from '../src/optimization.js';
 import {
-  acceptGrant, actionsFor, bestProduction, commitInvestment, finishAnimation, inspectPlan, investmentForecast,
-  launch, newGame, nextPeriod, prepare, resolveEvent,
+  acceptGrant, actionsFor, bestProduction, buyEquipment, commitInvestment, finishAnimation, inspectPlan, investmentForecast,
+  launch, newGame, nextPeriod, prepare, resolveEvent, scheduleForecast, setReview,
 } from '../src/engine.js';
 import { foreignExample, scenarios } from '../src/scenarios.js';
-import { exchangeOffers, exchangePoint, startingPlans } from '../src/meeting.js';
+import { allocationEvidence, allocationRange, availableLock } from '../src/meeting.js';
 import { chooseStageGoal } from '../src/stages.js';
-import { crewPose, officeObstacles } from '../src/scene.js';
+import { crewPose, directorRoute, officeObstacles, windowApproach, windowJumpPose } from '../src/scene.js';
 import { extraEvents } from '../src/events.js';
+import { bellmanRows, recordBellman, reverseTree, simplexCandidates, simplexTurn } from '../src/learning.js';
 
 const start = (scenario = 'studio', director = 'lera') => acceptGrant(newGame(scenario, director));
 const run = (state, point) => finishAnimation(launch(state, point));
@@ -35,6 +36,45 @@ test('Беллман учитывает горизонт, ожидание и н
   assert.equal(investmentLesson(3, 10).branches.find(branch => branch.action.id === 'big').value, null);
   const repeated = bellman({ cash: 20 }, 2, () => [0, 1], state => ({ state }), state => state.cash);
   assert.equal(repeated.branches[0].child, repeated.branches[1].child);
+});
+
+test('Обратное дерево восстанавливает цепочку из трёх ходов, значения переносятся к корню', () => {
+  const root = investmentLesson(3);
+  const tree = reverseTree(root);
+  const ending = tree.endings.find(node => node.state.cash === 42);
+  let node = ending;
+  const path = [];
+  while (tree.parents.has(node.id)) {
+    const [{ from, action }] = tree.parents.get(node.id);
+    path.unshift(action.id);
+    node = from;
+  }
+  assert.equal(node, root);
+  assert.deepEqual(path, ['big', 'hold', 'hold']);
+  const marks = new Map();
+  assert.equal(recordBellman(root, 'big', marks).ok, false);
+  for (const { node } of bellmanRows(root)) {
+    const action = node.branches.find(branch => branch.value === node.value).action.id;
+    if (node === root) assert.deepEqual(recordBellman(node, 'hold', marks), { ok: false, value: 35, best: 42 });
+    assert.equal(recordBellman(node, action, marks).ok, true);
+  }
+  assert.equal(marks.get(root.id), 42);
+});
+
+test('Симплекс проверяет первое ограничение перед сменой фактического плана', () => {
+  const work = commitInvestment(start(), 'hold').current.work;
+  const origin = [0, 0];
+  const byOrders = simplexCandidates(work.model, origin).findIndex(move => move.next[1] === 4);
+  const wrong = simplexTurn(work.model, origin, byOrders, 'role0');
+  assert.equal(wrong.ok, false);
+  assert.ok(['role1', 'demand1'].includes(wrong.first.id));
+  const first = simplexTurn(work.model, origin, byOrders, 'role1');
+  assert.deepEqual(first.point, [0, 4]);
+  const next = simplexCandidates(work.model, first.point);
+  assert.match(simplexTurn(work.model, first.point, next.findIndex(move => move.gain < 0), 'role0').error, /не увеличит маржу/);
+  const second = simplexTurn(work.model, first.point, next.findIndex(move => move.gain > 0), 'role0');
+  assert.deepEqual(second.point, [4, 2]);
+  assert.equal(inspectPlan(work, second.point).cash - inspectPlan(work, first.point).cash, 600);
 });
 
 test('Контрольный период студии: $5200 против $5800, недопустимый план заблокирован', () => {
@@ -139,9 +179,9 @@ test('Польша выигрывает на коротком горизонте
 test('Филиал и первая оплаченная зарубежная поставка нужны вместе', () => {
   const ready = { ...start(), index: 11, stageId: 'europe', cash: 15000, level: 2, market: 'Региональный', delivery: 10, product: 6 };
   assert.ok(actionsFor(ready).some(action => action.id === 'poland'));
-  for (const [site, point, result] of [['poland', [2, 0], 'world'], ['poland', [1, 0], 'stable']]) {
-    const invested = commitInvestment(ready, site);
-    const model = prepare(ready, actionsFor(ready).find(action => action.id === site));
+  for (const [point, review, result] of [[[2, 0], true, 'world'], [[2, 0], false, 'stable'], [[1, 0], false, 'stable']]) {
+    const invested = setReview(commitInvestment(ready, 'poland'), review);
+    const model = invested.current.work;
     assert.equal(Boolean(inspectPlan(model, point).foreign), result === 'world');
     const final = nextPeriod(resolveEvent(run(invested, point), 'skip'));
     assert.equal(final.result.id, result);
@@ -170,25 +210,31 @@ test('Каждая компания проходит полный маршрут
   }
 });
 
-test('Планёрка принимает один и два обмена, отклоняет третий и показывает эффект в кассе', () => {
+test('Связанные ползунки сохраняют тестирование и останавливаются на границе разработки', () => {
   const state = commitInvestment(start(), 'hold');
   const work = state.current.work;
-  const [, orders] = startingPlans(work.model);
-  const [offer] = exchangeOffers(work.model, orders);
-  assert.deepEqual(offer.step, [2, -1]);
-  assert.equal(offer.count, 2);
-  assert.ok(offer.stops.some(limit => limit.id === 'role0'));
-  assert.deepEqual([0, 1, 2].map(count => inspectPlan(work, count ? exchangePoint(work.model, orders, offer, count) : orders).cash),
-    [5200, 5500, 5800]);
-  assert.equal(exchangePoint(work.model, orders, offer, 3), null);
-  const reduced = lessonModel(7);
-  assert.equal(exchangeOffers(reduced, [0, 4])[0].count, 1);
+  const orders = [0, 4];
+  assert.equal(availableLock(work.model, orders, 'role0'), false);
+  assert.equal(availableLock(work.model, orders, 'role1'), true);
+  const range = allocationRange(work.model, orders, 0, 'role1');
+  assert.deepEqual([range.min, range.max, range.step], [0, 4, 2]);
+  assert.deepEqual(range.assign(2), [2, 3]);
+  assert.deepEqual(range.assign(8), [4, 2]);
+  assert.deepEqual([0, 2, 4].map(amount => inspectPlan(work, range.assign(amount)).cash), [5200, 5500, 5800]);
+  const evidence = allocationEvidence(work.model, orders, range.assign(4), 'role1');
+  assert.equal(evidence.vertex, true);
+  assert.equal(evidence.held, 'Тестирование');
+  assert.equal(evidence.margin, 600);
+  assert.ok(evidence.limits.includes('Разработка'));
 });
 
 test('Цель этапа открывает реальное ответвление и сохраняет кассу при пропуске рынков', () => {
   const base = { ...start(), index: 2, stageCounts: [8, 4] };
-  for (const [goal, point, stage] of [['clients', [0, 2], 'city'], ['demo', [0, 0], 'region'], ['pilot', [4, 0], 'europe'], ['pilot', [1, 0], 'city']]) {
-    const choice = chooseStageGoal(base, goal);
+  for (const [goal, point, reviewCount, stage] of [
+    ['clients', [0, 2], 0, 'city'], ['demo', [0, 0], 0, 'region'], ['pilot', [4, 0], 2, 'europe'],
+    ['pilot', [4, 0], 0, 'city'], ['pilot', [1, 0], 2, 'city'],
+  ]) {
+    const choice = chooseStageGoal({ ...base, stageReviews: reviewCount }, goal);
     const report = run(commitInvestment(choice, 'hold'), point);
     const next = nextPeriod(report);
     assert.equal(next.stageId, stage);
@@ -197,6 +243,34 @@ test('Цель этапа открывает реальное ответвлен
     assert.deepEqual(next.stageCounts, [0, 0]);
     assert.equal(next.stageHistory[0].destination, stage);
   }
+});
+
+test('В смене можно нанять помощника сразу или поставить стенд на следующую', () => {
+  const first = commitInvestment(start(), 'hold');
+  const bench = buyEquipment(first, 'bench');
+  assert.equal(bench.cash, first.cash - 850);
+  assert.equal(bench.current.work.roles[1].capacity, 8);
+  assert.equal(buyEquipment(bench, 'tools'), bench);
+  const help = buyEquipment(bench, 'helper');
+  assert.equal(help.current.work.roles[1].capacity, 11);
+  assert.equal(buyEquipment(help, 'helper'), help);
+  assert.equal(launch(setReview(help, true), [1, 1]).phase, 'production');
+  const report = run(setReview(help, true), [4, 1]);
+  assert.equal(report.stageReviews, 1);
+  assert.equal(report.history[0].plan.usage[1], 8);
+  assert.equal(balance(report), report.cash);
+  const second = commitInvestment(nextPeriod(report), 'hold');
+  assert.equal(second.current.work.roles[1].capacity, 14);
+});
+
+test('Календарь сворачивает доступность от конца и учитывает занятую смену', () => {
+  const fresh = chooseStageGoal(start(), 'pilot');
+  const calendar = scheduleForecast(fresh);
+  assert.equal(calendar.value, 1);
+  assert.ok(calendar.branches.some(branch => branch.action.item?.id === 'bench' && branch.value === 1));
+  const last = { ...fresh, index: 2, stageCounts: [10, 0], stageReviews: 0 };
+  assert.equal(scheduleForecast(last).value, 0);
+  assert.equal(scheduleForecast({ ...last, stageReviews: 1 }).value, 1);
 });
 
 test('Подписанный договор платит аванс один раз, учитывает сдачу или штраф', () => {
@@ -240,4 +314,45 @@ test('Маршруты обходят мебель во всех офисах, �
       }
     }
   }
+});
+
+test('Директор проходит между точками офиса по свободным коридорам', () => {
+  const stationNames = ['board', 'team', 'laptop', 'shop', 'archive'];
+  for (const scenario of Object.keys(scenarios)) for (const from of stationNames) for (const to of stationNames) {
+    const path = directorRoute(from, to);
+    for (const [i, [endX, endZ]] of path.slice(1).entries()) {
+      for (let frame = 0; frame <= 100; frame += 1) {
+        const [startX, startZ] = path[i];
+        const x = startX + (endX - startX) * frame / 100;
+        const z = startZ + (endZ - startZ) * frame / 100;
+        for (const [a, b, width, depth] of officeObstacles(scenario, 2)) {
+          const distance = Math.hypot(Math.max(0, Math.abs(x - a) - width / 2), Math.max(0, Math.abs(z - b) - depth / 2));
+          assert.ok(distance >= .4, `${scenario}: ${from} - ${to}, кадр ${frame}`);
+        }
+      }
+    }
+  }
+});
+
+test('Путь к окну проходит по коридору, прыжок пересекает открытый проём', () => {
+  for (const variant of Object.keys(scenarios)) {
+    for (const [i, [endX, endZ]] of windowApproach.slice(1).entries()) {
+      const [startX, startZ] = windowApproach[i];
+      for (let frame = 0; frame <= 100; frame += 1) {
+        const x = startX + (endX - startX) * frame / 100;
+        const z = startZ + (endZ - startZ) * frame / 100;
+        for (const [a, b, width, depth] of officeObstacles(variant, 2)) {
+          assert.ok(Math.hypot(Math.max(0, Math.abs(x - a) - width / 2), Math.max(0, Math.abs(z - b) - depth / 2)) >= .4);
+        }
+      }
+    }
+  }
+  for (let frame = 0; frame <= 100; frame += 1) {
+    const { position: [x, z], elevation, size } = windowJumpPose(frame / 100);
+    const radius = .32 * size;
+    if (x + radius < -4.8 || x - radius > -4.35) continue;
+    assert.ok(z - radius > -1.11 && z + radius < .14);
+    assert.ok(elevation + .025 > 1.19 && elevation + .025 + 1.88 * size < 2.91);
+  }
+  assert.equal(windowJumpPose(1).hidden, true);
 });

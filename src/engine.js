@@ -1,7 +1,8 @@
 import { countries, globalLaunch, growth, national, scenarios } from './scenarios.js';
 import { bellman, bestInteger, feasible, marginAt } from './optimization.js';
-import { advanceStage, lastStagePeriod, stageIdOf, stageOf, stageOfferOf, stageUnits } from './stages.js';
+import { advanceStage, lastStagePeriod, requiredReviews, stageGoalReached, stageIdOf, stageOf, stageOfferOf, stageUnits } from './stages.js';
 import { extraEvents } from './events.js';
+import { equipment, equipmentHours } from './equipment.js';
 
 const record = (code, title, amount) => ({ code, title, amount: amount || 0 });
 const total = entries => entries.reduce((sum, item) => sum + item.amount, 0);
@@ -10,9 +11,10 @@ const reserve = { id: 'hold', title: 'Сохранить резерв', price: 0
 
 export function newGame(scenario, director, eventSeed = 0) {
   return {
-    scenario, director, eventSeed, cash: 0, index: 0, phase: 'letter', level: 1, market: 'Локальный',
+    scenario, director, eventSeed, rules: 2, cash: 0, index: 0, phase: 'letter', level: 1, market: 'Локальный',
     upgraded: false, branch: null, contract: null, shift: null, delivery: 0, product: 0, internationalPaid: false,
-    stageId: 'university', stageGoal: null, stageCounts: [0, 0], stageHistory: [],
+    stageId: 'university', stageGoal: null, stageCounts: [0, 0], stageReviews: 0, stageHistory: [],
+    equipment: null, helper: null,
     ledger: [], history: [], current: null, result: null,
   };
 }
@@ -53,7 +55,7 @@ export function prepare(state, action) {
   const fees = branchAge !== null && country.flows[Math.min(branchAge, country.flows.length - 1)] < 0
     ? -country.flows[branchAge] : 0;
   const foreign = country && branchAge >= country.delay
-    ? { price: country.flows[Math.min(branchAge, country.flows.length - 1)], requirement: country.requirement } : null;
+    ? { price: country.flows[Math.min(branchAge, country.flows.length - 1)], requirement: country.requirement, requiresReview: !!state.rules } : null;
   const salaries = period.salaries + (level >= 2 ? growth.salary : 0) + (level >= 3 ? national.salary : 0);
   const rent = period.rent + (level >= 2 ? growth.rent : 0) + (level >= 3 ? national.rent : 0);
   const payments = [record('salaries', 'Зарплаты', -salaries), record('rent', 'Аренда', -rent)];
@@ -68,14 +70,16 @@ export function prepare(state, action) {
   });
   const shortfall = overdue ? -runningCash : 0;
   const shift = state.shift?.due === state.index ? state.shift : null;
+  const hours = equipmentHours(state);
   const roles = period.roles.map((role, i) => ({
     title: role.title, capacity: Math.max(0, role.capacity + (upgraded ? scenario.upgrade.hours[i] : 0) +
-      (level >= 2 ? growth.hours[i] : 0) + (level >= 3 ? national.hours[i] : 0) + (shift?.hours[i] ?? 0)),
+      (level >= 2 ? growth.hours[i] : 0) + (level >= 3 ? national.hours[i] : 0) + (shift?.hours[i] ?? 0) + hours[i]),
   }));
   const jobs = period.jobs.map((job, i) => ({ ...job, cost: job.cost - (upgraded ? scenario.upgrade.saving : 0), demand: job.demand + (stage.demand?.[i] ?? 0) }));
   const offer = stageOfferOf(state);
   const goal = offer ? {
     ...offer, left: Math.max(0, offer.minimum - stageUnits(state, offer.job)), periods: 3 - (state.index % 3),
+    reviewLeft: Math.max(0, requiredReviews(state, offer) - (state.stageReviews ?? 0)),
   } : null;
   const model = {
     margin: jobs.map(job => job.price - job.cost),
@@ -92,27 +96,29 @@ export function prepare(state, action) {
     overdue, shortfall, market: branch ? 'Мировой' : level >= 3 ? 'Национальный' : level === 2 ? 'Региональный' : state.market,
     level, branch, upgraded, foreign, salaries, rent,
     fees: fees + (stage.entryFee && state.index % 3 === 0 ? stage.entryFee : 0),
-    goal, shift, contract: state.contract?.due === state.index ? state.contract : null,
+    goal, shift, review: false, contract: state.contract?.due === state.index ? state.contract : null,
   };
 }
 
 export function inspectPlan(work, point) {
   const whole = point.length === 2 && point.every(Number.isInteger);
-  const valid = whole && !work.overdue && feasible(work.model, point);
+  const reviewed = !!work.review && point[0] >= 2;
+  const valid = whole && !work.overdue && feasible(work.model, point) && (!work.review || reviewed);
   const consumables = scalar(work.jobs.map(job => job.cost), point);
   const sales = scalar(work.jobs.map(job => job.price), point);
   const bonus = work.period.bonus && point[work.period.bonus.job] >= work.period.bonus.minimum ? work.period.bonus.amount : 0;
-  const foreign = work.foreign && point[0] >= work.foreign.requirement ? work.foreign.price : 0;
+  const foreign = work.foreign && point[0] >= work.foreign.requirement && (!work.foreign.requiresReview || reviewed) ? work.foreign.price : 0;
   const commission = work.contract ? (point[work.contract.job] >= work.contract.minimum ? work.contract.payout : -work.contract.penalty) : 0;
-  const goalReward = work.goal?.periods === 1 && point[work.goal.job] >= work.goal.left ? work.goal.bonus : 0;
+  const goalReward = work.goal?.periods === 1 && point[work.goal.job] >= work.goal.left &&
+    (work.goal.reviewLeft ?? 0) <= Number(reviewed) ? work.goal.bonus : 0;
   const operating = sales + bonus + foreign + commission + goalReward - consumables - work.salaries - work.rent - work.fees;
   const tax = Math.floor(Math.max(0, operating) * work.period.tax);
   const cashBeforeSales = work.available - consumables;
   return {
-    point, valid, consumables, sales, bonus, foreign, commission, goalReward, tax, margin: marginAt(work.model, point),
+    point, valid, consumables, sales, bonus, foreign, commission, goalReward, reviewed, tax, margin: marginAt(work.model, point),
     profit: operating - tax, cashBeforeSales, cash: cashBeforeSales + sales + bonus + foreign + commission + goalReward - tax,
     violated: work.model.limits.filter(limit => scalar(limit.a, point) > limit.max + 1e-8),
-    usage: work.roles.map((role, i) => scalar(work.jobs.map(job => job.hours[i]), point)),
+    usage: work.roles.map((role, i) => scalar(work.jobs.map(job => job.hours[i]), point) + (i === 1 && work.review ? 2 : 0)),
   };
 }
 
@@ -128,7 +134,8 @@ export function bestProduction(work, prioritizeGoal = false) {
   if (goalRestriction && (prioritizeGoal || work.goal.periods === 1)) restrictions.push(goalRestriction);
   const combinations = restrictions.reduce((all, limit) => [...all, ...all.map(items => [...items, limit])], [[]]);
   const plans = combinations.map(limits => {
-    const best = bestInteger({ ...work.model, limits: [...work.model.limits, ...limits] }, demands);
+    const measures = work.review ? [...limits, { a: [-1, 0], max: -2 }] : limits;
+    const best = bestInteger({ ...work.model, limits: [...work.model.limits, ...measures] }, demands);
     return best ? inspectPlan(work, best.point) : null;
   }).filter(Boolean);
   if (prioritizeGoal && goalRestriction) {
@@ -143,6 +150,7 @@ function progress(state, work, plan) {
     ...state, upgraded: work.upgraded, level: work.level, market: work.market, branch: work.branch,
     contract: work.contract ? null : state.contract,
     shift: work.shift ? null : state.shift ?? null,
+    stageReviews: (state.stageReviews ?? 0) + Number(plan.reviewed),
     stageCounts: (state.stageCounts ?? [0, 0]).map((count, i) => count + plan.point[i]),
     delivery: state.delivery + totalUnits(plan.point), product: state.product + plan.point[0],
     internationalPaid: state.internationalPaid || !!plan.foreign, cash: plan.cash,
@@ -154,8 +162,12 @@ const totalUnits = point => point[0] + point[1];
 export function investmentForecast(state, horizon) {
   return bellman(state, Math.min(horizon, scenarioOf(state).periods.length - state.index), actionsFor,
     (current, action) => {
-      const work = prepare(current, action);
-      const plan = bestProduction(work, true);
+      const baseline = prepare(current, action);
+      const reviewed = (baseline.goal?.reviewLeft > 0 || baseline.foreign?.requiresReview) && !baseline.overdue
+        ? withReview(baseline, true) : null;
+      const certified = reviewed && bestProduction(reviewed, true);
+      const work = certified ? reviewed : baseline;
+      const plan = certified || bestProduction(baseline, true);
       if (!plan) return { work, error: `${work.overdue.title}: не хватает $${work.shortfall}.` };
       if (plan.cash <= 0) return { work, plan, error: 'Касса исчерпана после расчёта.' };
       return { work, plan, state: advanceStage(progress(current, work, plan)) };
@@ -163,7 +175,7 @@ export function investmentForecast(state, horizon) {
       current.index, current.cash, current.upgraded, current.level, current.branch?.id, current.branch?.opened,
       current.delivery, current.product, current.internationalPaid,
       current.contract?.title, current.contract?.due, current.shift?.title, current.shift?.due,
-      stageIdOf(current), current.stageGoal, current.stageCounts?.join(','),
+      stageIdOf(current), current.stageGoal, current.stageCounts?.join(','), current.stageReviews,
     ].join('/'));
 }
 
@@ -171,7 +183,7 @@ function bankrupt(state, obligation, shortfall, cash = state.cash) {
   return { ...state, phase: 'end', result: { id: 'bankrupt', obligation, shortfall, cash, index: state.index } };
 }
 
-export function commitInvestment(state, id) {
+export function commitInvestment(state, id, calculation = null) {
   if (state.phase !== 'development') return state;
   const action = actionsFor(state).find(item => item.id === id);
   if (!action) return state;
@@ -182,11 +194,84 @@ export function commitInvestment(state, id) {
     const cash = state.cash + total(paid);
     return bankrupt({ ...state, cash, ledger: [...state.ledger, ...paid] }, work.overdue.title, work.shortfall, cash);
   }
+  const choices = actionsFor(state).filter(choice => !prepare(state, choice).overdue).map(choice => choice.title);
   return {
     ...state, phase: 'production', cash: work.available, level: work.level, upgraded: work.upgraded,
-    market: work.market, branch: work.branch, current: { work },
+    market: work.market, branch: work.branch, developmentDraft: null, current: { work, choices, calculation },
     ledger: [...state.ledger, ...work.payments],
   };
+}
+
+export function equipmentStatus(state, item) {
+  if (state.phase !== 'production') return 'Магазин работает во время открытой смены.';
+  if (item.permanent && state.equipment) return 'Единственное место под оборудование занято.';
+  if (!item.permanent && state.helper === state.index) return 'Помощник уже работает в эту смену.';
+  if (item.price > state.cash) return 'Не хватает денег в кассе.';
+  return '';
+}
+
+export function buyEquipment(state, id) {
+  const item = equipment.find(option => option.id === id);
+  if (!item || equipmentStatus(state, item)) return state;
+  const purchased = item.permanent
+    ? { ...state, equipment: { id, ready: state.index + item.delay } }
+    : { ...state, helper: state.index };
+  const entry = record('equipment', item.name, -item.price);
+  const work = state.current.work;
+  const extra = item.delay ? [0, 0] : item.hours;
+  const roles = work.roles.map((role, i) => ({ ...role, capacity: role.capacity + extra[i] }));
+  const limits = work.model.limits.map(limit => {
+    const index = roles.findIndex((_, i) => limit.id === `role${i}`);
+    if (index >= 0) return { ...limit, max: roles[index].capacity - (index === 1 && work.review ? 2 : 0) };
+    return limit.id === 'cash' ? { ...limit, max: limit.max - item.price } : limit;
+  });
+  return {
+    ...purchased, cash: state.cash - item.price, ledger: [...state.ledger, entry],
+    current: { ...state.current, work: {
+      ...work, available: work.available - item.price, roles, model: { ...work.model, limits }, payments: [...work.payments, entry],
+    } },
+  };
+}
+
+export function setReview(state, enabled) {
+  if (state.phase !== 'production' || !!state.current.work.review === enabled) return state;
+  const work = withReview(state.current.work, enabled);
+  return work ? { ...state, current: { ...state.current, work } } : state;
+}
+
+function withReview(work, enabled) {
+  if (enabled && work.roles[1].capacity < 2 + 2 * work.jobs[0].hours[1]) return null;
+  const limits = work.model.limits.map(limit => {
+    if (limit.id === 'role1') return { ...limit, max: work.roles[1].capacity - (enabled ? 2 : 0) };
+    if (limit.id === 'x0' && enabled) return { ...limit, max: -2, title: 'Минимум продукта для приёмки' };
+    return limit.id === 'x0' ? { ...limit, max: 0, title: 'Объём первой работы' } : limit;
+  });
+  return { ...work, review: enabled, model: { ...work.model, limits } };
+}
+
+export function scheduleForecast(start) {
+  const turns = 3 - start.index % 3;
+  const open = state => state.phase === 'production' ? state : commitInvestment(state, 'hold');
+  return bellman(start, turns, state => {
+    const opened = open(state);
+    if (opened.phase !== 'production') return [];
+    return [null, ...equipment.filter(item => !equipmentStatus(opened, item))].flatMap(item =>
+      [false, true].map(review => ({ id: (item?.id ?? 'hold') + (review ? '-review' : ''), title: item?.name, item, review })));
+  }, (state, action) => {
+    let opened = open(state);
+    if (action.item) opened = buyEquipment(opened, action.item.id);
+    opened = setReview(opened, action.review);
+    if (!!opened.current.work.review !== action.review) return {};
+    const work = opened.current.work;
+    const plan = bestProduction(work, true);
+    if (!plan || plan.cash <= 0) return {};
+    const after = progress(opened, work, plan);
+    const outcome = { work, plan };
+    if (lastStagePeriod(state)) return { ...outcome, state: after };
+    return { ...outcome, state: { ...after, phase: 'development', index: state.index + 1, current: null } };
+  }, state => [state.index, state.cash, state.stageCounts?.join(','), state.stageReviews,
+    state.equipment?.id, state.equipment?.ready, state.helper, state.current?.work.review].join('/'),
+  state => Number(stageGoalReached(state)));
 }
 
 export function launch(state, point, meeting = []) {
@@ -205,7 +290,8 @@ export function launch(state, point, meeting = []) {
   ];
   return {
     ...progress(state, work, plan), phase: 'running', ledger: [...state.ledger, ...entries],
-    current: { work, plan, meeting, entries: [...work.payments, ...entries], event: eventFor(state) },
+    current: { work, plan, meeting, choices: state.current.choices, calculation: state.current.calculation,
+      entries: [...work.payments, ...entries], event: eventFor(state) },
   };
 }
 
@@ -232,7 +318,8 @@ function fileReport(state, amount = 0, eventResult = null) {
     index: state.index, title: work.period.title, investment: work.action.title, plan,
     opening: work.opening, cash, entries: [...entries, ...eventEntry], event: eventResult,
     profit: plan.profit + amount, opportunity: optimum.cash - plan.cash, roles: work.roles,
-    jobs: work.jobs, meeting: state.current.meeting ?? [],
+    jobs: work.jobs, meeting: state.current.meeting ?? [], stage: stageIdOf(state),
+    choices: state.current.choices ?? [], calculation: state.current.calculation ?? null,
   };
   return {
     ...state, phase: 'report', cash, history: [...state.history, report], current: null,

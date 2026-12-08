@@ -22,13 +22,13 @@ export function vertices(model) {
   return points.sort((a, b) => Math.atan2(a[1] - center[1], a[0] - center[0]) - Math.atan2(b[1] - center[1], b[0] - center[0]));
 }
 
-export function simplexDirections(model, point) {
+export function simplexDirections(model, point, includeNonImproving = false) {
   const polygon = vertices(model);
   const index = polygon.findIndex(vertex => samePoint(vertex, point));
   if (index < 0 || polygon.length < 2) return [];
   const neighbors = new Set([polygon[(index + 1) % polygon.length], polygon[(index + polygon.length - 1) % polygon.length]]);
   return [...neighbors]
-    .filter(next => marginAt(model, next) >= marginAt(model, point) - EPS)
+    .filter(next => includeNonImproving || marginAt(model, next) >= marginAt(model, point) - EPS)
     .map(next => {
       const distance = Math.max(...next.map((value, i) => Math.abs(value - point[i])));
       const delta = next.map((value, i) => (value - point[i]) / distance);
@@ -67,13 +67,13 @@ export function bestInteger(model, demand) {
   return best;
 }
 
-export function bellman(start, horizon, actions, transition, key) {
+export function bellman(start, horizon, actions, transition, key, valueOf = state => state.cash) {
   const memo = new Map();
   function visit(state, remaining) {
     const id = `${remaining}:${key(state)}`;
     if (memo.has(id)) return memo.get(id);
     if (!remaining) {
-      const terminal = { id, state, remaining, value: state.cash, branches: [] };
+      const terminal = { id, state, remaining, value: valueOf(state), branches: [] };
       memo.set(id, terminal);
       return terminal;
     }
