@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { simplexCandidates } from '../src/learning.js';
+import { checkSimpleGame } from './simple-browser.mjs';
 
 const candidates = [
   process.env.FIRST_OFFICE_BROWSER,
@@ -18,6 +19,7 @@ if (!executable) throw new Error('Укажите путь к Chrome или Edge 
 
 const useDist = process.argv.includes('--dist');
 const studioOnly = process.argv.includes('--studio-only');
+const classic = process.argv.includes('--classic');
 const screenshots = process.argv.find(item => item.startsWith('--screenshots='))?.slice(14);
 const port = '5187';
 const base = '/FirstOffice/';
@@ -231,7 +233,10 @@ try {
     source: 'Object.defineProperty(crypto, "getRandomValues", { value: values => values.fill(0) });',
   });
   await viewport(1280, 720);
-  await send('Page.navigate', { url: page });
+  await send('Page.navigate', { url: classic ? page + '?version=classic' : page });
+  if (!classic) {
+    await checkSimpleGame({ evaluate, clickAt, send, until, capture, viewport, page });
+  } else {
   await ready();
   assert.match(await evaluate('document.body.innerText'), /Островная почта/);
   await until(() => evaluate('document.querySelector("canvas").width > 400'), 'отрисовка офиса');
@@ -439,6 +444,7 @@ try {
   assert.match(await dialogText(), /Откройте свой/);
   assert.equal(await evaluate('document.querySelector("#office").classList.contains("restarting")'), false);
   console.log('Начать заново: отмена, сброс во время выпуска, прыжок, сохранение настроек и режим без анимации.');
+  }
 
   for (const asset of ['src/scene.js', 'src/style.css', 'assets/paper.png', 'assets/confirm.wav', 'assets/rubik.ttf']) {
     assert.ok(paths.has(base + asset), asset);
