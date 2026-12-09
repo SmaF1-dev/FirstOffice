@@ -24,10 +24,11 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
       if (check && remaining === 4) {
         assert.equal(await evaluate('document.querySelectorAll(".bellman-answer").length'), 5);
         await action('check-sums');
-        assert.match(await dialogText(), /Проверьте выделенные суммы/);
+        assert.match(await dialogText(), /Отметьте пару крестиком/);
       }
       for (const pair of pairs) {
-        await evaluate(`document.querySelector("#bellman-answer-${pair.units}").value = ${pair.total}`);
+        if (pair.allowed) await evaluate(`document.querySelector("#bellman-answer-${pair.units}").value = ${pair.total}`);
+        else await action('exclude-pair', pair.units);
       }
       await action('check-sums');
       if (check && remaining === 4) {
@@ -44,14 +45,22 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
     }
     if (check) {
       assert.match(await dialogText(), /18 очк/);
+      assert.equal((await state()).campaign.forecastCount, 1);
+      await action('allocate', '1:2');
       await action('forecast-cash');
-      await action('forecast-cash');
+      assert.doesNotMatch(await dialogText(), /План: \d+ очк/);
+      assert.equal((await state()).campaign.forecastCount, 1);
+      await action('allocate', '2:2');
       assert.equal((await state()).campaign.cash, 5000);
-      assert.match(await dialogText(), /Пересчитать кассу · \$50/);
+      assert.equal((await state()).campaign.forecastCount, 2);
       await send('Page.reload', { ignoreCache: true });
       await until(() => evaluate('!!document.querySelector(".brand")'), 'офис после расчёта кассы');
       await clickAt('#board-pin');
       assert.match(await dialogText(), /Ожидаемый остаток/);
+      await action('allocate', '1:1');
+      assert.match(await dialogText(), /3 пак\. · \$50/);
+      await action('allocate', '2:3');
+      assert.equal((await state()).campaign.cash, 4950);
       await action('forecast-cash');
       assert.equal((await state()).campaign.cash, 4950);
       assert.equal((await state()).campaign.cashForecast.balance, 6170);
@@ -148,7 +157,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   assert.equal((await state()).campaign.work.mode, 'demo');
   await action('launch');
   assert.equal((await state()).tokens, 0);
-  assert.equal((await state()).campaign.cash, 6220);
+  assert.equal((await state()).campaign.cash, 6520);
   assert.equal(await evaluate('document.querySelector("#laptop-pin").hidden'), false);
   await action('event');
   await action('take-event');
@@ -176,7 +185,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   await action('pivot', '1:1');
   await recalculate();
   await action('launch');
-  assert.equal((await state()).campaign.history.at(-1).profit, -550);
+  assert.equal((await state()).campaign.history.at(-1).profit, -350);
   await action('close');
   await action('archive');
   assert.match(await dialogText(), /Упущенная выручка/);

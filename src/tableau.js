@@ -1,12 +1,24 @@
 const EPS = 1e-8;
 const clean = value => Math.abs(value) < EPS ? 0 : value;
 const rhs = 4;
+const objectiveRow = prices => [-prices[0], -prices[1], 0, 0, 0];
 
 export function makeTableau(hours, prices) {
   return {
-    rows: [[2, 1, 1, 0, hours[0]], [1, 2, 0, 1, hours[1]], [-prices[0], -prices[1], 0, 0, 0]],
+    rows: [[2, 1, 1, 0, hours[0]], [1, 2, 0, 1, hours[1]], objectiveRow(prices)],
     basis: [2, 3],
   };
+}
+
+export function repriceTableau(tableau, prices) {
+  const constraints = tableau.rows.slice(0, 2);
+  const objective = objectiveRow(prices);
+  for (const [row, column] of tableau.basis.entries()) {
+    const factor = objective[column];
+    if (factor === 0) continue;
+    constraints[row].forEach((value, i) => { objective[i] -= factor * value; });
+  }
+  return { ...tableau, rows: [...constraints, objective.map(clean)] };
 }
 
 export function enteringColumns(tableau) {

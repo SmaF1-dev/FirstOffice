@@ -97,8 +97,16 @@ dialog[data-view="simple-setup"] { max-width: 625px; }
 .bellman-table small { display: block; color: #546e5d; font-weight: 400; }
 .bellman-table .bellman-lit { background: #dcebdd; color: #244f37; font-weight: 700; }
 .bellman-options { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
+.bellman-hint p { margin: 4px 0 0; }
+.bellman-hint summary { cursor: pointer; font-weight: 650; }
+.bellman-example > td { background: #eaf1e5; }
 .bellman-answer { width: 5.5ch; padding: 3px 4px; border: 1px solid #a9c2a8; border-radius: 5px; font: inherit; text-align: center; }
-.bellman-answer[aria-invalid="true"] { border-color: #9c523a; outline: 1px solid #9c523a; }
+.bellman-answer[aria-invalid="true"], .bellman-exclude.incorrect { border-color: #9c523a; outline: 1px solid #9c523a; }
+.bellman-answer:disabled { visibility: hidden; }
+.bellman-exclude { width: 30px; min-height: 28px; border: 1px solid #a9c2a8; border-radius: 6px; background: #f7faf1; font-weight: 750; }
+.bellman-exclude:hover { background: #e6eee0; }
+.bellman-exclude[aria-pressed="true"] { border-color: #876341; background: #f2e3cc; }
+.bellman-table tr:has(.bellman-exclude[aria-pressed="true"]) > td { background: #f4ede0; }
 .bellman-path { display: flex; align-items: stretch; gap: 12px; overflow-x: auto; padding: 3px 0; }
 .bellman-path > div { position: relative; display: grid; gap: 5px; flex: 1 0 auto; min-width: 112px; padding: 8px; background: #eaf1e5; border: 1px solid #cfdcc9; border-radius: 7px; font-size: 12px; }
 .bellman-path > div + div::before { position: absolute; top: 50%; right: 100%; width: 12px; height: 1px; background: #9cae95; content: ''; }

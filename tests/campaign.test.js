@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allocationScore, allocationTable, continuationPairs } from '../src/bellman.js';
+import { allocationScore, allocationTable, continuationPairs, pairAnswered } from '../src/bellman.js';
 import {
-  buyLesson, developmentDetails, exchangeTokens, finishShift, forecastDevelopment, forecastPrice, newCampaign, newProfile, nextShift, settleShift,
-  startShift, takeEvent, useDemo,
+  buyLesson, developmentDetails, exchangeTokens, finishShift, forecastDevelopment, forecastPrice, newCampaign, newProfile, nextShift, openDevelopmentPlan, settleShift,
+  restoreShiftPrices, shiftDetails, stageEvent, startShift, takeEvent, useDemo,
 } from '../src/campaign.js';
 import { bestShift, canEnter, enteringColumns, leavingRows, makeTableau, pivotFrames, preferredPivot, tableauPlan } from '../src/tableau.js';
 import { storyEnding, storyStage, worldReserve } from '../src/story.js';
@@ -51,25 +51,35 @@ test('Беллман включает все пары в упражнение и
     [0, 4, 17, false], [1, 3, 18, true], [2, 2, 17, true], [3, 1, 15, true], [4, 0, 14, true],
   ]);
   assert.equal(continuationPairs(rewards, 1).length, 2);
+  assert.equal(pairAnswered(pairs[0], 17), false);
+  assert.equal(pairAnswered(pairs[0], 'excluded'), true);
+  assert.equal(pairAnswered(pairs[1], 'excluded'), false);
+  assert.equal(pairAnswered(pairs[1], 18), true);
   assert.deepEqual(allocationTable(rewards)[1][4].best, [1]);
 });
 
-test('Первые два прогноза бесплатны, остальные списывают по $50 без применения плана', () => {
+test('Списание происходит при открытии результата, а обновление прогноза бесплатно', () => {
   const plan = [0, 1, 3];
   const start = newCampaign('studio', 'lera');
-  assert.equal(forecastDevelopment(start, [0, 0, 4]), start);
-  const first = forecastDevelopment(start, plan);
-  const second = forecastDevelopment(first, plan);
+  assert.equal(forecastDevelopment(start, plan), start);
+  assert.equal(openDevelopmentPlan(start, [0, 0, 4]), start);
+  const first = openDevelopmentPlan(start, [0, 2, 2]);
+  const second = openDevelopmentPlan(first, [2, 1, 1]);
   assert.equal(second.forecastCount, 2);
   assert.equal(second.cash, 5000);
   assert.equal(forecastPrice(second), 50);
-  const third = forecastDevelopment(JSON.parse(JSON.stringify(second)), plan);
+  const third = openDevelopmentPlan(JSON.parse(JSON.stringify(second)), plan);
   assert.equal(third.cash, 4950);
   assert.deepEqual(third.cashForecast, { plan, opening: 5000, revenue: 3420, cost: 2200, fee: 50, balance: 6170 });
-  assert.equal(forecastDevelopment(third, plan).cash, 4900);
+  assert.equal(forecastDevelopment(third, plan), third);
+  assert.equal(forecastDevelopment(third, [0, 2, 2]), third);
+  const refreshed = forecastDevelopment({ ...third, cash: 4500 }, plan);
+  assert.equal(refreshed.cash, 4500);
+  assert.equal(refreshed.cashForecast.balance, 5720);
+  assert.equal(refreshed.forecastCount, 3);
   assert.equal(third.development.length, 0);
   const poor = { ...third, cash: 49 };
-  assert.equal(forecastDevelopment(poor, plan), poor);
+  assert.equal(openDevelopmentPlan(poor, plan), poor);
   const production = startShift(third, plan);
   assert.equal(production.cash, 6170);
   assert.equal(forecastDevelopment(production, plan), production);
@@ -102,14 +112,14 @@ test('Ручной симплекс принимает допустимое ух
   const [row] = leavingRows(optimal, column);
   assert.deepEqual(pivotFrames(optimal, 1 - row, column), []);
   const worse = pivotFrames(optimal, row, column).at(-1).tableau;
-  assert.equal(tableauPlan(worse).revenue, 2000);
+  assert.equal(tableauPlan(worse).revenue, 2200);
   assert.ok(worse.rows.slice(0, 2).every(line => line[4] >= 0));
   const pending = { ...solved, work: { ...solved.work, column, row, pivot: true, pivotStep: 1 } };
   const profile = { ...newProfile(), campaign: pending };
   assert.equal(settleShift(profile), profile);
   assert.equal(useDemo(pending), pending);
   const launched = settleShift({ ...profile, campaign: { ...solved, work: { ...solved.work, tableau: worse } } });
-  assert.equal(launched.campaign.history[0].sales, 2000);
+  assert.equal(launched.campaign.history[0].sales, 2200);
   assert.equal(launched.tokens, 0);
 });
 
@@ -121,7 +131,7 @@ test('Автопоказ списывается один раз, точный р
   const profile = newProfile();
   const automatic = settleShift({ ...profile, campaign: solve(shown) });
   assert.equal(automatic.tokens, 0);
-  assert.equal(automatic.campaign.cash, 6270);
+  assert.equal(automatic.campaign.cash, 6570);
   const manual = settleShift({ ...profile, campaign: solve(game) });
   assert.equal(manual.tokens, 2);
   assert.equal(settleShift(JSON.parse(JSON.stringify(manual))).tokens, 2);
@@ -135,7 +145,7 @@ test('После обучения можно запустить неполный
   const trained = settleShift({ ...profile, campaign: solve(first) });
   const second = nextShift(takeEvent(finishShift(trained.campaign), true));
   const early = settleShift({ ...trained, campaign: second });
-  assert.equal(early.campaign.history.at(-1).missed, 2600);
+  assert.equal(early.campaign.history.at(-1).missed, 2900);
   assert.equal(early.campaign.history.at(-1).profit, -2550);
   assert.equal(early.tokens, trained.tokens);
   const third = nextShift(finishShift(early.campaign));
@@ -222,6 +232,48 @@ test('Все сюжетные маршруты проходят девять с�
       }
     }
   }
+});
+
+test('Выручка от 90% оптимума покрывает зарплату и возможное списание по событию', () => {
+  const markets = ['university', 'city', 'region', 'home', 'world'];
+  const chapters = [0, 1, 1, 2, 2];
+  for (const company of ['studio', 'social', 'lab']) {
+    for (const [index, location] of markets.entries()) {
+      const game = { ...newCampaign(company, 'lera'), chapter: chapters[index], location };
+      for (const rental of [null, 'maker', 'check']) {
+        const { prices, hours, salary } = shiftDetails({ ...game, rental });
+        const [development, testing] = hours;
+        const revenues = [];
+        for (let product = 0; product * 2 <= development; product += 1) {
+          for (let orders = 0; orders * 2 + product <= testing && orders + product * 2 <= development; orders += 1) {
+            revenues.push(product * prices[0] + orders * prices[1]);
+          }
+        }
+        const bestRevenue = Math.max(...revenues);
+        const plan = bestShift(hours, prices);
+        const payable = plan.quantities.reduce((sales, units, job) => sales + Math.floor(units + 1e-8) * prices[job], 0);
+        const costs = salary - Math.min(0, stageEvent(game).amount);
+        const path = `${company}/${location}/${rental ?? 'base'}`;
+        assert.equal(payable, bestRevenue, path);
+        assert.ok(bestRevenue * 0.9 > costs, path);
+        assert.ok(revenues.filter(sales => sales >= bestRevenue * 0.9).every(sales => sales > costs), path);
+      }
+      const { rewards, cost, rate } = developmentDetails(game);
+      const bestScore = allocationTable(rewards)[0][4].value;
+      assert.ok(Math.ceil(bestScore * 0.9) * rate > cost, `${company}/${location}`);
+    }
+  }
+});
+
+test('Старая открытая смена получает новые расценки и сохраняет незавершённый пересчёт', () => {
+  const game = startShift(newCampaign('studio', 'lera'), [0, 1, 3]);
+  const original = pivotFrames(makeTableau([10, 8], [400, 500]), 1, 1).at(-1).tableau;
+  const old = { ...game, work: { ...game.work, tableau: original, column: 0, row: 0, pivot: true, pivotStep: 1, turns: 1 } };
+  const migrated = restoreShiftPrices(JSON.parse(JSON.stringify(old)));
+  assert.equal(migrated.work.pivotStep, 1);
+  assert.deepEqual(migrated.work.tableau.rows.slice(0, 2), original.rows.slice(0, 2));
+  assert.equal(tableauPlan(migrated.work.tableau).revenue, 2200);
+  assert.equal(tableauPlan(solve(migrated).work.tableau).revenue, 2900);
 });
 
 test('Для международного этапа нужны одновременно план, выпуск и денежный резерв', () => {

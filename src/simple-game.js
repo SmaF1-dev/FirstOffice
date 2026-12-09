@@ -1,9 +1,9 @@
 import {
   buyLesson, developmentDetails, exchangeTokens, finishShift, forecastDevelopment, forecastPrice, freeForecasts,
-  launchPlan, lessons, locationNames, manualTokens, newCampaign, newProfile,
-  nextShift, settleShift, shiftDetails, stageCount, stageEvent, startShift, takeEvent, tokenPackCost, useDemo,
+  launchPlan, lessons, locationNames, manualTokens, newCampaign, newProfile, openDevelopmentPlan,
+  nextShift, restoreShiftPrices, settleShift, shiftDetails, stageCount, stageEvent, startShift, takeEvent, tokenPackCost, useDemo,
 } from './campaign.js';
-import { allocationScore, allocationTable, continuationPairs } from './bellman.js';
+import { allocationScore, allocationTable, continuationPairs, pairAnswered } from './bellman.js';
 import { portrait } from './portrait.js';
 import { directors, scenarios } from './scenarios.js';
 import { canEnter, leavingRows, pivotFrames, preferredPivot, ratios, tableauPlan } from './tableau.js';
@@ -36,7 +36,8 @@ function write(name, value) {
   try { localStorage.setItem(name, JSON.stringify(value)); } catch {}
 }
 
-let profile = read(key) ?? newProfile();
+const savedProfile = read(key) ?? newProfile();
+let profile = { ...savedProfile, campaign: restoreShiftPrices(savedProfile.campaign) };
 const settings = { motion: !matchMedia('(prefers-reduced-motion: reduce)').matches, sound: false, ...read(preferenceKey) };
 const game = () => profile.campaign;
 const save = next => { profile = next; write(key, next); };
@@ -214,39 +215,77 @@ function remaindersFor(table) {
   return table[0][4].choices.map(choice => 4 - choice.units);
 }
 
-function continuationExercise(rewards, table, exercise) {
+function developmentHint(chapter, { titles, rewards }, exercise, example) {
+  const { step, draft, remainder, answers } = exercise;
+  const headings = ['Начните с конца', 'Посчитайте варианты Б и В', 'Сравните планы целиком'];
+  let text;
+  if (step === 0) {
+    text = `Начните с направления В «${titles[2]}». Когда осталось только оно, все нераспределённые пакеты идут туда.
+      Например, в строке 1 и столбце В стоит ${rewards[2][1]}: один пакет даёт ${rewards[2][1]} очк.`;
+  } else if (step === 1) {
+    const checked = continuationPairs(rewards, remainder).every(pair => pairAnswered(pair, answers[remainder]?.[pair.units]));
+    text = checked
+      ? 'Теперь сравните суммы допустимых пар. Запомните максимум для этого остатка. Он понадобится на следующем шаге, когда вы будете сравнивать планы с разными вложениями в А.'
+      : `У каждой пары свои числа для Б и В. Для пары ${example.units} + ${example.rest}
+        возьмите ${example.income} из столбца Б и ${example.future} из столбца В.
+        Сумма: ${example.income} + ${example.future} = ${example.total}. Остальные допустимые пары посчитайте так же. Если пара нарушает условие, отметьте её крестиком.`;
+  } else {
+    text = draft[0] === null
+      ? 'Начните с А. Вычтите вложение в А из общего запаса. Сравните отдачу А с лучшими результатами Б и В, которые вы нашли для остатков.'
+      : 'Выберите вложение в Б и проверьте, сколько осталось для В. Сложите отдачу трёх направлений, чтобы оценить план. Нажатие на В откроет итог.';
+  }
+  const heading = `Шаг ${step + 1} из 3 · ${headings[step]}`;
+  return chapter < 2
+    ? `<div class="simple-callout bellman-hint" role="status"><strong>${heading}</strong><p>${text}</p></div>`
+    : `<details class="simple-callout bellman-hint"><summary>Подсказка · ${heading}</summary><p>${text}</p></details>`;
+}
+
+function continuationExercise(rewards, table, exercise, example) {
   const { remainder, solved, answers } = exercise;
   const remainders = remaindersFor(table);
   const pairs = continuationPairs(rewards, remainder);
   const entered = answers[remainder] ?? [];
-  const checked = pairs.every(pair => entered[pair.units] === pair.total);
+  const checked = pairs.every(pair => pairAnswered(pair, entered[pair.units]));
   return `<div class="simple-toolbar"><strong>Осталось пакетов</strong><div class="segmented" aria-label="Остаток">
     ${remainders.map(left => button(`${left}${solved.includes(left) ? ' ✓' : ''}`, 'remainder', left, '', false, remainder === left)).join('')}</div>
     <span>Проверено остатков: ${solved.length} из ${remainders.length}</span></div>
-    <div class="tableau-scroll"><table class="bellman-table"><thead><tr><th>Б</th><th>В</th><th>Сумма очков</th><th>Правило</th></tr></thead>
-      <tbody>${pairs.map(({ units, rest, total, allowed }) => `<tr>
-        <td>${units}</td><td>${rest}</td><td><input class="bellman-answer" id="bellman-answer-${units}" type="number" step="1"
-          aria-label="Сумма очков для Б ${units} и В ${rest}" value="${entered[units] ?? ''}"${entered.length && entered[units] !== total ? ' aria-invalid="true"' : ''}></td>
-        <td>${allowed ? 'Допустимая пара' : 'Вклад Б равен 0. Для плана Б требуется минимум 1 пакет.'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="tableau-scroll"><table class="bellman-table"><thead><tr><th>Б</th><th>В</th><th>Сумма очков</th><th>Исключить</th></tr></thead>
+      <tbody>${pairs.map(pair => {
+        const { units, rest } = pair;
+        const excluded = entered[units] === 'excluded';
+        const invalid = entered.length && !pairAnswered(pair, entered[units]);
+        return `<tr${example?.units === units ? ' class="bellman-example"' : ''}>
+          <td>${units}</td><td>${rest}</td><td><input class="bellman-answer" id="bellman-answer-${units}" type="number" step="1"
+            aria-label="Сумма очков для Б ${units} и В ${rest}" value="${excluded ? '' : entered[units] ?? ''}"${excluded ? ' disabled' : ''}
+            ${invalid && !excluded ? 'aria-invalid="true"' : ''}></td>
+          <td>${button(`<span aria-hidden="true">×</span><span class="visually-hidden">Исключить пару Б ${units} и В ${rest}</span>`,
+            'exclude-pair', units, 'bellman-exclude' + (invalid && excluded ? ' incorrect' : ''), false, excluded)}</td></tr>`;
+      }).join('')}</tbody></table></div>
     ${button('Проверить суммы', 'check-sums')}
     ${checked ? `<p>Выберите допустимую пару с наибольшей суммой.</p>
       <div class="simple-choices bellman-options">${table[1][remainder].choices.map(choice =>
         button(`Б: ${choice.units} · В: ${remainder - choice.units} · ${choice.value} очк.`, 'check-development', choice.units, 'simple-choice')).join('')}</div>` : ''}`;
 }
 
-function cashForecast(current, draft, score) {
+function openedPlan(current, draft) {
+  return current.cashForecast?.plan.every((units, index) => units === draft[index]);
+}
+
+function cashForecast(current, draft, finalTitle) {
   const forecast = current.cashForecast;
+  const opened = openedPlan(current, draft);
+  const fresh = opened && forecast.opening - forecast.fee === current.cash;
   const fee = forecastPrice(current);
   const free = freeForecasts - (current.forecastCount ?? 0);
-  const fresh = forecast && forecast.opening - forecast.fee === current.cash && forecast.plan.every((units, index) => units === draft[index]);
   return `<div class="simple-callout story-brief">
-    ${button(fee ? `Пересчитать кассу · ${money(fee)}` : `Пересчитать кассу · бесплатно: ${free}`,
-      'forecast-cash', '', 'secondary', score === null || current.cash < fee)}
-    ${current.cash < fee ? '<p>В кассе не хватает денег на прогноз. План можно утвердить без него.</p>' : ''}
-    ${fresh ? `<p>До прогноза: ${money(forecast.opening)} · Отдача плана: ${money(forecast.revenue)} · Вход: ${money(forecast.cost)}
-      ${forecast.fee ? `· Комиссия: ${money(forecast.fee)}` : ''}</p>
+    ${button('Пересчитать кассу', 'forecast-cash')}
+    ${fresh ? `<p>До открытия: ${money(forecast.opening)} · Отдача плана: ${money(forecast.revenue)} · Вход: ${money(forecast.cost)}
+      ${forecast.fee ? `· Открытие результата: ${money(forecast.fee)}` : ''}</p>
       <p>Ожидаемый остаток: <strong>${money(forecast.balance)}</strong></p>`
-      : forecast ? '<p>План или касса изменились. Можно запросить новый прогноз.</p>' : ''}
+      : opened ? '<p>Касса изменилась. Можно бесплатно обновить расчёт.</p>'
+        : `<p>Итог открывается при выборе в «${finalTitle}». ${fee ? `Открытие стоит ${money(fee)}.` : `Бесплатных открытий осталось: ${free}.`}</p>`}
+    ${!opened && current.cash < fee ? `<p>В кассе не хватает денег на открытие.</p>
+      ${forecast ? button('Вернуться к открытому плану', 'restore-plan') : ''}` : ''}
   </div>`;
 }
 
@@ -285,38 +324,31 @@ function development() {
   const columns = ['А', 'Б', 'В'];
   const rules = ['0 или от 2', 'от 1', 'от 0'];
   const remaining = 4 - draft.reduce((sum, units) => sum + (units ?? 0), 0);
-  const score = allocationScore(rewards, draft);
-  const guide = current.chapter === 0 ? [
-    `Начните с конца: один оставшийся пакет в «${titles[2]}» приносит ${rewards[2][1]} очка. Для других остатков берите числа из таблицы.`,
-    'Посчитайте суммы всех пар Б и В. Для каждого остатка выберите лучшую допустимую пару.',
-    'Решите, сколько пакетов отдать А. К очкам за А прибавьте отдачу от оставшихся пакетов у Б и В.',
-  ][developmentStep] : ['Отдача последнего направления.', 'Посчитайте все пары Б и В и сравните допустимые продолжения.',
-    'Распределите четыре пакета между направлениями.'][developmentStep];
+  const score = openedPlan(current, draft) ? allocationScore(rewards, draft) : null;
+  const openingFee = forecastPrice(current);
+  const example = continuationPairs(rewards, exercise.remainder).at(-1);
+  const showExample = current.chapter < 2 && developmentStep === 1;
   return layout('Развитие', label, `
     ${storyBrief(current, titles)}
+    ${developmentHint(current.chapter, { titles, rewards }, exercise, example)}
     <div class="simple-toolbar"><strong>4 пакета на развитие</strong><span>Вход ${money(cost)} · 1 очко = ${money(rate)}</span></div>
     <div class="tableau-scroll"><table class="bellman-table"><thead><tr><th>Пакеты</th>${titles.map((title, i) =>
       `<th>${columns[i]}. ${title}<small>${rules[i]}</small></th>`).join('')}</tr></thead>
       <tbody>${Array.from({ length: 5 }, (_, units) => `<tr><th>${units}</th>${rewards.map((row, i) =>
-        `<td${i === 2 && developmentStep === 0 ? ' class="bellman-lit"' : ''}>${i === 0 && units === 1 || i === 1 && units === 0 ? '·' : row[units]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <p class="simple-callout">${guide}</p>
-    ${developmentStep === 1 ? continuationExercise(rewards, table, exercise) : ''}
+        `<td${(i === 2 && developmentStep === 0) || (showExample && ((i === 1 && units === example.units) || (i === 2 && units === example.rest))) ? ' class="bellman-lit"' : ''}>${i === 0 && units === 1 || i === 1 && units === 0 ? '·' : row[units]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    ${developmentStep === 1 ? continuationExercise(rewards, table, exercise, showExample ? example : null) : ''}
     ${developmentStep === 2 ? `<div class="bellman-path">${[0, 1, 2].map(i => {
       const earlier = draft.slice(0, i);
       const left = 4 - earlier.reduce((sum, units) => sum + (units ?? 0), 0);
       const ready = earlier.every(units => units !== null);
       const choices = ready ? table[i][left]?.choices ?? [] : [];
       return `<div><strong>${titles[i]}</strong><div class="segmented" aria-label="${titles[i]}">${choices.map(choice =>
-        button(choice.units, 'allocate', `${i}:${choice.units}`, '', false, draft[i] === choice.units)).join('')}</div>
+        button(i === 2 ? `${choice.units} пак. · ${score !== null ? 'открыто' : openingFee ? money(openingFee) : 'бесплатно'}` : choice.units,
+          'allocate', `${i}:${choice.units}`, '', i === 2 && (score !== null || current.cash < openingFee), draft[i] === choice.units)).join('')}</div>
         <small>${draft[i] === null ? (ready ? 'Выберите пакеты' : 'Ждёт предыдущего выбора') : '+' + rewards[i][draft[i]] + ' очк.'}</small></div>`;
     }).join('')}</div>
-      ${draft[0] !== null ? `<details class="simple-rules"><summary>Как считается продолжение</summary>
-        <div class="bellman-path"><div><strong>А: ${draft[0]} пак.</strong><b>${rewards[0][draft[0]]} очк.</b></div>
-          <div class="bellman-branch">${table[1][4 - draft[0]].choices.map(branch =>
-            `<div><strong>Б: ${branch.units} пак.</strong><small>${branch.income} очк.</small></div>
-             <div><strong>В: ${4 - draft[0] - branch.units} пак.</strong><small>${branch.future} очк.</small></div>`).join('')}</div></div></details>` : ''}
-      <p class="simple-callout">${score === null ? 'Осталось распределить: ' + remaining : `План: ${score} очк.${current.chapter === 0 ? ' · ' + storyStage(current, storyFirstRoute(current, draft).location).title : ''}`}</p>
-      ${cashForecast(current, draft, score)}` : ''}
+      <p class="simple-callout">${score === null ? 'Осталось распределить: ' + remaining : `План: ${score} очк.${current.chapter === 0 ? ' · ' + storyStage(current, storyFirstRoute(current, draft).location).title : ''}`}</p>` : ''}
+    ${cashForecast(current, draft, titles[2])}
     ${note ? `<p class="feedback" role="status">${note}</p>` : ''}`,
     developmentStep === 0 ? button('Дальше: посчитать для Б и В', 'development-step', '', 'primary')
       : developmentStep === 2 ? button('Подтвердить план', 'invest', '', 'primary', score === null) : '');
@@ -651,27 +683,42 @@ document.addEventListener('click', event => {
     }
     case 'development-step': updateExercise(current, { step: 1 }); break;
     case 'remainder': updateExercise(current, { remainder: Number(value) }); note = ''; break;
+    case 'exclude-pair': {
+      const excluded = target.getAttribute('aria-pressed') !== 'true';
+      target.setAttribute('aria-pressed', String(excluded));
+      dialog.querySelector(`#bellman-answer-${value}`).disabled = excluded;
+      return;
+    }
     case 'check-sums': {
       const exercise = exerciseOf(current);
       const { rewards } = developmentDetails(current);
       const pairs = continuationPairs(rewards, exercise.remainder);
       const entered = pairs.map(({ units }) => {
-        const amount = dialog.querySelector(`#bellman-answer-${units}`).valueAsNumber;
+        const field = dialog.querySelector(`#bellman-answer-${units}`);
+        if (field.disabled) return 'excluded';
+        const amount = field.valueAsNumber;
         return Number.isFinite(amount) ? amount : null;
       });
-      const correct = pairs.every(({ units, total }) => entered[units] === total);
+      const correct = pairs.every(pair => pairAnswered(pair, entered[pair.units]));
       const solved = correct ? exercise.solved : exercise.solved.filter(left => left !== exercise.remainder);
       updateExercise(current, { answers: { ...exercise.answers, [exercise.remainder]: entered }, solved });
-      note = correct ? '' : 'Проверьте выделенные суммы. Сложите очки Б и В из таблицы.';
+      const firstError = pairs.find(pair => !pairAnswered(pair, entered[pair.units]));
+      note = '';
+      if (firstError) {
+        const pair = `Пара ${firstError.units} + ${firstError.rest}.`;
+        note = firstError.allowed
+          ? `${pair} Сложите ${firstError.income} очк. за Б и ${firstError.future} очк. за В.`
+          : `${pair} Для Б требуется хотя бы один пакет. Отметьте пару крестиком.`;
+      }
       break;
     }
     case 'check-development': {
       const { remainder, answers, solved } = exerciseOf(current);
       const { rewards } = developmentDetails(current);
       const table = allocationTable(rewards);
-      if (!continuationPairs(rewards, remainder).every(pair => answers[remainder]?.[pair.units] === pair.total)) return;
+      if (!continuationPairs(rewards, remainder).every(pair => pairAnswered(pair, answers[remainder]?.[pair.units]))) return;
       if (!table[1][remainder].best.includes(Number(value))) {
-        note = 'Есть допустимое продолжение с большей суммой.';
+        note = 'Есть допустимое продолжение с большей суммой. Сравните очки на всех кнопках под проверенной таблицей.';
         break;
       }
       const complete = [...new Set([...solved, remainder])];
@@ -682,18 +729,34 @@ document.addEventListener('click', event => {
     }
     case 'allocate': {
       const [index, units] = value.split(':').map(Number);
-      const { draft } = exerciseOf(current);
-      if (draft[index] !== units) updateExercise(current, {
-        draft: draft.map((previous, i) => i < index ? previous : i === index ? units : null),
-      });
+      const exercise = exerciseOf(current);
+      if (exercise.step !== 2) return;
+      if (exercise.draft[index] === units && (index !== 2 || openedPlan(current, exercise.draft))) return;
+      const draft = exercise.draft.map((previous, i) => i < index ? previous : i === index ? units : null);
+      if (index === 2) {
+        const next = openDevelopmentPlan(current, draft);
+        if (next === current) return;
+        saveGame({ ...next, developmentExercise: { ...exercise, draft } });
+      } else {
+        updateExercise(current, { draft });
+      }
+      note = '';
       break;
     }
-    case 'forecast-cash':
-      if (exerciseOf(current).step !== 2) return;
-      saveGame(forecastDevelopment(current, exerciseOf(current).draft)); break;
+    case 'restore-plan':
+      if (current.cashForecast && exerciseOf(current).step === 2) updateExercise(current, { draft: [...current.cashForecast.plan] });
+      note = '';
+      break;
+    case 'forecast-cash': {
+      const { draft } = exerciseOf(current);
+      if (openedPlan(current, draft)) saveGame(forecastDevelopment(current, draft));
+      note = openedPlan(current, draft) ? '' : `Сейчас в кассе ${money(current.cash)}. Чтобы увидеть прогноз, откройте результат в последнем столбце.`;
+      break;
+    }
     case 'invest': {
-      if (exerciseOf(current).step !== 2) return;
-      const next = startShift(current, exerciseOf(current).draft);
+      const { step, draft } = exerciseOf(current);
+      if (step !== 2 || !openedPlan(current, draft)) return;
+      const next = startShift(current, draft);
       if (next === current) { note = 'На покупку и зарплату сейчас не хватает денег.'; break; }
       saveGame(next); chime(); close(); render();
       if (next.phase === 'end') open('report');

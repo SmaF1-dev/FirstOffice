@@ -20,11 +20,17 @@ export function allocationTable(rewards, budget = 4) {
 export function continuationPairs(rewards, remaining) {
   return Array.from({ length: remaining + 1 }, (_, units) => {
     const rest = remaining - units;
+    const income = rewards[1][units];
+    const future = rewards[2][rest];
     return {
-      units, rest, total: rewards[1][units] + rewards[2][rest],
+      units, rest, income, future, total: income + future,
       allowed: allowed[1].includes(units) && allowed[2].includes(rest),
     };
   });
+}
+
+export function pairAnswered(pair, answer) {
+  return pair.allowed ? answer === pair.total : answer === 'excluded';
 }
 
 export function allocationScore(rewards, plan) {

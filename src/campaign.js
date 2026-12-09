@@ -1,5 +1,5 @@
 import { allocationScore, allocationTable } from './bellman.js';
-import { bestShift, makeTableau, tableauPlan } from './tableau.js';
+import { bestShift, makeTableau, repriceTableau, tableauPlan } from './tableau.js';
 import { storyDestination } from './story.js';
 
 export const demosPerCampaign = 3;
@@ -16,6 +16,7 @@ export const lessons = [
 
 const wages = [2550, 3700, 4100];
 const pay = { studio: [400, 500], social: [500, 400], lab: [460, 480] };
+const marketPremium = { university: 50, city: 100, region: 125, home: 110, world: 125 };
 const stock = {
   university: [10, 8], city: [11, 13], region: [13, 11], home: [13, 14], world: [14, 13],
 };
@@ -58,8 +59,14 @@ export function newCampaign(company, director) {
 export function shiftDetails(game) {
   return {
     hours: stock[game.location].map((hours, i) => hours + (game.rental === ['maker', 'check'][i] ? 3 : 0)),
-    prices: pay[game.company], salary: wages[game.chapter] + (game.location === 'world' ? 250 : 0),
+    prices: pay[game.company].map(price => price + marketPremium[game.location]), salary: wages[game.chapter] + (game.location === 'world' ? 250 : 0),
   };
+}
+
+export function restoreShiftPrices(game) {
+  if (game?.phase !== 'production' || !game.work) return game;
+  const { prices } = shiftDetails(game);
+  return { ...game, work: { ...game.work, tableau: repriceTableau(game.work.tableau, prices) } };
 }
 
 export function developmentDetails(game) {
@@ -89,17 +96,28 @@ export function forecastPrice(game) {
   return (game.forecastCount ?? 0) < freeForecasts ? 0 : 50;
 }
 
-export function forecastDevelopment(game, plan) {
-  if (game.phase !== 'development' || !Array.isArray(plan)) return game;
+function developmentForecast(game, plan, fee) {
+  if (game.phase !== 'development' || !Array.isArray(plan)) return null;
   const { rewards, rate, cost } = developmentDetails(game);
   const score = allocationScore(rewards, plan);
-  const fee = forecastPrice(game);
-  if (score === null || game.cash < fee) return game;
+  if (score === null || game.cash < fee) return null;
   const revenue = score * rate;
-  return {
-    ...game, cash: game.cash - fee, forecastCount: (game.forecastCount ?? 0) + 1,
-    cashForecast: { plan: [...plan], opening: game.cash, revenue, cost, fee, balance: game.cash - fee + revenue - cost },
-  };
+  return { plan: [...plan], opening: game.cash, revenue, cost, fee, balance: game.cash - fee + revenue - cost };
+}
+
+export function openDevelopmentPlan(game, plan) {
+  const fee = forecastPrice(game);
+  const forecast = developmentForecast(game, plan, fee);
+  if (!forecast) return game;
+  return { ...game, cash: game.cash - fee, forecastCount: (game.forecastCount ?? 0) + 1, cashForecast: forecast };
+}
+
+export function forecastDevelopment(game, plan) {
+  const opened = game.cashForecast;
+  if (!opened || !Array.isArray(plan) || !opened.plan.every((units, index) => units === plan[index])) return game;
+  if (opened.opening - opened.fee === game.cash) return game;
+  const forecast = developmentForecast(game, plan, 0);
+  return forecast ? { ...game, cashForecast: forecast } : game;
 }
 
 export function startShift(game, plan) {
