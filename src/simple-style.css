@@ -99,10 +99,8 @@ dialog[data-view="simple-setup"] { max-width: 625px; }
 .bellman-options { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
 .bellman-hint p { margin: 4px 0 0; }
 .bellman-hint summary { cursor: pointer; font-weight: 650; }
-.bellman-example > td { background: #eaf1e5; }
-.bellman-answer { width: 5.5ch; padding: 3px 4px; border: 1px solid #a9c2a8; border-radius: 5px; font: inherit; text-align: center; }
-.bellman-answer[aria-invalid="true"], .bellman-exclude.incorrect { border-color: #9c523a; outline: 1px solid #9c523a; }
-.bellman-answer:disabled { visibility: hidden; }
+.bellman-summary { margin: 8px 0; }
+.bellman-summary caption { padding: 5px 0; text-align: left; font-size: 13px; font-weight: 650; }
 .bellman-exclude { width: 30px; min-height: 28px; border: 1px solid #a9c2a8; border-radius: 6px; background: #f7faf1; font-weight: 750; }
 .bellman-exclude:hover { background: #e6eee0; }
 .bellman-exclude[aria-pressed="true"] { border-color: #876341; background: #f2e3cc; }
@@ -112,11 +110,13 @@ dialog[data-view="simple-setup"] { max-width: 625px; }
 .bellman-path > div + div::before { position: absolute; top: 50%; right: 100%; width: 12px; height: 1px; background: #9cae95; content: ''; }
 .bellman-path .bellman-branch { grid-template-columns: 1fr 1fr; flex: 2; background: #f4f7ef; }
 .bellman-branch > div { display: grid; gap: 3px; padding: 2px 7px; }
+.simplex-steps { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 14px; margin: 0 0 8px; color: #435d4b; font-size: 12px; }
+.simplex-steps strong { color: #243f30; }
 .simplex-calculation { margin-top: 8px; padding: 8px 9px; border: 1px solid #bfcfae; border-radius: 8px; background: #f0f5e9; font-size: 12px; }
 .simplex-calculation > strong { display: inline-block; margin-right: 7px; color: #28563e; }
 .calculation-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 4px; margin-top: 6px; }
 .calculation-cells > div { display: grid; gap: 2px; padding: 5px; border-radius: 5px; background: #fbfdf7; }
-.simplex-calculation.animating .calculation-cells > div { animation: calculation-write 840ms ease both; animation-delay: var(--cell-delay); }
+.simplex-calculation.animating .calculation-cells > div { animation: calculation-write 420ms ease both; animation-delay: var(--cell-delay); }
 .calculation-cells small { color: #5d7162; }
 .calculation-cells b { font-variant-numeric: tabular-nums; }
 @keyframes calculation-write { from { opacity: 0; transform: translateY(3px); } }

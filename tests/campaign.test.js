@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { campaignEnding, classicEnding } from '../src/endings.js';
+import { campaignEvents } from '../src/campaign-events.js';
+import { developmentProblems, productionProblems } from '../src/exercise-bank.js';
+import { developmentProblem, productionProblem, variantCount } from '../src/exercise-variants.js';
 import { test } from 'node:test';
 import { allocationScore, allocationTable, continuationPairs, pairAnswered } from '../src/bellman.js';
 import {
-  buyLesson, developmentDetails, exchangeTokens, finishShift, forecastDevelopment, forecastPrice, newCampaign, newProfile, nextShift, openDevelopmentPlan, settleShift,
+  buyLesson, developmentDetails, exchangeTokens, finishShift, forecastDevelopment, forecastPrice, launchPlan, newCampaign, newProfile, nextShift, openDevelopmentPlan, settleShift,
   restoreShiftPrices, shiftDetails, stageEvent, startShift, takeEvent, useDemo,
 } from '../src/campaign.js';
-import { bestShift, canEnter, enteringColumns, leavingRows, makeTableau, pivotFrames, preferredPivot, tableauPlan } from '../src/tableau.js';
-import { storyEnding, storyStage, worldReserve } from '../src/story.js';
+import { bestShift, canEnter, enteringColumns, leavingRows, makeTableau, pivotFrames, preferredPivot, shortestPivotPath, tableauPlan } from '../src/tableau.js';
+import { storyEnding, storyFirstRoute, storyStage, worldReserve } from '../src/story.js';
 
 function solve(game) {
   let { tableau, turns } = game.work;
@@ -44,7 +49,7 @@ test('Беллман переносит отдачу последнего нап
   assert.deepEqual(allocationTable(developmentDetails(city).rewards)[0][4].best, [0, 3]);
 });
 
-test('Беллман включает все пары в упражнение и исключает недопустимую пару из максимума', () => {
+test('Беллман рассчитывает суммы автоматически и требует исключить недопустимые пары', () => {
   const { rewards } = developmentDetails(newCampaign('studio', 'lera'));
   const pairs = continuationPairs(rewards, 4);
   assert.deepEqual(pairs.map(pair => [pair.units, pair.rest, pair.total, pair.allowed]), [
@@ -54,7 +59,8 @@ test('Беллман включает все пары в упражнение и
   assert.equal(pairAnswered(pairs[0], 17), false);
   assert.equal(pairAnswered(pairs[0], 'excluded'), true);
   assert.equal(pairAnswered(pairs[1], 'excluded'), false);
-  assert.equal(pairAnswered(pairs[1], 18), true);
+  assert.equal(pairAnswered(pairs[1]), true);
+  assert.deepEqual(continuationPairs(rewards, 0).map(pair => pair.allowed), [false]);
   assert.deepEqual(allocationTable(rewards)[1][4].best, [1]);
 });
 
@@ -121,6 +127,34 @@ test('Ручной симплекс принимает допустимое ух
   const launched = settleShift({ ...profile, campaign: { ...solved, work: { ...solved.work, tableau: worse } } });
   assert.equal(launched.campaign.history[0].sales, 2200);
   assert.equal(launched.tokens, 0);
+});
+
+test('Симплекс учитывает кратчайший путь и списывает $100 за каждый завершённый лишний шаг', () => {
+  const corner = makeTableau([4, 10], [100, 500]);
+  assert.deepEqual(shortestPivotPath(corner), [{ row: 0, column: 1 }]);
+  assert.equal(preferredPivot(corner).column, 0);
+
+  const first = startShift(newCampaign('studio', 'lera'), [0, 1, 3]);
+  const optimal = solve(first);
+  assert.equal(launchPlan(optimal).minimumSteps, 2);
+  assert.equal(launchPlan(optimal).penalty, 0);
+  const column = 2;
+  const [row] = leavingRows(optimal.work.tableau, column);
+  const detour = { ...optimal, work: { ...optimal.work, turns: 3,
+    tableau: pivotFrames(optimal.work.tableau, row, column).at(-1).tableau } };
+  assert.equal(launchPlan(detour).penalty, 100);
+
+  const campaign = JSON.parse(JSON.stringify(solve(detour)));
+  const plan = launchPlan(campaign);
+  assert.equal(plan.steps, 4);
+  assert.equal(plan.extraSteps, 2);
+  assert.equal(plan.penalty, 200);
+  assert.equal(plan.sales, 2900);
+  assert.equal(plan.profit, 150);
+  const settled = settleShift({ ...newProfile(), campaign });
+  assert.equal(settled.campaign.cash, campaign.cash + 150);
+  assert.equal(settled.campaign.history[0].penalty, 200);
+  assert.equal(settleShift(settled), settled);
 });
 
 test('Автопоказ списывается один раз, точный ручной расчёт даёт два жетона', () => {
@@ -285,4 +319,162 @@ test('Для международного этапа нужны одноврем
     assert.equal(nextShift({ ...report, totals: totals.map(value => Math.max(0, value - 1)) }).location, 'home');
     assert.equal(nextShift({ ...report, cash: worldReserve - 1 }).location, 'home');
   }
+});
+
+test('Для каждого исхода загружается своя иллюстрация WebP', async () => {
+  const money = value => '$' + value;
+  const byCompany = {
+    studio: ['island-independent-release', 'island-release-delayed', 'island-publisher-contract', 'island-publisher-awaits-build', 'island-bankruptcy'],
+    social: ['ryad-citywide-launch', 'ryad-district-service', 'ryad-second-city-launch', 'ryad-second-city-pilot', 'ryad-bankruptcy'],
+    lab: ['kontur-factory-accepted', 'kontur-repeat-acceptance', 'kontur-foreign-pilot-accepted', 'kontur-pilot-extended', 'kontur-bankruptcy'],
+  };
+  const assets = [];
+  for (const [company, ids] of Object.entries(byCompany)) {
+    const game = { ...newCampaign(company, 'lera'), phase: 'end' };
+    const outcomes = ['home', 'world'].flatMap(location => {
+      const current = { ...game, location };
+      const { job, output } = storyStage(current).goal;
+      return [output, output - 1].map(value => {
+        const totals = [0, 0];
+        totals[job] = value;
+        const ending = campaignEnding({ ...current, totals }, money);
+        assert.equal(ending.goal.produced, value);
+        assert.equal(ending.goal.met, value === output);
+        return ending;
+      });
+    });
+    const bankrupt = campaignEnding({ ...game, bankrupt: true, cash: 300, due: 500, obligation: 'Переезд офиса' }, money);
+    assert.equal(bankrupt.goal, null);
+    assert.equal(bankrupt.shortfall, 200);
+    assert.match(bankrupt.beats[0], /Переезд офиса.*\$500.*\$300.*\$200/);
+    outcomes.push(bankrupt);
+    assert.deepEqual(outcomes.map(ending => ending.id), ids);
+    assets.push(...outcomes);
+  }
+  const classic = ['world', 'stable', 'bankrupt'].map(id => classicEnding({ id, obligation: 'Аренда', cash: 100, shortfall: 200 }, money));
+  assert.deepEqual(classic.map(ending => ending.id), ['classic-international-company', 'classic-stable-company', 'classic-bankruptcy']);
+  assets.push(...classic);
+  for (const ending of assets) {
+    const image = await readFile(new URL(ending.url));
+    assert.equal(image.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(image.toString('ascii', 8, 12), 'WEBP');
+  }
+});
+
+function numericSignature(values) {
+  return values.flat(Infinity).sort((a, b) => a - b).join(',');
+}
+
+test('В банках по 30 численно разных задач, в каждой задаче Беллмана есть запрещённая ячейка', () => {
+  assert.equal(developmentProblems.length, variantCount);
+  assert.equal(productionProblems.length, variantCount);
+  for (const location of ['university', 'city', 'region', 'home', 'world']) {
+    const development = new Map();
+    const simplex = new Map();
+    for (let seed = 0; seed < 1000 && (development.size < variantCount || simplex.size < variantCount); seed += 1) {
+      const bellman = developmentProblem(seed, 0, location);
+      const shift = productionProblem(seed, 0, location, 'studio');
+      development.set(bellman.number, bellman);
+      simplex.set(shift.number, shift);
+    }
+    const rewardsSignatures = new Set();
+    for (const { rewards, rules } of development.values()) {
+      const table = allocationTable(rewards, 4, rules);
+      const counts = [0, 1, 2, 3, 4];
+      assert.ok(rewards.some((row, i) => row.some((_, units) => !rules[i].includes(units))));
+      rewardsSignatures.add(numericSignature(rewards.map((row, i) => row.filter((_, units) => rules[i].includes(units)))));
+      const valid = [];
+      for (const a of counts) for (const b of counts) for (const c of counts) {
+        const plan = [a, b, c];
+        const score = allocationScore(rewards, plan, rules);
+        if (score !== null) valid.push({ plan, score });
+      }
+      assert.ok(valid.length > 1);
+      assert.equal(table[0][4].value, Math.max(...valid.map(candidate => candidate.score)));
+      for (const company of ['studio', 'social', 'lab']) {
+        const destinations = new Set(valid.map(({ plan }) => storyFirstRoute({ company }, plan).location));
+        assert.deepEqual([...destinations].sort(), ['city', 'region']);
+      }
+    }
+    assert.equal(rewardsSignatures.size, variantCount);
+    const tableauSignatures = new Set();
+    const optimalPlans = new Set();
+    const sales = new Set();
+    const pathLengths = new Set();
+    for (const { hours, prices, coefficients } of simplex.values()) {
+      const tableau = makeTableau(hours, prices, coefficients);
+      tableauSignatures.add(numericSignature(tableau.rows));
+      const path = shortestPivotPath(tableau);
+      const plan = bestShift(hours, prices, coefficients);
+      assert.ok(path.length > 0);
+      assert.ok(plan.quantities.every(value => Math.abs(value - Math.round(value)) < 1e-8));
+      optimalPlans.add(plan.quantities.map(Math.round).join(','));
+      sales.add(Math.round(plan.revenue));
+      pathLengths.add(path.length);
+    }
+    assert.equal(tableauSignatures.size, variantCount);
+    assert.ok(optimalPlans.size > 10);
+    assert.ok(sales.size > 15);
+    assert.deepEqual([...pathLengths].sort(), [1, 2]);
+  }
+});
+
+test('Новая кампания выбирает случайный порядок без повторов и восстанавливает его из сохранения', () => {
+  const decks = new Set();
+  for (let seed = 0; seed < 60; seed += 1) {
+    const game = newCampaign('studio', 'lera', seed);
+    const restored = JSON.parse(JSON.stringify(game));
+    const developments = [];
+    const shifts = [];
+    for (let chapter = 0; chapter < 3; chapter += 1) {
+      const details = developmentDetails({ ...game, chapter });
+      assert.deepEqual(developmentDetails({ ...restored, chapter }), details);
+      developments.push(details.number);
+      for (let shift = 0; shift < 3; shift += 1) {
+        const details = shiftDetails({ ...game, chapter, shift });
+        assert.deepEqual(shiftDetails({ ...restored, chapter, shift }), details);
+        shifts.push(details.number);
+      }
+    }
+    assert.equal(new Set(developments).size, developments.length);
+    assert.equal(new Set(shifts).size, shifts.length);
+    decks.add(JSON.stringify([developments, shifts]));
+  }
+  assert.equal(decks.size, 60);
+  const game = newCampaign('studio', 'lera', 127);
+  const production = startShift(game, [0, 1, 3]);
+  const { hours, coefficients, prices } = shiftDetails(production);
+  assert.deepEqual(restoreShiftPrices(JSON.parse(JSON.stringify(production))).work.tableau, makeTableau(hours, prices, coefficients));
+});
+
+test('Все 50 событий выпадают, суммы доходов и расходов применяются один раз', () => {
+  assert.equal(campaignEvents.length, 50);
+  assert.equal(new Set(campaignEvents.map(event => event.id)).size, 50);
+  assert.equal(new Set(campaignEvents.map(event => event.title)).size, 50);
+  assert.equal(campaignEvents.filter(event => event.amount > 0).length, 25);
+  assert.equal(campaignEvents.filter(event => event.amount < 0).length, 25);
+  const drawn = new Set();
+  const lossChapters = new Set();
+  for (const company of ['studio', 'social', 'lab']) for (let seed = 0; seed < 150; seed += 1) {
+    const game = newCampaign(company, 'lera', seed);
+    const selected = [0, 1, 2].map(chapter => {
+      const before = { ...game, phase: 'event', chapter };
+      const event = stageEvent(before);
+      const restored = JSON.parse(JSON.stringify(before));
+      assert.deepEqual(stageEvent(restored), event);
+      assert.ok(!event.company || event.company === company);
+      assert.ok(event.fromChapter <= chapter);
+      const closed = takeEvent(restored, true);
+      assert.equal(closed.cash, before.cash + event.amount);
+      assert.equal(takeEvent(closed, true), closed);
+      drawn.add(event.id);
+      if (event.amount < 0) lossChapters.add(chapter);
+      return event;
+    });
+    assert.equal(new Set(selected.map(event => event.id)).size, 3);
+    assert.ok(selected.some(event => event.amount > 0));
+    assert.ok(selected.some(event => event.amount < 0));
+  }
+  assert.equal(drawn.size, 50);
+  assert.equal(lossChapters.size, 3);
 });

@@ -13,6 +13,7 @@ import { equipment } from './equipment.js';
 import { bellmanRows, continuationValue, improvingMoves, recordBellman, reverseTree, simplexCandidates, simplexStart, simplexTurn } from './learning.js';
 import { icon } from './icons.js';
 import { makeOffice } from './scene.js';
+import { classicEnding, makeEndingPlayer } from './endings.js';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#dialog');
@@ -68,6 +69,7 @@ let historyIndex = -1;
 const office = makeOffice($('#scene'), {
   board: $('#board-pin'), team: $('#team-pin'), laptop: $('#laptop-pin'), shop: $('#shop-pin'), archive: $('#archive-pin'),
 }, $('#office-speech'));
+const playEnding = makeEndingPlayer(office);
 let companyChoices = new Map();
 let lessonPath = [];
 let restoreFocus = null;
@@ -204,10 +206,12 @@ function controlView() {
         : `«${scenario().name}» работает на внутреннем рынке. Для международного финала нужны филиал и первая оплаченная поставка.`;
     return phaseCard(finalTitle(result.id), 'ИТОГ КАМПАНИИ', result.id === 'world' ? 'globe' : 'flag',
       `<p>${description}</p><div class="grant-value"><small>ИТОГОВАЯ КАССА</small><strong>${money(game.cash)}</strong><p>${signed(game.cash - grant)} к стартовому гранту</p></div>
-      <dl class="facts"><dt>Закрытые поставки</dt><dd>${game.delivery}</dd><dt>Команда</dt><dd>${staffCount(game)}</dd>
+      <dl class="facts">${result.id === 'bankrupt' ? `<dt>Сумма платежа</dt><dd>${money(result.cash + result.shortfall)}</dd>
+      <dt>Не хватило</dt><dd>${money(result.shortfall)}</dd>` : ''}
+      <dt>Закрытые поставки</dt><dd>${game.delivery}</dd><dt>Команда</dt><dd>${staffCount(game)}</dd>
       ${site ? `<dt>Филиал</dt><dd>${site.title}</dd>` : ''}</dl>
       ${game.history.slice(-2).map(item => `<p class="note">${item.investment}. Выпуск ${amounts(item.plan.point)}. Касса изменилась на ${signed(item.cash - item.opening)}.</p>`).join('')}`,
-      `${button('История компании', 'history', { className: 'secondary', glyph: 'history' })}${button('Новая компания', 'restart', { className: 'primary', glyph: 'arrow' })}`);
+      `${button('Смотреть сцену', 'ending-replay', { className: 'secondary' })}${button('История компании', 'history', { className: 'secondary', glyph: 'history' })}${button('Новая компания', 'restart', { className: 'primary', glyph: 'arrow' })}`);
   }
   if (phase === 'running') {
     return phaseCard('Команда работает', 'ВЫПУСК ЗАПУЩЕН', 'play',
@@ -256,6 +260,11 @@ function showOverlay(name) {
   renderOverlay();
   if (!dialog.open) dialog.showModal();
   syncNav();
+}
+
+function showEnding() {
+  closeOverlay();
+  playEnding(classicEnding(game.result, money), settings.motion, () => showOverlay('final'));
 }
 
 function closeOverlay() {
@@ -1175,7 +1184,7 @@ document.addEventListener('click', event => {
       const calculation = { horizon: root.remaining, value: branch.value, optimum: root.value, filled: bellmanMarks.size };
       if (update(commitInvestment(game, id, calculation))) {
         playSound(); render();
-        if (game.phase === 'end') showOverlay('final');
+        if (game.phase === 'end') showEnding();
         else closeOverlay();
       }
       break;
@@ -1202,10 +1211,11 @@ document.addEventListener('click', event => {
     case 'history': historyIndex = -1; showOverlay('history'); break;
     case 'report': historyIndex = -1; showOverlay('report'); break;
     case 'final': showOverlay('final'); break;
+    case 'ending-replay': if (game?.phase === 'end') showEnding(); break;
     case 'history-period': historyIndex = Number(value); renderOverlay(); break;
     case 'next':
       update(nextPeriod(game)); resetPeriod(); playSound(); render();
-      if (game.phase === 'end') showOverlay('final'); else closeOverlay();
+      if (game.phase === 'end') showEnding(); else closeOverlay();
       break;
     case 'restart':
       if (game && overlay !== 'restart') {

@@ -9,5 +9,9 @@ for (const name of await readdir('src')) {
 for (const name of ['paper.png', 'confirm.wav', 'rubik.ttf', 'rubik-ofl.txt']) {
   await copyFile(`assets/${name}`, `dist/assets/${name}`);
 }
+await mkdir('dist/assets/ending-scenes', { recursive: true });
+for (const name of await readdir('assets/ending-scenes')) {
+  if (/^[a-z-]+\.webp$/.test(name)) await copyFile(`assets/ending-scenes/${name}`, `dist/assets/ending-scenes/${name}`);
+}
 await writeFile('dist/.nojekyll', '');
 console.log('Готова статическая сборка dist.');

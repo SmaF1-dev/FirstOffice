@@ -226,6 +226,27 @@ try {
     await ready();
   }
   const dialogText = () => evaluate('document.querySelector("dialog").innerText');
+  async function checkEnding(id, { bankrupt = false, skip = false, automatic = false } = {}) {
+    const screen = 'document.querySelector(".ending-screen")';
+    await until(() => evaluate(`${screen}.open`), 'открылась сцена');
+    assert.equal(await evaluate(`${screen}.dataset.endingId`), id);
+    assert.equal(await evaluate(`${screen}.dataset.shot`), 'office');
+    assert.equal(await evaluate('document.querySelector("#dialog").open'), false);
+    if (bankrupt) assert.match(await evaluate(`${screen}.querySelector("p").textContent`), /Не хватает/);
+    if (skip) {
+      await clickAt('[data-ending-skip]');
+    } else {
+      if (bankrupt) await clickAt('[data-ending-next]');
+      if (!automatic) await clickAt('[data-ending-next]');
+      await until(() => evaluate(`${screen}.dataset.shot === "illustration" && ${screen}.querySelector("img").naturalWidth > 0`),
+        'загружена иллюстрация финала');
+      assert.match(await evaluate(`${screen}.querySelector("img").src`), new RegExp('/assets/ending-scenes/' + id + '\\.webp$'));
+      await capture(id + (await evaluate('innerWidth') < 600 ? '-mobile' : '-scene'));
+      await clickAt('[data-ending-next]');
+    }
+    assert.equal(await evaluate(`${screen}.open`), false);
+    await openDialog();
+  }
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Network.enable');
@@ -235,7 +256,7 @@ try {
   await viewport(1280, 720);
   await send('Page.navigate', { url: classic ? page + '?version=classic' : page });
   if (!classic) {
-    await checkSimpleGame({ evaluate, clickAt, send, until, capture, viewport, page });
+    await checkSimpleGame({ evaluate, clickAt, send, until, capture, viewport, page, checkEnding });
   } else {
   await ready();
   assert.match(await evaluate('document.body.innerText'), /Островная почта/);
@@ -362,6 +383,7 @@ try {
   }
   assert.equal((await state()).result.id, 'world');
   assert.equal((await state()).ledger.filter(item => item.code === 'grant').length, 1);
+  await checkEnding('classic-international-company', { automatic: true });
   await capture('company-ending-1280x720');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await until(() => evaluate('!document.querySelector("dialog").open'), 'закрытие по Escape');
@@ -385,6 +407,7 @@ try {
       assert.equal(final.result.id, 'stable');
       assert.equal(final.history.length, 12);
       assert.equal(final.stageHistory.length, 4);
+      await checkEnding('classic-stable-company');
       console.log(scenario + ': полный маршрут из 12 ходов и внутренний финал.');
     }
     await reset();
@@ -403,6 +426,7 @@ try {
     await scope('pick-branch', 'hold');
     await scope('approve');
     assert.equal((await state()).result.id, 'bankrupt');
+    await checkEnding('classic-bankruptcy', { bankrupt: true });
     assert.match(await dialogText(), /Банкротство/);
     console.log('Банкротство: обязательный платёж после двух слабых ходов.');
   }

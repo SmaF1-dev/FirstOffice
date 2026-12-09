@@ -3,9 +3,9 @@ const clean = value => Math.abs(value) < EPS ? 0 : value;
 const rhs = 4;
 const objectiveRow = prices => [-prices[0], -prices[1], 0, 0, 0];
 
-export function makeTableau(hours, prices) {
+export function makeTableau(hours, prices, coefficients = [[2, 1], [1, 2]]) {
   return {
-    rows: [[2, 1, 1, 0, hours[0]], [1, 2, 0, 1, hours[1]], objectiveRow(prices)],
+    rows: [[...coefficients[0], 1, 0, hours[0]], [...coefficients[1], 0, 1, hours[1]], objectiveRow(prices)],
     basis: [2, 3],
   };
 }
@@ -72,8 +72,29 @@ export function preferredPivot(tableau) {
   return rows.length ? { column, row: rows[0] } : null;
 }
 
-export function bestShift(hours, prices) {
-  let tableau = makeTableau(hours, prices);
+export function shortestPivotPath(initial) {
+  const basisKey = tableau => [...tableau.basis].sort((a, b) => a - b).join(',');
+  const seen = new Set([basisKey(initial)]);
+  const queue = [{ tableau: initial, path: [] }];
+  for (let i = 0; i < queue.length; i += 1) {
+    const { tableau, path } = queue[i];
+    if (enteringColumns(tableau).length === 0) return path;
+    for (let column = 0; column < rhs; column += 1) {
+      if (!canEnter(tableau, column)) continue;
+      for (const row of leavingRows(tableau, column)) {
+        const next = pivotFrames(tableau, row, column).at(-1).tableau;
+        const key = basisKey(next);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        queue.push({ tableau: next, path: [...path, { row, column }] });
+      }
+    }
+  }
+  return null;
+}
+
+export function bestShift(hours, prices, coefficients) {
+  let tableau = makeTableau(hours, prices, coefficients);
   let next;
   while ((next = preferredPivot(tableau))) tableau = pivotFrames(tableau, next.row, next.column).at(-1).tableau;
   return tableauPlan(tableau);

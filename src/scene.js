@@ -92,7 +92,7 @@ function plant(mesh, x, y, z, size = 1) {
 
 function person(scene, x, y, z, palette, pose = {}) {
   const { skin, shirt, hair, id } = palette;
-  const { sitting = false, facing = 0, stride = 0, talking = false, typing = 0, size = 1, pitch = 0 } = pose;
+  const { sitting = false, facing = 0, stride = 0, talking = false, typing = 0, size = 1, pitch = 0, carrying = false } = pose;
   const mesh = new Mesh();
   const lift = sitting ? .88 : .83;
   const sway = stride ? Math.abs(stride) * .058 : 0;
@@ -108,10 +108,11 @@ function person(scene, x, y, z, palette, pose = {}) {
       mesh.box(hip, .028 + Math.max(0, step) * .10, .045 + step * .26, .22, .095, .28, '#e4dfc8');
     }
     const gesture = (talking && side > 0 ? .15 : 0) + typing * side * .055;
-    const reach = sitting ? .21 : -.06 * step;
+    const reach = carrying ? .27 : sitting ? .21 : -.06 * step;
     mesh.box(side * .28, lift + sway + gesture, reach, .145, .31, .19, shirt);
     mesh.box(side * .28, lift - .04 + sway + gesture, reach + (sitting ? .16 : .07), .14, .12, .19, skin);
   }
+  if (carrying) mesh.box(0, .86 + sway, .36, .44, .31, .29, '#b88d65');
   mesh.lathe(0, lift - .035 + sway, 0, [[0, .22], [.35, .27], [.45, .22]], shirt, 10, .72);
   mesh.box(0, lift + .38 + sway, 0, .15, .16, .15, skin);
   mesh.lathe(0, lift + .47 + sway, 0, [[0, .18], [.095, .26], [.34, .275], [.455, .21]], skin, 12, .94);
@@ -145,22 +146,60 @@ function chair(mesh, x, z) {
   mesh.box(x, .62, z + chairBack, .52, .53, .09, '#709489');
 }
 
-function computer(mesh, x, y, z, variant) {
+function projectScreen(mesh, x, y, z, cue) {
+  const panel = (u, v, w, h, color) => mesh.box(x + u, y + v, z, w, h, .008, color, true);
+  const marker = cue.progress > .45;
+  if (cue.kind === 'studio') {
+    panel(0, .28, .87, .46, '#6dabae');
+    panel(-.27, .39, .24, .12, '#7da168');
+    panel(-.15, .41, .32, .14, '#8eaf67');
+    panel(-.15, .34, .41, .04, '#e7cc88');
+    panel(.22, .30, .32, .06, '#e6e9ce');
+    panel(.22, .63, .28, .034, '#e6e9ce');
+  } else if (cue.kind === 'social') {
+    panel(0, .28, .87, .46, '#b8cc90');
+    panel(-.20, .29, .052, .43, '#f2e6bf');
+    panel(.07, .29, .042, .43, '#f2e6bf');
+    panel(0, .40, .82, .047, '#f2e6bf');
+    panel(0, .57, .82, .062, '#8bb6bc');
+    for (const [i, [u, v]] of [[-.31, .49], [-.10, .33], [.15, .48], [.30, .36], [.29, .63]].entries()) {
+      if (i < 2 || (marker && cue.confirmed) || (cue.external && i === 2)) panel(u, v, .051, .067, '#cb784f');
+    }
+    return;
+  } else if (cue.kind === 'lab') {
+    panel(0, .28, .87, .46, '#454f5a');
+    panel(0, .38, .82, .095, '#778895');
+    for (const i of [-1, 0, 1]) panel(i * .24, .46, .115, .085, '#d6c6a9');
+    panel(0, .55, .28, .04, '#9eb6bc');
+  } else {
+    panel(0, .28, .87, .46, '#638889');
+    for (let i = 0; i < 3; i += 1) panel(-.20, .39 + i * .085, .35, .038, '#e4e6d3');
+  }
+  if (marker) panel(.29, .46, .17, .11, cue.confirmed ? '#b5db88' : '#f1bf75');
+  if (cue.external) panel(.29, .62, .17, .071, '#adc8da');
+}
+
+function computer(mesh, x, y, z, variant, off, cue) {
   mesh.box(x, y, z, .34, .046, .25, palette.dark);
   mesh.box(x, y + .04, z, .095, .23, .10, palette.dark);
   mesh.box(x, y + .20, z, 1.02, .63, .115, '#3d5454');
-  mesh.box(x, y + .26, z + .063, .91, .51, .019, variant === 'lab' ? '#85a8bf' : '#70aa9c', true);
-  mesh.box(x - .32, y + .67, z + .077, .17, .032, .01, '#e0ead1', true);
-  for (let i = 0; i < 5; i += 1) {
-    const size = .05 + ((i + 2) * 7 % 15) / 60;
-    mesh.box(x - .32 + i * .155, y + .33, z + .075, .091, size, .012, i % 2 ? '#f0d17a' : '#bfded1', true);
+  mesh.box(x, y + .26, z + .063, .91, .51, .019, off ? '#383d39' : variant === 'lab' ? '#85a8bf' : '#70aa9c', !off);
+  if (cue) projectScreen(mesh, x, y, z + .079, cue);
+  else if (!off) {
+    mesh.box(x - .32, y + .67, z + .077, .17, .032, .01, '#e0ead1', true);
+    for (let i = 0; i < 5; i += 1) {
+      const size = .05 + ((i + 2) * 7 % 15) / 60;
+      mesh.box(x - .32 + i * .155, y + .33, z + .075, .091, size, .012, i % 2 ? '#f0d17a' : '#bfded1', true);
+    }
+  } else {
+    mesh.box(x, y + .81, z, .97, .009, .10, '#aaa396');
   }
   mesh.box(x, y + .019, z + .39, .59, .035, .19, '#ece7d5');
   for (let i = 0; i < 7; i += 1) mesh.box(x - .23 + i * .073, y + .054, z + .39, .046, .009, .108, '#a0a9a0');
   mesh.box(x + .43, y + .014, z + .38, .11, .046, .16, '#ebd9b7');
 }
 
-function workstation(mesh, x, z, variant, decorations, equipment = 1) {
+function workstation(mesh, x, z, variant, decorations, equipment = 1, off = false, cue = null) {
   contact(mesh, x, z + .12, 1.08, .68);
   for (const dx of [-.79, .79]) {
     for (const dz of [-.38, .38]) mesh.box(x + dx, .04, z + dz, .10, 1.02, .11, '#64716a');
@@ -168,7 +207,7 @@ function workstation(mesh, x, z, variant, decorations, equipment = 1) {
   mesh.box(x, 1.02, z, 1.85, .139, .96, palette.wood);
   mesh.box(x, 1.02, z + .479, 1.85, .053, .02, '#ae7654');
   mesh.reveal([x, 1.16, z], equipment, () => {
-    computer(mesh, x - .15, 1.16, z - .18, variant);
+    computer(mesh, x - .15, 1.16, z - .18, variant, off, cue);
     if (!decorations) return;
     mesh.lathe(x + .63, 1.16, z - .15, [[0, .084], [.16, .097]], '#eb9b64');
     mesh.box(x + .73, 1.20, z - .15, .060, .07, .042, '#eb9b64');
@@ -331,10 +370,59 @@ function prologueFrame(elapsed, motion) {
   return { phase: 'year' };
 }
 
-function room(variant, director, state, poses, openWindow, tokenShop, prologue) {
+const corridorExits = [
+  [seats[0], [-.62, .02], [-.64, 3.78]],
+  [seats[1], [.87, 1.27], [.87, 3.78]],
+  [[.12, -1.77], [.12, 3.78]],
+  [seats[2], [2.20, 2.93], [2.20, 3.78]],
+  [seats[3], [5.16, 1.50], [5.16, 3.78]],
+];
+
+export function departurePose(worker, progress, from = corridorExits[2][0]) {
+  const part = (progress - .10 - worker * .085) / .34;
+  if (part <= 0) return null;
+  if (part >= 1) return { position: corridorExits[worker].at(-1), hidden: true };
+  const path = worker === 2 ? [from, ...corridorExits[worker]] : corridorExits[worker];
+  const legs = path.slice(1).map(([x, z], i) => {
+    const [a, b] = path[i];
+    return { a, b, dx: x - a, dz: z - b, length: Math.hypot(x - a, z - b) };
+  }).filter(leg => leg.length > 0);
+  let distance = part * legs.reduce((sum, leg) => sum + leg.length, 0);
+  const leg = legs.find(leg => {
+    if (distance <= leg.length) return true;
+    distance -= leg.length;
+    return false;
+  });
+  const fraction = distance / leg.length;
+  return { position: [leg.a + leg.dx * fraction, leg.b + leg.dz * fraction],
+    facing: Math.atan2(leg.dx, leg.dz), carrying: true, stride: Math.sin(part * 44) * .65 };
+}
+
+function passingSeasons(mesh, progress) {
+  const clock = [1.91, 2.75, -3.09];
+  const rim = Array.from({ length: 20 }, (_, i) => {
+    const angle = i * Math.PI / 10;
+    return [clock[0] + .23 * Math.cos(angle), clock[1] + .23 * Math.sin(angle), clock[2]];
+  });
+  mesh.face(rim, '#eee7d4');
+  for (const [turns, length] of [[11, .185], [2, .125]]) {
+    const angle = Math.PI * 2 * progress * turns;
+    const [x, y, z] = clock;
+    mesh.face([[x - .018, y - .025, z + .012], [x + length * Math.sin(angle), y + length * Math.cos(angle), z + .012],
+      [x + .027, y - .016, z + .012]], '#434e46');
+  }
+  for (let i = 0; i < Math.max(0, (progress - .52) * 38); i += 1) {
+    const y = 1.21 + i * .069;
+    const z = -2.29 + Math.sin(i * 1.1) * .14 + i * .041;
+    mesh.face([[-4.34, y, z], [-4.25, y + .14, z - .09], [-4.34, y + .17, z + .075]], i % 2 ? '#657d47' : '#91a562');
+  }
+}
+
+function room(variant, director, state, poses, openWindow, tokenShop, prologue, closing, outcome) {
   const appear = (start, width) => prologue ? ease(clamp((prologue.furnishing - start) / width)) : 1;
   const mesh = new Mesh();
   const marketWalls = { city: '#c2d6cf', region: '#ded0b9', home: '#bfc9e1', world: '#abc7c1' };
+  const off = closing !== null && closing > .18;
   const wall = marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
   const level = Math.min(3, state?.level ?? 1);
   const extension = [0, 1.5, 3.35][level - 1];
@@ -381,7 +469,8 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue) 
     mesh.box(-5.32, 1.22, -1.11, .07, 1.70, .07, '#f8ead2');
   } else {
     mesh.box(-4.55, 1.13, -.48, .085, 1.86, 3.75, '#9a9e85');
-    mesh.box(-4.496, 1.22, -.48, .067, 1.67, 3.53, '#b8d7d4', true);
+    const glass = closing === null ? '#b8d7d4' : ['#b8d7d4', '#d2bd8e', '#e4e6df', '#aec5a2'][Math.min(3, Math.floor(closing * 4))];
+    mesh.box(-4.496, 1.22, -.48, .067, 1.67, 3.53, glass, true);
     mesh.box(-4.41, 1.78, -.48, .12, .075, 3.76, '#f8ead2');
   }
   for (let i = 0; i < 14; i += 1) {
@@ -394,6 +483,7 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue) 
   mesh.box(-4.31, 1.08, -.48, .38, .09, 3.95, '#e0c29b');
   mesh.reveal([-4.17, 1.17, .86], appear(.23, .36), () => plant(mesh, -4.17, 1.17, .86, .54));
 
+  if (closing !== null) passingSeasons(mesh, closing);
   mesh.reveal([-.25, .6, -3.2], appear(.13, .39), () => {
     mesh.box(-.25, 1.01, -3.28, 3.55, 1.96, .105, '#708574');
     mesh.box(-.25, 1.09, -3.208, 3.36, 1.78, .039, '#ece9ca');
@@ -447,13 +537,13 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue) 
 
   for (const [i, [x, z]] of desks.slice(0, 2).entries()) {
     mesh.reveal([x, 0, z], appear(i * .08, .37), () =>
-      workstation(mesh, x, z, variant, true, appear(.32 + i * .10, .35)));
+      workstation(mesh, x, z, variant, true, appear(.32 + i * .10, .35), off, outcome));
   }
   mesh.reveal([-1.70, .625, 2.05], appear(.39, .38), () => {
     const pendingEvent = state?.phase === 'event';
     mesh.box(-1.70, .625, 2.05, .46, .035, .30, '#424e51');
     mesh.box(-1.70, .65, 1.92, .46, .27, .07, '#424e51');
-    mesh.box(-1.70, .68, 1.96, .40, .20, .018, pendingEvent ? '#ff5553' : '#8bb5b0', true);
+    mesh.box(-1.70, .68, 1.96, .40, .20, .018, off ? '#383d39' : pendingEvent ? '#ff5553' : '#8bb5b0', !off);
   });
   if (level >= 2) {
     mesh.box(5.40, .05, -2.78, .78, 1.08, .79, '#637f78');
@@ -467,10 +557,10 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue) 
     mesh.box(6.79, 1.26, -3.28, 1.72, 1.6, .08, '#6d8c85');
     mesh.box(6.79, 1.31, -3.23, 1.57, 1.49, .04, '#cfe8e4');
     mesh.box(6.79, 1.31, -3.20, .055, 1.49, .04, '#6d8c85');
-    workstation(mesh, ...desks[3], variant, true);
+    workstation(mesh, ...desks[3], variant, true, 1, off);
     chair(mesh, ...seats[3]);
     const [x, z] = poses[4].position;
-    person(mesh, x, .025, z, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }, poses[4]);
+    if (!poses[4].hidden) person(mesh, x, .025, z, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }, poses[4]);
   }
   const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
   const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
@@ -487,10 +577,10 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue) 
   }
 
   if (state?.level >= 2) {
-    workstation(mesh, ...desks[2], variant, false);
+    workstation(mesh, ...desks[2], variant, false, 1, off);
     chair(mesh, ...seats[2]);
     const [x, z] = poses[3].position;
-    person(mesh, x, .025, z, staffA, poses[3]);
+    if (!poses[3].hidden) person(mesh, x, .025, z, staffA, poses[3]);
   } else {
     for (const [x, z, shade] of [[3.46, 2.03, '#c89065'], [4.06, 2.39, '#d39a71']]) {
       mesh.reveal([x, 0, z], appear(.37, .44), () => {
@@ -622,6 +712,9 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
   let openWindow = false;
   let prologue;
   let prologueAnimation;
+  let closing = null;
+  let closingFrame;
+  let outcome = null;
   function draw(time = 0) {
     if (!settings) return;
     const { width, height } = canvas.getBoundingClientRect();
@@ -634,12 +727,16 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     const expansion = Math.max(0, Math.min(3, settings.state?.level ?? 1) - 1);
     const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35));
     const center = [-width * .005, -height * .12];
-    const progress = started === null ? null : Math.min(1, time / settings.duration);
+    const working = started === null ? null : Math.min(1, time / settings.duration);
+    const progress = outcome?.animated ? Math.min(.65, outcome.progress) : working;
     const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
     if (progress === null) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
     if (prologue?.pose) poses[2] = prologue.pose;
+    if (closing !== null) for (let worker = 0; worker < poses.length; worker += 1) {
+      poses[worker] = departurePose(worker, closing, stationPosition(location)) ?? poses[worker];
+    }
     const { mesh, shopAnchor, floorFaces } = room(settings.scenario, settings.director, settings.state, poses, openWindow, tokenShop,
-      prologue?.pose ? prologue : null);
+      prologue?.pose ? prologue : null, closing, outcome);
     drawMesh(mesh.faces, width, height, zoom, center, ratio, floorFaces);
     for (const [id, pin] of Object.entries(pins)) {
       const point = id === 'shop' ? shopAnchor : stations[id].anchor;
@@ -697,6 +794,37 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     visiting = false;
     for (const pin of Object.values(pins)) pin.removeAttribute('aria-busy');
   }
+  function animateEnding(animated, duration, show) {
+    cancelAnimationFrame(closingFrame);
+    show(animated ? 0 : 1);
+    if (!animated) return;
+    let start;
+    let previous = -Infinity;
+    function frame(time) {
+      start ??= time;
+      const progress = clamp((time - start) / duration);
+      if (time - previous >= 40 || progress === 1) {
+        show(progress);
+        previous = time;
+      }
+      if (progress < 1) closingFrame = requestAnimationFrame(frame);
+    }
+    closingFrame = requestAnimationFrame(frame);
+  }
+  refresh.closingShot = (active, animated) => {
+    outcome = null;
+    animateEnding(active && animated, 4900, progress => {
+      closing = active ? progress : null;
+      draw();
+    });
+  };
+  refresh.outcomeShot = (cue, animated) => {
+    closing = null;
+    animateEnding(animated, 3900, progress => {
+      outcome = { ...cue, progress, animated };
+      draw();
+    });
+  };
   refresh.position = where => {
     cancelAnimationFrame(prologueAnimation);
     prologue = null;
