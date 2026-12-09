@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { allocationTable } from '../src/bellman.js';
+import { allocationTable, continuationPairs } from '../src/bellman.js';
 import { developmentDetails } from '../src/campaign.js';
-import { preferredPivot } from '../src/tableau.js';
+import { canEnter, leavingRows, preferredPivot } from '../src/tableau.js';
 
 export async function checkSimpleGame({ evaluate, clickAt, send, until, capture, viewport, page }) {
   const state = () => evaluate('JSON.parse(localStorage.getItem("first-office-simple-v1"))');
@@ -14,13 +14,28 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
 
   async function develop(check = false) {
     const { campaign } = await state();
-    const table = allocationTable(developmentDetails(campaign).rewards);
+    const { rewards } = developmentDetails(campaign);
+    const table = allocationTable(rewards);
     await action('development-step');
-    if (check) {
-      await action('check-development', 2);
-      assert.match(await dialogText(), /большей суммой/);
+    for (const { units } of table[0][4].choices) {
+      const remaining = 4 - units;
+      const pairs = continuationPairs(rewards, remaining);
+      assert.equal(await active('check-development'), false);
+      if (check && remaining === 4) {
+        assert.equal(await evaluate('document.querySelectorAll(".bellman-answer").length'), 5);
+        await action('check-sums');
+        assert.match(await dialogText(), /Проверьте выделенные суммы/);
+      }
+      for (const pair of pairs) {
+        await evaluate(`document.querySelector("#bellman-answer-${pair.units}").value = ${pair.total}`);
+      }
+      await action('check-sums');
+      if (check && remaining === 4) {
+        await action('check-development', 2);
+        assert.match(await dialogText(), /большей суммой/);
+      }
+      await action('check-development', table[1][remaining].best[0]);
     }
-    await action('check-development', table[1][4].best[0]);
     let left = 4;
     for (let i = 0; i < 3; i += 1) {
       const units = table[i][left].best[0];
@@ -29,6 +44,17 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
     }
     if (check) {
       assert.match(await dialogText(), /18 очк/);
+      await action('forecast-cash');
+      await action('forecast-cash');
+      assert.equal((await state()).campaign.cash, 5000);
+      assert.match(await dialogText(), /Пересчитать кассу · \$50/);
+      await send('Page.reload', { ignoreCache: true });
+      await until(() => evaluate('!!document.querySelector(".brand")'), 'офис после расчёта кассы');
+      await clickAt('#board-pin');
+      assert.match(await dialogText(), /Ожидаемый остаток/);
+      await action('forecast-cash');
+      assert.equal((await state()).campaign.cash, 4950);
+      assert.equal((await state()).campaign.cashForecast.balance, 6170);
       await capture('bellman-plan-1280x720');
     }
     await action('invest');
@@ -36,7 +62,28 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
     await awaitOpen();
   }
 
-  async function solve({ wrong = false, seeCalculation = false } = {}) {
+  async function recalculate({ automatic = false, resume = false } = {}) {
+    const { work } = (await state()).campaign;
+    await action(automatic ? 'apply-auto' : 'apply');
+    if (!automatic) {
+      if (resume) {
+        assert.equal((await state()).campaign.work.pivotStep, 1);
+        await send('Page.reload', { ignoreCache: true });
+        await until(() => evaluate('!!document.querySelector(".brand")'), 'офис после пересчёта строки');
+        await action('work');
+        assert.equal((await state()).campaign.work.pivotStep, 1);
+      }
+      for (let i = 0; i < 2; i += 1) {
+        await until(() => active('next-row'), 'кнопка следующей строки');
+        assert.equal((await state()).campaign.work.turns, work.turns);
+        assert.equal(await active('launch'), false);
+        await action('next-row');
+      }
+    }
+    await until(async () => (await state()).campaign.work.turns === work.turns + 1, 'новая симплекс-таблица');
+  }
+
+  async function solve({ wrong = false, seeCalculation = false, automatic = false } = {}) {
     for (let i = 0; i < 8; i += 1) {
       const { work } = (await state()).campaign;
       const next = preferredPivot(work.tableau);
@@ -51,8 +98,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
         await action('row', next.row);
       }
       if (!(await state()).campaign.work.pivot) await action('pivot', `${next.row}:${column}`);
-      await action('apply');
-      await until(async () => (await state()).campaign.work.turns === work.turns + 1, 'новая симплекс-таблица');
+      await recalculate({ automatic, resume: seeCalculation && i === 0 });
       if (seeCalculation && i === 0) {
         assert.match(await dialogText(), /опорную строку/);
         await capture('simplex-calculation-1280x720');
@@ -68,7 +114,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   assert.ok(await bottom() <= 768);
   await viewport(1280, 720);
   await action('sound');
-  await action('motion');
+  if (await evaluate('document.querySelector("[data-simple=motion]").getAttribute("aria-pressed") === "true"')) await action('motion');
   await action('setup');
   assert.equal(await evaluate('document.querySelectorAll(".simple-persons .portrait").length'), 2);
   await action('director', 'misha');
@@ -91,7 +137,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   assert.match(await dialogText(), /Первое демо/);
   await develop(true);
   assert.equal((await state()).campaign.demos, 3);
-  assert.match(await dialogText(), /Выберите отрицательное число/);
+  assert.match(await dialogText(), /улучшить финансовый результат смены/);
   await action('demo');
   assert.equal((await state()).campaign.demos, 2);
   await send('Page.reload', { ignoreCache: true });
@@ -102,15 +148,25 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   assert.equal((await state()).campaign.work.mode, 'demo');
   await action('launch');
   assert.equal((await state()).tokens, 0);
-  assert.equal((await state()).campaign.cash, 6270);
+  assert.equal((await state()).campaign.cash, 6220);
   assert.equal(await evaluate('document.querySelector("#laptop-pin").hidden'), false);
   await action('event');
   await action('take-event');
   await action('next');
   await action('work');
-  assert.doesNotMatch(await dialogText(), /Выберите отрицательное число/);
+  assert.doesNotMatch(await dialogText(), /улучшить финансовый результат смены/);
   assert.equal(await active('launch'), true);
   await solve({ wrong: true, seeCalculation: true });
+  const optimum = (await state()).campaign.work.tableau;
+  const backtrack = [0, 1, 2, 3].find(column => canEnter(optimum, column) && optimum.rows[2][column] > 0);
+  assert.notEqual(backtrack, undefined);
+  const leaving = leavingRows(optimum, backtrack)[0];
+  await action('column', backtrack);
+  assert.match(await dialogText(), /Выручка за смену снизится/);
+  await action('row', leaving);
+  await action('pivot', `${leaving}:${backtrack}`);
+  await recalculate();
+  await solve();
   await action('launch');
   assert.equal((await state()).tokens, 0);
   await action('next');
@@ -118,8 +174,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   await action('column', 1);
   await action('row', 1);
   await action('pivot', '1:1');
-  await action('apply');
-  await until(async () => (await state()).campaign.work.turns === 1, 'первый шаг');
+  await recalculate();
   await action('launch');
   assert.equal((await state()).campaign.history.at(-1).profit, -550);
   await action('close');
@@ -171,14 +226,13 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
         await capture('office-expanded-1280x720');
         await action('store');
         assert.match(await dialogText(), /Купить 1 жетон за/);
-        await action('buy', 'column');
-        assert.deepEqual((await state()).upgrades, ['column']);
+        await action('buy', 'recalculate');
+        assert.deepEqual((await state()).upgrades, ['recalculate']);
         await capture('simplex-shop-1280x720');
         await action('close');
         await action('work');
-        assert.notEqual((await state()).campaign.work.column, null);
       }
-      await solve();
+      await solve({ automatic: (await state()).upgrades.includes('recalculate') });
       assert.equal(await active('launch'), true, company + ', смена ' + (turn + 1));
       await action('launch');
       if ((await state()).campaign.phase === 'event') {

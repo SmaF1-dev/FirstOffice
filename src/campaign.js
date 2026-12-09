@@ -11,6 +11,7 @@ export const lessons = [
   { id: 'column', title: 'Опорный столбец', price: 12, detail: 'Выбирает входящую переменную.' },
   { id: 'row', title: 'Опорная строка', price: 14, detail: 'Выбирает выходящую переменную.' },
   { id: 'pivot', title: 'Опорная ячейка', price: 16, detail: 'Выбирает ячейку на пересечении.' },
+  { id: 'recalculate', title: 'Автопересчёт строк', price: 8, detail: 'Пересчитывает все строки после выбора опорной ячейки.' },
 ];
 
 const wages = [2550, 3700, 4100];
@@ -82,6 +83,25 @@ function openShift(game) {
   } };
 }
 
+export const freeForecasts = 2;
+
+export function forecastPrice(game) {
+  return (game.forecastCount ?? 0) < freeForecasts ? 0 : 50;
+}
+
+export function forecastDevelopment(game, plan) {
+  if (game.phase !== 'development' || !Array.isArray(plan)) return game;
+  const { rewards, rate, cost } = developmentDetails(game);
+  const score = allocationScore(rewards, plan);
+  const fee = forecastPrice(game);
+  if (score === null || game.cash < fee) return game;
+  const revenue = score * rate;
+  return {
+    ...game, cash: game.cash - fee, forecastCount: (game.forecastCount ?? 0) + 1,
+    cashForecast: { plan: [...plan], opening: game.cash, revenue, cost, fee, balance: game.cash - fee + revenue - cost },
+  };
+}
+
 export function startShift(game, plan) {
   if (game.phase !== 'development' || !Array.isArray(plan)) return game;
   const { rewards, cost, rate } = developmentDetails(game);
@@ -91,11 +111,11 @@ export function startShift(game, plan) {
   const value = allocationTable(rewards)[0][4].value;
   const profit = score * rate - cost;
   const development = [...(game.development ?? []), { location: game.location, plan, score, value, profit }];
-  return openShift({ ...game, cash: game.cash + profit, development });
+  return openShift({ ...game, cash: game.cash + profit, development, developmentExercise: null });
 }
 
 export function useDemo(game) {
-  if (game.phase !== 'production' || !game.demos || game.work.mode === 'demo' || tableauPlan(game.work.tableau).optimal) return game;
+  if (game.phase !== 'production' || !game.demos || game.work.pivotStep || game.work.mode === 'demo' || tableauPlan(game.work.tableau).optimal) return game;
   return { ...game, demos: game.demos - 1, work: { ...game.work, mode: 'demo', column: null, row: null, pivot: false } };
 }
 
@@ -109,7 +129,7 @@ export function launchPlan(game) {
 
 export function settleShift(profile) {
   const game = profile.campaign;
-  if (game?.phase !== 'production') return profile;
+  if (game?.phase !== 'production' || game.work.pivotStep) return profile;
   const plan = launchPlan(game);
   if (game.cash < plan.salary) return { ...profile, campaign: endInDebt(game, plan.salary) };
   if ((!game.history.length && !game.work.turns) || (game.work.mode === 'demo' && !plan.optimal)) return profile;
@@ -144,7 +164,7 @@ export function nextShift(game) {
   return {
     ...game, chapter: game.chapter + 1, shift: 0, location, totals: [0, 0], rental: null,
     moving, cash: game.cash - moving,
-    event: null, work: null, phase: 'development',
+    event: null, work: null, phase: 'development', forecastCount: 0, cashForecast: null,
   };
 }
 

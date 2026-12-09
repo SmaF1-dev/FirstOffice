@@ -17,6 +17,16 @@ export function allocationTable(rewards, budget = 4) {
   return stages;
 }
 
+export function continuationPairs(rewards, remaining) {
+  return Array.from({ length: remaining + 1 }, (_, units) => {
+    const rest = remaining - units;
+    return {
+      units, rest, total: rewards[1][units] + rewards[2][rest],
+      allowed: allowed[1].includes(units) && allowed[2].includes(rest),
+    };
+  });
+}
+
 export function allocationScore(rewards, plan) {
   if (plan.length !== rewards.length || plan.reduce((sum, units) => sum + units, 0) !== 4 ||
     plan.some((units, i) => !allowed[i].includes(units))) return null;

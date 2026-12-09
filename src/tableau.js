@@ -23,8 +23,13 @@ export function leavingRows(tableau, column) {
   return values.flatMap((value, row) => value !== null && Math.abs(value - minimum) < EPS ? [row] : []);
 }
 
+export function canEnter(tableau, column) {
+  return Number.isInteger(column) && column >= 0 && column < rhs &&
+    !tableau.basis.includes(column) && leavingRows(tableau, column).length > 0;
+}
+
 export function pivotFrames(tableau, row, column) {
-  if (!enteringColumns(tableau).includes(column) || !leavingRows(tableau, column).includes(row)) return [];
+  if (!canEnter(tableau, column) || !leavingRows(tableau, column).includes(row)) return [];
   const divisor = tableau.rows[row][column];
   const normalized = tableau.rows[row].map(value => clean(value / divisor));
   const basis = tableau.basis.map((value, i) => i === row ? column : value);

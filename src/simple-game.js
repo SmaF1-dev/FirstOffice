@@ -1,11 +1,12 @@
 import {
-  buyLesson, developmentDetails, exchangeTokens, finishShift, launchPlan, lessons, locationNames, manualTokens, newCampaign, newProfile,
+  buyLesson, developmentDetails, exchangeTokens, finishShift, forecastDevelopment, forecastPrice, freeForecasts,
+  launchPlan, lessons, locationNames, manualTokens, newCampaign, newProfile,
   nextShift, settleShift, shiftDetails, stageCount, stageEvent, startShift, takeEvent, tokenPackCost, useDemo,
 } from './campaign.js';
-import { allocationScore, allocationTable } from './bellman.js';
+import { allocationScore, allocationTable, continuationPairs } from './bellman.js';
 import { portrait } from './portrait.js';
 import { directors, scenarios } from './scenarios.js';
-import { enteringColumns, leavingRows, pivotFrames, preferredPivot, ratios, tableauPlan } from './tableau.js';
+import { canEnter, leavingRows, pivotFrames, preferredPivot, ratios, tableauPlan } from './tableau.js';
 import { vertices } from './optimization.js';
 import { makeOffice } from './scene.js';
 import { icon } from './icons.js';
@@ -43,11 +44,12 @@ const saveGame = campaign => save({ ...profile, campaign });
 let company = game()?.company ?? 'studio';
 let director = game()?.director ?? 'lera';
 let view = '';
-let developmentStep = 0;
-let draft = [null, null, null];
-let remainder = 4;
+const initialExercise = { step: 0, draft: [null, null, null], remainder: 4, answers: {}, solved: [] };
+const exerciseOf = current => current.developmentExercise ?? initialExercise;
 let note = '';
-let pivotDisplay = null;
+const rowAnimationDuration = 3300;
+let pivotTimer;
+let pivotAnimating = false;
 let lastCalculation = null;
 let demoTimer;
 let releaseTimer;
@@ -138,6 +140,8 @@ function open(name) {
 
 function close() {
   clearTimeout(demoTimer);
+  clearTimeout(pivotTimer);
+  pivotAnimating = false;
   dialog.close();
   view = '';
   if (returningFocus?.isConnected) returningFocus.focus();
@@ -202,10 +206,48 @@ function endPrologue() {
   $('#board-pin').focus({ preventScroll: true });
 }
 
-function clearDevelopment() {
-  developmentStep = 0;
-  draft = [null, null, null];
-  remainder = 4;
+function updateExercise(current, changes) {
+  saveGame({ ...current, developmentExercise: { ...exerciseOf(current), ...changes } });
+}
+
+function remaindersFor(table) {
+  return table[0][4].choices.map(choice => 4 - choice.units);
+}
+
+function continuationExercise(rewards, table, exercise) {
+  const { remainder, solved, answers } = exercise;
+  const remainders = remaindersFor(table);
+  const pairs = continuationPairs(rewards, remainder);
+  const entered = answers[remainder] ?? [];
+  const checked = pairs.every(pair => entered[pair.units] === pair.total);
+  return `<div class="simple-toolbar"><strong>Осталось пакетов</strong><div class="segmented" aria-label="Остаток">
+    ${remainders.map(left => button(`${left}${solved.includes(left) ? ' ✓' : ''}`, 'remainder', left, '', false, remainder === left)).join('')}</div>
+    <span>Проверено остатков: ${solved.length} из ${remainders.length}</span></div>
+    <div class="tableau-scroll"><table class="bellman-table"><thead><tr><th>Б</th><th>В</th><th>Сумма очков</th><th>Правило</th></tr></thead>
+      <tbody>${pairs.map(({ units, rest, total, allowed }) => `<tr>
+        <td>${units}</td><td>${rest}</td><td><input class="bellman-answer" id="bellman-answer-${units}" type="number" step="1"
+          aria-label="Сумма очков для Б ${units} и В ${rest}" value="${entered[units] ?? ''}"${entered.length && entered[units] !== total ? ' aria-invalid="true"' : ''}></td>
+        <td>${allowed ? 'Допустимая пара' : 'Вклад Б равен 0. Для плана Б требуется минимум 1 пакет.'}</td></tr>`).join('')}</tbody></table></div>
+    ${button('Проверить суммы', 'check-sums')}
+    ${checked ? `<p>Выберите допустимую пару с наибольшей суммой.</p>
+      <div class="simple-choices bellman-options">${table[1][remainder].choices.map(choice =>
+        button(`Б: ${choice.units} · В: ${remainder - choice.units} · ${choice.value} очк.`, 'check-development', choice.units, 'simple-choice')).join('')}</div>` : ''}`;
+}
+
+function cashForecast(current, draft, score) {
+  const forecast = current.cashForecast;
+  const fee = forecastPrice(current);
+  const free = freeForecasts - (current.forecastCount ?? 0);
+  const fresh = forecast && forecast.opening - forecast.fee === current.cash && forecast.plan.every((units, index) => units === draft[index]);
+  return `<div class="simple-callout story-brief">
+    ${button(fee ? `Пересчитать кассу · ${money(fee)}` : `Пересчитать кассу · бесплатно: ${free}`,
+      'forecast-cash', '', 'secondary', score === null || current.cash < fee)}
+    ${current.cash < fee ? '<p>В кассе не хватает денег на прогноз. План можно утвердить без него.</p>' : ''}
+    ${fresh ? `<p>До прогноза: ${money(forecast.opening)} · Отдача плана: ${money(forecast.revenue)} · Вход: ${money(forecast.cost)}
+      ${forecast.fee ? `· Комиссия: ${money(forecast.fee)}` : ''}</p>
+      <p>Ожидаемый остаток: <strong>${money(forecast.balance)}</strong></p>`
+      : forecast ? '<p>План или касса изменились. Можно запросить новый прогноз.</p>' : ''}
+  </div>`;
 }
 
 function stageLabel(game) {
@@ -238,16 +280,17 @@ function development() {
       <p class="simple-callout">Развитие принесло ${signed(plan.profit)}. План: ${plan.score} из ${plan.value} очков.</p>`
       : '<p>Решения по развитию открываются при переходе на новый рынок.</p>'));
   }
+  const exercise = exerciseOf(current);
+  const { step: developmentStep, draft } = exercise;
   const columns = ['А', 'Б', 'В'];
   const rules = ['0 или от 2', 'от 1', 'от 0'];
   const remaining = 4 - draft.reduce((sum, units) => sum + (units ?? 0), 0);
   const score = allocationScore(rewards, draft);
-  const middle = table[1][remainder];
   const guide = current.chapter === 0 ? [
     `Начните с конца: один оставшийся пакет в «${titles[2]}» приносит ${rewards[2][1]} очка. Для других остатков берите числа из таблицы.`,
-    'Теперь найдите, сколько Б и В могут заработать вместе. Сложите их очки и выберите лучший вариант.',
+    'Посчитайте суммы всех пар Б и В. Для каждого остатка выберите лучшую допустимую пару.',
     'Решите, сколько пакетов отдать А. К очкам за А прибавьте отдачу от оставшихся пакетов у Б и В.',
-  ][developmentStep] : ['Отдача последнего направления.', 'Сравните продолжения для оставшихся пакетов.',
+  ][developmentStep] : ['Отдача последнего направления.', 'Посчитайте все пары Б и В и сравните допустимые продолжения.',
     'Распределите четыре пакета между направлениями.'][developmentStep];
   return layout('Развитие', label, `
     ${storyBrief(current, titles)}
@@ -257,11 +300,7 @@ function development() {
       <tbody>${Array.from({ length: 5 }, (_, units) => `<tr><th>${units}</th>${rewards.map((row, i) =>
         `<td${i === 2 && developmentStep === 0 ? ' class="bellman-lit"' : ''}>${i === 0 && units === 1 || i === 1 && units === 0 ? '·' : row[units]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <p class="simple-callout">${guide}</p>
-    ${developmentStep === 1 ? `<div class="simple-toolbar"><strong>Осталось пакетов</strong><div class="segmented" aria-label="Остаток">${[1, 2, 4].map(left =>
-      button(left, 'remainder', left, '', false, remainder === left)).join('')}</div></div>
-      <div class="simple-choices bellman-options">${middle.choices.map(choice => button(
-        `<strong>Б: ${choice.units} · В: ${remainder - choice.units}</strong><small>${choice.income} + ${choice.future} очк.</small>`,
-        'check-development', choice.units, 'simple-choice')).join('')}</div>` : ''}
+    ${developmentStep === 1 ? continuationExercise(rewards, table, exercise) : ''}
     ${developmentStep === 2 ? `<div class="bellman-path">${[0, 1, 2].map(i => {
       const earlier = draft.slice(0, i);
       const left = 4 - earlier.reduce((sum, units) => sum + (units ?? 0), 0);
@@ -276,7 +315,8 @@ function development() {
           <div class="bellman-branch">${table[1][4 - draft[0]].choices.map(branch =>
             `<div><strong>Б: ${branch.units} пак.</strong><small>${branch.income} очк.</small></div>
              <div><strong>В: ${4 - draft[0] - branch.units} пак.</strong><small>${branch.future} очк.</small></div>`).join('')}</div></div></details>` : ''}
-      <p class="simple-callout">${score === null ? 'Осталось распределить: ' + remaining : `План: ${score} очк. · Касса ${signed(score * rate - cost)}${current.chapter === 0 ? ' · ' + storyStage(current, storyFirstRoute(current, draft).location).title : ''}`}</p>` : ''}
+      <p class="simple-callout">${score === null ? 'Осталось распределить: ' + remaining : `План: ${score} очк.${current.chapter === 0 ? ' · ' + storyStage(current, storyFirstRoute(current, draft).location).title : ''}`}</p>
+      ${cashForecast(current, draft, score)}` : ''}
     ${note ? `<p class="feedback" role="status">${note}</p>` : ''}`,
     developmentStep === 0 ? button('Дальше: посчитать для Б и В', 'development-step', '', 'primary')
       : developmentStep === 2 ? button('Подтвердить план', 'invest', '', 'primary', score === null) : '');
@@ -297,26 +337,49 @@ function pointGraph(plan, hours, trace) {
     <text x="26" y="10">Заказы</text><text x="146" y="126">Продукт</text></svg>`;
 }
 
+function calculationFrame(work, frames, index) {
+  const step = frames[index];
+  const before = (frames[index - 1]?.tableau ?? work.tableau).rows[step.row];
+  return { ...step, before, normalized: frames[0].tableau.rows[work.row] };
+}
+
+function moveOutcome(game, launch) {
+  const { work } = game;
+  if (work.column === null) return '';
+  const row = work.row ?? leavingRows(work.tableau, work.column)[0];
+  const next = pivotFrames(work.tableau, row, work.column).at(-1)?.tableau;
+  if (!next) return '';
+  const change = launchPlan({ ...game, work: { ...work, tableau: next } }).sales - launch.sales;
+  if (!change) return 'Выручка за смену не изменится.';
+  return `Выручка за смену ${change > 0 ? 'вырастет' : 'снизится'} на ${money(Math.abs(change))}.`;
+}
+
 function work() {
   const current = game();
   const active = current.work;
   const details = shiftDetails(current);
+  const cursor = active.pivotStep ?? 0;
+  const frames = cursor ? pivotFrames(active.tableau, active.row, active.column) : [];
+  const inProgress = cursor > 0;
+  const pivotDisplay = inProgress ? calculationFrame(active, frames, cursor - 1) : null;
   const display = pivotDisplay?.tableau ?? active.tableau;
   const plan = tableauPlan(active.tableau);
-  const complete = !pivotDisplay && plan.optimal;
+  const complete = !inProgress && plan.optimal;
   const launch = launchPlan(current);
   const teaching = !current.history.length || active.mode === 'demo';
   const manual = active.mode === 'manual';
-  const stage = pivotDisplay ? 'Заполняем таблицу' : complete ? 'Готово. План приносит наибольшую выручку.'
-    : active.column === null ? '1. Выберите отрицательное число в строке «Выручка».'
-      : active.row === null ? '2. Выберите строку с самым маленьким отношением.'
+  const stage = complete && active.column === null ? 'План приносит наибольшую выручку. Можно запустить смену или попробовать другой ход.'
+    : active.column === null ? '1. Выберите в строке «Выручка», какую работу увеличить, чтобы улучшить финансовый результат смены.'
+      : active.row === null ? '2. Выберите ресурс, который закончится первым. Его отношение — наименьшее.'
         : !active.pivot ? '3. Нажмите ячейку на пересечении строки и столбца.'
-          : '4. Пересчитайте таблицу.';
+          : '4. Пересчитайте опорную строку.';
   const step = pivotDisplay ?? lastCalculation;
   const guidance = step?.operation === 'normalize' ? 'Делим опорную строку на ' + number(step.divisor) + '.'
     : !step ? stage : step.factor === 0 ? 'В этой строке уже стоит ноль.'
       : `${step.factor > 0 ? 'Вычитаем' : 'Прибавляем'} опорную строку, умноженную на ${number(Math.abs(step.factor))}.`;
-  const waiting = !manual || !!pivotDisplay || complete;
+  const waiting = !manual || inProgress;
+  const automatic = active.mode === 'demo' || active.pivotAutomatic;
+  const outcome = manual && !inProgress ? moveOutcome(current, launch) : '';
   const ratiosText = active.column === null ? [] : ratios(active.tableau, active.column);
   const ratioText = row => ratiosText[row] === null ? '—'
     : `${number(active.tableau.rows[row][4])} ÷ ${number(active.tableau.rows[row][active.column])} = ${number(ratiosText[row])}`;
@@ -330,18 +393,19 @@ function work() {
       : number(value)}</td>`;
   };
   const rowLabel = row => row === 2 ? 'Выручка' : `Строка ${row + 1}`;
-  const calculation = step ? `<div class="simplex-calculation" role="status"><strong>${rowLabel(step.row)}</strong>
+  const calculation = step ? `<div class="simplex-calculation${pivotAnimating ? ' animating' : ''}" role="status"><strong>${rowLabel(step.row)}${inProgress ? ` · ${cursor} из ${frames.length}` : ''}</strong>
     <span>${guidance}</span><div class="calculation-cells">${step.tableau.rows[step.row].map((value, column) => {
       const old = step.before[column];
       const expression = step.operation === 'normalize' ? `${number(old)} ÷ ${number(step.divisor)}`
         : `${number(old)} − (${number(step.factor)} × ${number(step.normalized[column])})`;
-      return `<div style="--cell-delay:${column * 150}ms"><small>${column === 4 ? 'Итог' : names[column]}</small>
+      return `<div style="--cell-delay:${column * 450}ms"><small>${column === 4 ? 'Итог' : names[column]}</small>
         <b>${expression} = ${number(value)}</b></div>`;
     }).join('')}</div></div>` : '';
   return layout('Симплекс', 'ПЛАН СМЕНЫ',
     `<div class="simple-toolbar"><span>Разработка ${details.hours[0]} ч · Проверка ${details.hours[1]} ч</span>
-      ${button(`Автопоказ · ${current.demos}`, 'demo', '', 'secondary small-button', !current.demos || waiting)}</div>
-    ${teaching && !pivotDisplay ? `<p class="simple-callout" aria-live="polite">${stage}</p>` : ''}
+      ${button(`Автопоказ · ${current.demos}`, 'demo', '', 'secondary small-button', !current.demos || waiting || complete)}</div>
+    ${(teaching || active.column !== null || complete) && !inProgress ? `<p class="simple-callout" aria-live="polite">${stage}</p>` : ''}
+    ${outcome ? `<p class="simple-callout" role="status">${outcome}</p>` : ''}
     <div class="tableau-layout"><div class="tableau-scroll"><table class="simple-tableau"><thead><tr><th>Базис</th>
       ${names.map(name => `<th>${name}</th>`).join('')}<th>Итог</th><th>Отношение</th></tr></thead><tbody>
       ${display.rows.map((values, row) => `<tr class="${row === 2 ? 'objective' : ''}">
@@ -357,8 +421,13 @@ function work() {
     <details class="simple-rules"><summary>Откуда числа</summary><p>Продукт занимает 2 ч разработки и 1 ч проверки, оплата ${money(details.prices[0])}.
     Заказ занимает 1 ч разработки и 2 ч проверки, оплата ${money(details.prices[1])}. Зарплата ${money(details.salary)} за смену.</p>
     <p>Базис показывает, что сейчас считывается из столбца «Итог». В начале это свободные часы.</p></details>`,
-    `${manual && active.pivot && !complete ? button('Пересчитать таблицу', 'apply', '', 'secondary', !!pivotDisplay) : ''}
-    ${button('Запустить смену', 'launch', '', 'primary', !!pivotDisplay || (!current.history.length && !active.turns) || (!manual && !complete))}`);
+    `${manual && !inProgress && active.column !== null ? button('Сменить столбец', 'clear-column', '', 'secondary') : ''}
+    ${manual && !inProgress && active.pivot ? button('Пересчитать опорную строку', 'apply', '', 'secondary') : ''}
+    ${manual && !inProgress && active.pivot && profile.upgrades.includes('recalculate') ?
+      button('Автопересчёт всех строк', 'apply-auto', '', 'secondary') : ''}
+    ${inProgress && !automatic && cursor < frames.length ?
+      button('Пересчитать следующую строку', 'next-row', '', 'primary', pivotAnimating) : ''}
+    ${button('Запустить смену', 'launch', '', 'primary', inProgress || (!current.history.length && !active.turns) || (!manual && !complete))}`);
 }
 
 function event() {
@@ -462,48 +531,60 @@ function updateWork(details, check = true) {
 function rejectMove(hint) {
   const current = game();
   if (current.history.length) updateWork({ mistakes: (current.work.mistakes ?? 0) + 1 }, false);
-  note = current.history.length ? 'Ход отклонён. Можно выбрать другую ячейку или запустить текущий план.' : hint;
+  note = current.history.length ? `Ход отклонён. ${hint}` : hint;
 }
 
-function applyPivot() {
+function advancePivot(automatic = false) {
   const active = game().work;
-  if (pivotDisplay || !active.pivot) return;
+  if (!active.pivot || pivotAnimating) return;
+  const cursor = active.pivotStep ?? 0;
   const frames = pivotFrames(active.tableau, active.row, active.column);
-  if (!frames.length) return;
-  let frame = 0;
-  const advance = () => {
-    if (frame >= frames.length) {
-      lastCalculation = pivotDisplay;
-      pivotDisplay = null;
-      const tableau = frames.at(-1).tableau;
-      const trace = [...(active.trace ?? [tableauPlan(active.tableau).quantities]), tableauPlan(tableau).quantities];
-      updateWork({ tableau, column: null, row: null, pivot: false, turns: active.turns + 1, trace });
-      if (view === 'work') paintDialog();
-      scheduleDemo();
-      return;
-    }
-    const step = frames[frame];
-    const before = (frames[frame - 1]?.tableau ?? active.tableau).rows[step.row];
-    pivotDisplay = { ...step, before, normalized: frames[0].tableau.rows[active.row] };
-    frame += 1;
-    if (view === 'work') paintDialog();
-    setTimeout(advance, settings.motion ? 1100 : 0);
-  };
-  advance();
+  if (cursor >= frames.length) return;
+  updateWork({ pivotStep: cursor + 1, pivotAutomatic: active.pivotAutomatic || automatic }, false);
+  pivotAnimating = true;
+  paintDialog();
+  pivotTimer = setTimeout(finishPivotRow, settings.motion ? rowAnimationDuration : 0);
+}
+
+function finishPivotRow() {
+  pivotAnimating = false;
+  const active = game().work;
+  const frames = pivotFrames(active.tableau, active.row, active.column);
+  if (active.pivotStep === frames.length) {
+    lastCalculation = calculationFrame(active, frames, frames.length - 1);
+    const tableau = lastCalculation.tableau;
+    const trace = [...(active.trace ?? [tableauPlan(active.tableau).quantities]), tableauPlan(tableau).quantities];
+    updateWork({ tableau, column: null, row: null, pivot: false, pivotStep: 0,
+      pivotAutomatic: false, turns: active.turns + 1, trace });
+    paintDialog();
+    scheduleDemo();
+  } else if (active.mode === 'demo' || active.pivotAutomatic) {
+    advancePivot();
+  } else {
+    paintDialog();
+  }
 }
 
 function scheduleDemo() {
   clearTimeout(demoTimer);
   const current = game();
-  if (view !== 'work' || current?.phase !== 'production' || current.work.mode !== 'demo' || pivotDisplay) return;
+  if (view !== 'work' || current?.phase !== 'production') return;
   const active = current.work;
+  if (active.pivotStep) {
+    const total = pivotFrames(active.tableau, active.row, active.column).length;
+    if (active.pivotStep === total || active.mode === 'demo' || active.pivotAutomatic) {
+      pivotTimer = setTimeout(finishPivotRow, 0);
+    }
+    return;
+  }
+  if (active.mode !== 'demo') return;
   const next = preferredPivot(active.tableau);
   if (!next) return;
   demoTimer = setTimeout(() => {
     if (active.column === null) updateWork({ column: next.column }, false);
     else if (active.row === null) updateWork({ row: next.row }, false);
     else if (!active.pivot) updateWork({ pivot: true }, false);
-    else { applyPivot(); return; }
+    else { advancePivot(true); return; }
     paintDialog();
     scheduleDemo();
   }, 520);
@@ -533,19 +614,22 @@ document.addEventListener('click', event => {
   const { simple: action, value } = target.dataset;
   const current = game();
   if (current?.introPending && action !== 'skip-prologue') return;
-  if (pivotDisplay && action !== 'close') return;
+  if (view === 'work' && current?.work?.pivotStep && !['close', 'next-row'].includes(action)) return;
   switch (action) {
     case 'setup': open('setup'); return;
     case 'company': company = value; render(); return;
     case 'director': director = value; render(); return;
     case 'start':
       save({ ...newProfile(), campaign: { ...newCampaign(company, director), introPending: true } });
-      clearDevelopment(); chime(); close(); playPrologue(); return;
+      chime(); close(); playPrologue(); return;
     case 'skip-prologue': endPrologue(); return;
     case 'development': openAt('board', 'development'); return;
     case 'archive': openAt('archive', 'archive'); return;
     case 'work':
-      if (current?.phase === 'production') { updateWork({}); openAt('team', 'work'); }
+      if (current?.phase === 'production') {
+        if (!current.work.pivotStep) updateWork({});
+        openAt('team', 'work');
+      }
       return;
     case 'store': openAt('shop', 'store'); return;
     case 'event': if (current?.phase === 'event') openAt('laptop', 'event'); return;
@@ -565,40 +649,80 @@ document.addEventListener('click', event => {
       } else setup();
       return;
     }
-    case 'development-step': developmentStep = 1; break;
-    case 'remainder': remainder = Number(value); note = ''; break;
+    case 'development-step': updateExercise(current, { step: 1 }); break;
+    case 'remainder': updateExercise(current, { remainder: Number(value) }); note = ''; break;
+    case 'check-sums': {
+      const exercise = exerciseOf(current);
+      const { rewards } = developmentDetails(current);
+      const pairs = continuationPairs(rewards, exercise.remainder);
+      const entered = pairs.map(({ units }) => {
+        const amount = dialog.querySelector(`#bellman-answer-${units}`).valueAsNumber;
+        return Number.isFinite(amount) ? amount : null;
+      });
+      const correct = pairs.every(({ units, total }) => entered[units] === total);
+      const solved = correct ? exercise.solved : exercise.solved.filter(left => left !== exercise.remainder);
+      updateExercise(current, { answers: { ...exercise.answers, [exercise.remainder]: entered }, solved });
+      note = correct ? '' : 'Проверьте выделенные суммы. Сложите очки Б и В из таблицы.';
+      break;
+    }
     case 'check-development': {
-      const middle = allocationTable(developmentDetails(current).rewards)[1][remainder];
-      if (middle.best.includes(Number(value))) { developmentStep = 2; note = ''; }
-      else note = 'Сложите очки Б и В для каждого варианта. Есть продолжение с большей суммой.';
+      const { remainder, answers, solved } = exerciseOf(current);
+      const { rewards } = developmentDetails(current);
+      const table = allocationTable(rewards);
+      if (!continuationPairs(rewards, remainder).every(pair => answers[remainder]?.[pair.units] === pair.total)) return;
+      if (!table[1][remainder].best.includes(Number(value))) {
+        note = 'Есть допустимое продолжение с большей суммой.';
+        break;
+      }
+      const complete = [...new Set([...solved, remainder])];
+      const next = remaindersFor(table).find(left => !complete.includes(left));
+      updateExercise(current, { solved: complete, remainder: next ?? remainder, step: next === undefined ? 2 : 1 });
+      note = '';
       break;
     }
     case 'allocate': {
       const [index, units] = value.split(':').map(Number);
-      draft = draft.map((previous, i) => i < index ? previous : i === index ? units : null);
+      const { draft } = exerciseOf(current);
+      if (draft[index] !== units) updateExercise(current, {
+        draft: draft.map((previous, i) => i < index ? previous : i === index ? units : null),
+      });
       break;
     }
+    case 'forecast-cash':
+      if (exerciseOf(current).step !== 2) return;
+      saveGame(forecastDevelopment(current, exerciseOf(current).draft)); break;
     case 'invest': {
-      const next = startShift(current, draft);
+      if (exerciseOf(current).step !== 2) return;
+      const next = startShift(current, exerciseOf(current).draft);
       if (next === current) { note = 'На покупку и зарплату сейчас не хватает денег.'; break; }
-      saveGame(next); clearDevelopment(); chime(); close(); render();
+      saveGame(next); chime(); close(); render();
       if (next.phase === 'end') open('report');
       return;
     }
     case 'column':
       lastCalculation = null;
-      if (enteringColumns(current.work.tableau).includes(Number(value))) { updateWork({ column: Number(value) }); note = ''; }
-      else rejectMove('В нижней строке выберите число меньше нуля.');
+      if (canEnter(current.work.tableau, Number(value))) { updateWork({ column: Number(value) }); note = ''; }
+      else rejectMove(current.work.tableau.basis.includes(Number(value))
+        ? 'Этот столбец уже входит в текущий план. Выберите другой.'
+        : 'В этом столбце нет строки, по которой можно пересчитать план.');
       paintDialog(); return;
     case 'row':
       if (leavingRows(current.work.tableau, current.work.column).includes(Number(value))) { updateWork({ row: Number(value) }); note = ''; }
-      else rejectMove('Сравните числа в столбце «Отношение». Нужен минимум.');
+      else rejectMove('Выберите минимальное отношение. Иначе план превысит доступные часы.');
       paintDialog(); return;
     case 'pivot':
       if (value === `${current.work.row}:${current.work.column}`) { updateWork({ pivot: true }); note = ''; }
       else rejectMove('Найдите клетку на пересечении строки и столбца.');
       paintDialog(); return;
-    case 'apply': note = ''; applyPivot(); return;
+    case 'clear-column':
+      updateWork({ column: null, row: null, pivot: false }, false); note = ''; paintDialog(); return;
+    case 'apply': note = ''; advancePivot(); return;
+    case 'apply-auto':
+      if (profile.upgrades.includes('recalculate')) { note = ''; advancePivot(true); }
+      return;
+    case 'next-row':
+      if (current.work.pivotStep && !current.work.pivotAutomatic && current.work.mode === 'manual') advancePivot();
+      return;
     case 'demo': lastCalculation = null; saveGame(useDemo(current)); note = ''; scheduleDemo(); break;
     case 'launch': {
       lastCalculation = null;
@@ -613,7 +737,7 @@ document.addEventListener('click', event => {
     case 'finish': if (current?.phase === 'running') finish(); return;
     case 'take-event': saveGame(takeEvent(current, true)); chime(); render(); open('report'); return;
     case 'next':
-      saveGame(nextShift(current)); clearDevelopment(); close(); render();
+      saveGame(nextShift(current)); close(); render();
       if (game().phase === 'end') open('report');
       return;
     case 'buy': save(buyLesson(profile, value)); chime(); break;

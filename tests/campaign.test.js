@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allocationScore, allocationTable } from '../src/bellman.js';
+import { allocationScore, allocationTable, continuationPairs } from '../src/bellman.js';
 import {
-  buyLesson, developmentDetails, exchangeTokens, finishShift, newCampaign, newProfile, nextShift, settleShift,
+  buyLesson, developmentDetails, exchangeTokens, finishShift, forecastDevelopment, forecastPrice, newCampaign, newProfile, nextShift, settleShift,
   startShift, takeEvent, useDemo,
 } from '../src/campaign.js';
-import { bestShift, enteringColumns, leavingRows, makeTableau, pivotFrames, preferredPivot, tableauPlan } from '../src/tableau.js';
+import { bestShift, canEnter, enteringColumns, leavingRows, makeTableau, pivotFrames, preferredPivot, tableauPlan } from '../src/tableau.js';
 import { storyEnding, storyStage, worldReserve } from '../src/story.js';
 
 function solve(game) {
@@ -44,6 +44,41 @@ test('Беллман переносит отдачу последнего нап
   assert.deepEqual(allocationTable(developmentDetails(city).rewards)[0][4].best, [0, 3]);
 });
 
+test('Беллман включает все пары в упражнение и исключает недопустимую пару из максимума', () => {
+  const { rewards } = developmentDetails(newCampaign('studio', 'lera'));
+  const pairs = continuationPairs(rewards, 4);
+  assert.deepEqual(pairs.map(pair => [pair.units, pair.rest, pair.total, pair.allowed]), [
+    [0, 4, 17, false], [1, 3, 18, true], [2, 2, 17, true], [3, 1, 15, true], [4, 0, 14, true],
+  ]);
+  assert.equal(continuationPairs(rewards, 1).length, 2);
+  assert.deepEqual(allocationTable(rewards)[1][4].best, [1]);
+});
+
+test('Первые два прогноза бесплатны, остальные списывают по $50 без применения плана', () => {
+  const plan = [0, 1, 3];
+  const start = newCampaign('studio', 'lera');
+  assert.equal(forecastDevelopment(start, [0, 0, 4]), start);
+  const first = forecastDevelopment(start, plan);
+  const second = forecastDevelopment(first, plan);
+  assert.equal(second.forecastCount, 2);
+  assert.equal(second.cash, 5000);
+  assert.equal(forecastPrice(second), 50);
+  const third = forecastDevelopment(JSON.parse(JSON.stringify(second)), plan);
+  assert.equal(third.cash, 4950);
+  assert.deepEqual(third.cashForecast, { plan, opening: 5000, revenue: 3420, cost: 2200, fee: 50, balance: 6170 });
+  assert.equal(forecastDevelopment(third, plan).cash, 4900);
+  assert.equal(third.development.length, 0);
+  const poor = { ...third, cash: 49 };
+  assert.equal(forecastDevelopment(poor, plan), poor);
+  const production = startShift(third, plan);
+  assert.equal(production.cash, 6170);
+  assert.equal(forecastDevelopment(production, plan), production);
+  const report = { ...third, phase: 'report', shift: 2, development: [{ plan }] };
+  const moved = nextShift(report);
+  assert.equal(forecastPrice(moved), 0);
+  assert.equal(moved.cashForecast, null);
+});
+
 test('Симплекс проверяет минимум отношения и находит максимум', () => {
   const initial = makeTableau([10, 8], [400, 500]);
   assert.deepEqual(enteringColumns(initial), [0, 1]);
@@ -54,6 +89,28 @@ test('Симплекс проверяет минимум отношения и �
   assert.equal(frames[1].tableau.rows[0][1], 0);
   assert.deepEqual(tableauPlan(frames.at(-1).tableau).quantities, [0, 4]);
   assert.deepEqual(bestShift([10, 8], [400, 500]), { quantities: [4, 2], revenue: 2600, optimal: true });
+});
+
+test('Ручной симплекс принимает допустимое ухудшение и сохраняет ограничение ресурсов', () => {
+  const game = startShift(newCampaign('studio', 'lera'), [0, 1, 3]);
+  const solved = solve(game);
+  const optimal = solved.work.tableau;
+  assert.equal(preferredPivot(optimal), null);
+  const column = 2;
+  assert.equal(canEnter(optimal, column), true);
+  assert.ok(optimal.rows[2][column] > 0);
+  const [row] = leavingRows(optimal, column);
+  assert.deepEqual(pivotFrames(optimal, 1 - row, column), []);
+  const worse = pivotFrames(optimal, row, column).at(-1).tableau;
+  assert.equal(tableauPlan(worse).revenue, 2000);
+  assert.ok(worse.rows.slice(0, 2).every(line => line[4] >= 0));
+  const pending = { ...solved, work: { ...solved.work, column, row, pivot: true, pivotStep: 1 } };
+  const profile = { ...newProfile(), campaign: pending };
+  assert.equal(settleShift(profile), profile);
+  assert.equal(useDemo(pending), pending);
+  const launched = settleShift({ ...profile, campaign: { ...solved, work: { ...solved.work, tableau: worse } } });
+  assert.equal(launched.campaign.history[0].sales, 2000);
+  assert.equal(launched.tokens, 0);
 });
 
 test('Автопоказ списывается один раз, точный ручной расчёт даёт два жетона', () => {
@@ -106,6 +163,11 @@ test('Магазин продаёт один жетон за кампанию, �
   assert.deepEqual(upgraded.upgrades, ['column']);
   assert.equal(upgraded.tokens, 1);
   assert.equal(buyLesson(upgraded, 'column'), upgraded);
+  const withTokens = { ...upgraded, tokens: 8 };
+  const automatic = buyLesson(withTokens, 'recalculate');
+  assert.deepEqual(automatic.upgrades, ['column', 'recalculate']);
+  assert.equal(automatic.tokens, 0);
+  assert.equal(buyLesson(automatic, 'recalculate'), automatic);
 });
 
 test('Все сюжетные маршруты проходят девять смен и три события', () => {
