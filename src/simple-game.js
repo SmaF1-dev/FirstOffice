@@ -19,6 +19,11 @@ const number = value => fmt.format(value);
 const money = value => (value < 0 ? '−' : '') + '$' + number(Math.abs(value));
 const signed = value => (value > 0 ? '+' : '') + money(value);
 const names = ['Продукт', 'Заказы', 'Своб. разработки', 'Своб. проверки'];
+const openingDreams = {
+  studio: '«Островная почта» станет студией игр. Хочу сделать игру о курьерах на летающих островах.',
+  social: '«Рядом» станет соцсетью для соседей. Хочу помочь людям находить друг друга и запускать районные проекты.',
+  lab: '«Контур» станет лабораторией прикладного ИИ. Хочу научить камеры замечать дефекты на производстве.',
+};
 $('#app').classList.add('simple-ui');
 
 function read(name) {
@@ -64,23 +69,26 @@ function chime() {
   audio.play().catch(() => {});
 }
 
-function officePin(id, visible, action, text, glyph) {
+function officePin(id, visible, action, text, glyph, attention = false) {
   const element = $(id);
   element.hidden = !visible;
   element.dataset.simple = action;
-  element.innerHTML = `<i>${icon(glyph, 15)}</i><span>${text}</span>`;
+  element.innerHTML = `<i>${icon(glyph, 15)}</i><span>${text}</span>${attention ? '<strong class="development-alert" aria-hidden="true">!</strong><span class="visually-hidden">Выберите первый план развития</span>' : ''}`;
 }
 
 function paintOffice() {
   const current = game();
   const active = !!current;
   const phase = current?.phase;
+  const introPending = current?.introPending;
+  const firstPlan = phase === 'development' && current.chapter === 0;
   const sceneState = active ? {
     phase, level: current.chapter + 1, market: current.location, index: current.shift, upgraded: !!current.rental,
     equipment: current.rental ? { id: current.rental === 'check' ? 'bench' : 'tools', ready: 0 } : null,
     result: current.bankrupt ? { id: 'bankrupt' } : null,
   } : null;
   dialog.classList.toggle('no-motion', !settings.motion);
+  $('#app').classList.toggle('no-motion', !settings.motion);
   $('#office').dataset.company = company;
   $('#office').dataset.level = sceneState?.level ?? 1;
   $('#office').dataset.market = current?.location ?? 'university';
@@ -91,16 +99,16 @@ function paintOffice() {
       <div class="cash-pill">${icon('cash', 18)}<span><small>КАССА</small><strong>${money(current?.cash ?? 0)}</strong></span></div></div>`;
   $('#workspace-heading').innerHTML = `<div><p class="eyebrow"><span></span>${scenarios[company].kind}</p><h1>${scenarios[company].name}</h1></div>
     <p class="workspace-period">${active ? `${locationNames[current.location]} · Смена ${current.shift + 1} из 3` : 'Грант на первый офис · $5 000'}</p>`;
-  officePin('#board-pin', active, 'development', 'Развитие', 'chart');
+  officePin('#board-pin', active && !introPending, 'development', 'Развитие', 'chart', firstPlan);
   officePin('#team-pin', phase === 'production', 'work', 'Команда', 'team');
   officePin('#laptop-pin', phase === 'event', 'event', 'Новое событие', 'mail');
-  officePin('#shop-pin', active, 'store', 'Жетоны', 'cash');
+  officePin('#shop-pin', active && !introPending, 'store', 'Жетоны', 'cash');
   officePin('#archive-pin', active && current.history.length > 0 && phase !== 'running', 'archive', 'Разбор смен', 'flag');
   $('#office-caption').innerHTML = `<span>${active ? locationNames[current.location] : 'Новая компания'}</span>
     <span>${phase === 'running' ? '<i class="pulse"></i> Команда работает' : active ? (current.chapter + 2) + ' в команде' : ''}</span>`;
   $('#metrics').innerHTML = `<article><span class="metric-icon sage">${icon('play', 17)}</span><div><small>Автопоказы</small><strong>${current?.demos ?? 3}</strong></div></article>
     <article><span class="metric-icon sand">${icon('cash', 17)}</span><div><small>Жетоны</small><strong>${profile.tokens}</strong></div></article>`;
-  const action = {
+  const action = introPending ? ['Пропустить вступление', 'skip-prologue'] : {
     development: ['К развитию', 'development'], production: ['К команде', 'work'], running: ['Пропустить анимацию', 'finish'],
     event: ['К ноутбуку', 'event'], report: ['Итог смены', 'report'], end: ['Итог кампании', 'report'],
   }[phase] ?? ['Начать кампанию', 'setup'];
@@ -161,6 +169,36 @@ function setup() {
       button(portrait(item) + `<span class="director-label">${item.name}</span><span class="choice-dot"></span>`, 'director', item.id, 'director', false, item.id === director)).join('')}</div>
     <p class="simple-callout">Грант $5 000 поможет открыть офис и провести первые смены.</p>`,
     button('Получить грант', 'start', '', 'primary'));
+}
+
+function playPrologue() {
+  const app = $('#app');
+  const outcome = $('#office-outcome');
+  const selected = directors.find(person => person.id === director);
+  const years = director === 'lera' ? 'Три года' : 'Два года';
+  const thought = `${selected.name}\n${years} мечтаю открыть своё дело. ${openingDreams[company]}`;
+  render();
+  office.prologue(thought, settings.motion, phase => {
+    app.dataset.prologue = phase;
+    if (phase === 'thought') $('#announcement').textContent = thought;
+    if (phase === 'dream') $('#announcement').textContent = 'Директор представляет будущий офис.';
+    if (phase === 'year') {
+      outcome.innerHTML = '<div class="prologue-year">Год спустя</div>';
+      $('#announcement').textContent = 'Год спустя';
+    }
+  }, endPrologue);
+  $('#control button').focus({ preventScroll: true });
+}
+
+function endPrologue() {
+  if (!game()?.introPending) return;
+  saveGame({ ...game(), introPending: false });
+  office.position('board');
+  delete $('#app').dataset.prologue;
+  $('#office-outcome').textContent = '';
+  render();
+  $('#announcement').textContent = 'Офис открыт. Выберите первый план на доске «Развитие».';
+  $('#board-pin').focus({ preventScroll: true });
 }
 
 function clearDevelopment() {
@@ -446,13 +484,16 @@ document.addEventListener('click', event => {
   if (!target || target.disabled) return;
   const { simple: action, value } = target.dataset;
   const current = game();
+  if (current?.introPending && action !== 'skip-prologue') return;
   if (pivotDisplay && action !== 'close') return;
   switch (action) {
     case 'setup': open('setup'); return;
     case 'company': company = value; render(); return;
     case 'director': director = value; render(); return;
     case 'start':
-      save({ ...newProfile(), campaign: newCampaign(company, director) }); clearDevelopment(); chime(); render(); open('development'); return;
+      save({ ...newProfile(), campaign: { ...newCampaign(company, director), introPending: true } });
+      clearDevelopment(); chime(); close(); playPrologue(); return;
+    case 'skip-prologue': endPrologue(); return;
     case 'development': openAt('board', 'development'); return;
     case 'archive': openAt('archive', 'archive'); return;
     case 'work':
@@ -534,5 +575,8 @@ document.addEventListener('click', event => {
 });
 
 dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-paintOffice();
-if (game()?.phase === 'running') finish();
+if (game()?.introPending) playPrologue();
+else {
+  paintOffice();
+  if (game()?.phase === 'running') finish();
+}

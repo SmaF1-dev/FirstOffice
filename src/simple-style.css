@@ -110,3 +110,85 @@ dialog[data-view="simple-setup"] { max-width: 625px; }
 @keyframes calculation-write { from { opacity: 0; transform: translateY(3px); } }
 .no-motion .calculation-cells > div { animation: none; }
 @media (prefers-reduced-motion: reduce) { .calculation-cells > div { animation: none; } }
+
+.simple-ui[data-prologue] .topbar,
+.simple-ui[data-prologue] .workspace-heading,
+.simple-ui[data-prologue] .office-caption,
+.simple-ui[data-prologue] .metrics,
+.simple-ui[data-prologue] #footer { visibility: hidden; }
+
+.simple-ui[data-prologue] #control { z-index: 4; }
+.simple-ui[data-prologue] #control .primary {
+  background: #f9f8ef;
+  color: #355443;
+  border-color: #d3ddce;
+}
+.simple-ui[data-prologue="thought"] #office-speech {
+  width: min(320px, calc(100vw - 32px));
+  padding: 11px 15px;
+  border-radius: 17px;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+.simple-ui[data-prologue="thought"] #office-speech::first-line { font-weight: 750; }
+.simple-ui[data-prologue="thought"] #office-speech::after {
+  bottom: -7px;
+  border-radius: 50%;
+  box-shadow: 5px 8px 0 -1px #fffef6;
+}
+.simple-ui:is([data-prologue="cut"], [data-prologue="year"]) #office-outcome {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 3;
+  pointer-events: none;
+  background: #f4f3e7;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.simple-ui[data-prologue="cut"] #office-outcome { animation: prologue-cut 400ms ease both; }
+.simple-ui[data-prologue="year"] #office-outcome { animation: prologue-year 2400ms ease both; }
+.prologue-year {
+  color: #294b39;
+  font-size: clamp(42px, 8vw, 100px);
+  font-weight: 750;
+  letter-spacing: -.055em;
+  animation: prologue-cut 430ms ease both;
+}
+@keyframes prologue-cut {
+  from { opacity: 0; }
+}
+@keyframes prologue-year {
+  0%, 72% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.development-alert {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  top: -9px;
+  right: -9px;
+  width: 21px;
+  height: 21px;
+  border: 2px solid #fffaf0;
+  border-radius: 50%;
+  background: #f5c46e;
+  color: #69461b;
+  box-shadow: 0 0 10px #f4af4c;
+  font-size: 14px;
+  animation: development-glow 1500ms ease-in-out infinite alternate;
+}
+@keyframes development-glow {
+  to { box-shadow: 0 0 18px 4px #f4af4c; }
+}
+.simple-ui.no-motion .development-alert,
+.simple-ui.no-motion .prologue-year,
+.simple-ui.no-motion[data-prologue="year"] #office-outcome { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .simple-ui .development-alert,
+  .simple-ui .prologue-year,
+  .simple-ui[data-prologue="year"] #office-outcome { animation: none; }
+}

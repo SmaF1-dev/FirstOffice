@@ -75,6 +75,18 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   assert.equal(await evaluate('document.querySelector("[data-simple=director][aria-pressed=true]").dataset.value'), 'misha');
   await capture('director-cards-1280x720');
   await action('start');
+  assert.equal((await state()).campaign.introPending, true);
+  assert.equal(await evaluate('document.querySelector("#office-speech").hidden'), false);
+  assert.match(await evaluate('document.querySelector("#office-speech").textContent'), /Миша.*Два года.*Островная почта/s);
+  assert.equal(await evaluate('document.querySelector("#board-pin").hidden'), true);
+  assert.equal(await evaluate('document.querySelector("dialog").open'), false);
+  await send('Page.reload', { ignoreCache: true });
+  await until(() => evaluate('document.querySelector("#app").dataset.prologue === "thought"'), 'вступление возобновилось');
+  await action('skip-prologue');
+  assert.equal((await state()).campaign.introPending, false);
+  assert.equal(await evaluate('document.querySelector("dialog").open'), false);
+  assert.equal(await evaluate('document.querySelector("#board-pin .development-alert").textContent'), '!');
+  await clickAt('#board-pin');
   assert.match(await dialogText(), /Начните с конца/);
   await develop(true);
   assert.equal((await state()).campaign.demos, 3);
@@ -138,13 +150,14 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
     await action('setup');
     await action('company', company);
     await action('start');
+    await action('skip-prologue');
     assert.equal((await state()).tokens, 0);
     assert.deepEqual((await state()).upgrades, []);
     assert.equal((await state()).campaign.exchangeUsed, false);
     for (let turn = 0; turn < 9; turn += 1) {
       const { campaign } = await state();
       if (campaign.phase === 'development') {
-        if (turn > 0) await action('development');
+        await action('development');
         await develop();
       } else {
         await action('work');
