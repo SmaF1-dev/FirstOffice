@@ -1,6 +1,6 @@
 import {
   buyLesson, developmentDetails, exchangeTokens, finishShift, launchPlan, lessons, locationNames, manualTokens, newCampaign, newProfile,
-  nextShift, settleShift, shiftDetails, stageEvent, startShift, takeEvent, tokenPackCost, useDemo, worldReserve,
+  nextShift, settleShift, shiftDetails, stageCount, stageEvent, startShift, takeEvent, tokenPackCost, useDemo,
 } from './campaign.js';
 import { allocationScore, allocationTable } from './bellman.js';
 import { portrait } from './portrait.js';
@@ -9,6 +9,7 @@ import { enteringColumns, leavingRows, pivotFrames, preferredPivot, ratios, tabl
 import { vertices } from './optimization.js';
 import { makeOffice } from './scene.js';
 import { icon } from './icons.js';
+import { storyEnding, storyFirstRoute, storyInternational, storyOutput, storyStage, worldReserve } from './story.js';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#dialog');
@@ -98,7 +99,7 @@ function paintOffice() {
     <div class="top-tools">${button(icon(settings.sound ? 'sound' : 'mute', 17) + '<span class="visually-hidden">Звук</span>', 'sound', '', 'icon-button', false, settings.sound)}
       <div class="cash-pill">${icon('cash', 18)}<span><small>КАССА</small><strong>${money(current?.cash ?? 0)}</strong></span></div></div>`;
   $('#workspace-heading').innerHTML = `<div><p class="eyebrow"><span></span>${scenarios[company].kind}</p><h1>${scenarios[company].name}</h1></div>
-    <p class="workspace-period">${active ? `${locationNames[current.location]} · Смена ${current.shift + 1} из 3` : 'Грант на первый офис · $5 000'}</p>`;
+    <p class="workspace-period">${active ? `<strong>${stageLabel(current)}</strong><br>${locationNames[current.location]} · Смена ${current.shift + 1} из 3` : 'Грант на первый офис · $5 000'}</p>`;
   officePin('#board-pin', active && !introPending, 'development', 'Развитие', 'chart', firstPlan);
   officePin('#team-pin', phase === 'production', 'work', 'Команда', 'team');
   officePin('#laptop-pin', phase === 'event', 'event', 'Новое событие', 'mail');
@@ -207,17 +208,35 @@ function clearDevelopment() {
   remainder = 4;
 }
 
+function stageLabel(game) {
+  return `Этап ${game.chapter + 1} из ${stageCount} · ${storyStage(game).title}`;
+}
+
+function storyBrief(game, titles) {
+  const stage = storyStage(game);
+  let requirements = '';
+  if (game.chapter === 0) {
+    const { column, minimum, primary, fallback } = storyFirstRoute(game);
+    requirements = `Если выделить направлению «${titles[column]}» минимум ${minimum} пак., следующий этап — «${storyStage(game, primary).title}». Иначе — «${storyStage(game, fallback).title}».`;
+  }
+  if (game.chapter === 1) {
+    const { score, job, output } = storyInternational(game);
+    requirements = `Для этапа «${storyStage(game, 'world').title}» нужны план от ${score} очков, выпуск за этап как минимум ${storyOutput(game, job, output)} и запас в кассе от ${money(worldReserve)} после смен.`;
+  }
+  return `<div class="simple-callout story-brief"><p>${stage.brief}</p>${requirements ? `<p>${requirements}</p>` : ''}</div>`;
+}
+
 function development() {
   const current = game();
   const { rewards, titles, cost, rate } = developmentDetails(current);
   const table = allocationTable(rewards);
-  const label = locationNames[current.location].toUpperCase();
+  const label = stageLabel(current);
   const plan = current.development?.findLast(item => item.location === current.location);
   if (current.phase !== 'development') {
-    return layout('Развитие', label, plan ? `<div class="bellman-path">${titles.map((title, i) =>
+    return layout('Развитие', label, storyBrief(current, titles) + (plan ? `<div class="bellman-path">${titles.map((title, i) =>
       `<div><strong>${title}</strong><b>${plan.plan[i]} пак.</b><small>+${rewards[i][plan.plan[i]]} очк.</small></div>`).join('')}</div>
       <p class="simple-callout">Развитие принесло ${signed(plan.profit)}. План: ${plan.score} из ${plan.value} очков.</p>`
-      : '<p>Решения по развитию открываются при переходе на новый рынок.</p>');
+      : '<p>Решения по развитию открываются при переходе на новый рынок.</p>'));
   }
   const columns = ['А', 'Б', 'В'];
   const rules = ['0 или от 2', 'от 1', 'от 0'];
@@ -231,13 +250,13 @@ function development() {
   ][developmentStep] : ['Отдача последнего направления.', 'Сравните продолжения для оставшихся пакетов.',
     'Распределите четыре пакета между направлениями.'][developmentStep];
   return layout('Развитие', label, `
+    ${storyBrief(current, titles)}
     <div class="simple-toolbar"><strong>4 пакета на развитие</strong><span>Вход ${money(cost)} · 1 очко = ${money(rate)}</span></div>
     <div class="tableau-scroll"><table class="bellman-table"><thead><tr><th>Пакеты</th>${titles.map((title, i) =>
       `<th>${columns[i]}. ${title}<small>${rules[i]}</small></th>`).join('')}</tr></thead>
       <tbody>${Array.from({ length: 5 }, (_, units) => `<tr><th>${units}</th>${rewards.map((row, i) =>
         `<td${i === 2 && developmentStep === 0 ? ' class="bellman-lit"' : ''}>${i === 0 && units === 1 || i === 1 && units === 0 ? '·' : row[units]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <p class="simple-callout">${guide}</p>
-    ${current.chapter === 1 && developmentStep === 2 ? `<small>Мировой рынок: от 18 очков и ${money(worldReserve)} в кассе после смен.</small>` : ''}
     ${developmentStep === 1 ? `<div class="simple-toolbar"><strong>Осталось пакетов</strong><div class="segmented" aria-label="Остаток">${[1, 2, 4].map(left =>
       button(left, 'remainder', left, '', false, remainder === left)).join('')}</div></div>
       <div class="simple-choices bellman-options">${middle.choices.map(choice => button(
@@ -257,7 +276,7 @@ function development() {
           <div class="bellman-branch">${table[1][4 - draft[0]].choices.map(branch =>
             `<div><strong>Б: ${branch.units} пак.</strong><small>${branch.income} очк.</small></div>
              <div><strong>В: ${4 - draft[0] - branch.units} пак.</strong><small>${branch.future} очк.</small></div>`).join('')}</div></div></details>` : ''}
-      <p class="simple-callout">${score === null ? 'Осталось распределить: ' + remaining : `План: ${score} очк. · Касса ${signed(score * rate - cost)}${current.chapter === 0 ? ' · ' + (draft[0] >= 2 ? 'Регион' : 'Город') : ''}`}</p>` : ''}
+      <p class="simple-callout">${score === null ? 'Осталось распределить: ' + remaining : `План: ${score} очк. · Касса ${signed(score * rate - cost)}${current.chapter === 0 ? ' · ' + storyStage(current, storyFirstRoute(current, draft).location).title : ''}`}</p>` : ''}
     ${note ? `<p class="feedback" role="status">${note}</p>` : ''}`,
     developmentStep === 0 ? button('Дальше: посчитать для Б и В', 'development-step', '', 'primary')
       : developmentStep === 2 ? button('Подтвердить план', 'invest', '', 'primary', score === null) : '');
@@ -362,31 +381,60 @@ function store() {
     <div class="board-tools"><span>${active?.exchangeUsed ? 'Жетон уже куплен' : 'Один раз за кампанию. После покупки в кассе должна остаться сумма на зарплату.'}</span>${button(`Купить 1 жетон за ${money(tokenPackCost)}`, 'exchange', '', 'secondary', !canExchange)}</div>`);
 }
 
+function transitionReport(current, next) {
+  if (current.shift !== 2 || current.chapter + 1 === stageCount) return '';
+  const titles = developmentDetails(current).titles;
+  if (next.bankrupt) return '<p>Команда не может оплатить переезд.</p>';
+  const plan = current.development?.at(-1);
+  let reason;
+  if (current.chapter === 0) {
+    const { column, minimum } = storyFirstRoute(current, plan?.plan);
+    reason = `В направлении «${titles[column]}» — ${plan?.plan[column] ?? 0} пак. Порог для этой развилки — ${minimum}.`;
+  } else {
+    const { score, job, output, hasScore, hasOutput, hasReserve } = storyInternational(current);
+    const missing = [
+      hasScore ? '' : `план развития от ${score} очков (получено ${plan?.score ?? 0})`,
+      hasOutput ? '' : `нужный выпуск — ${storyOutput(current, job, output)} (готово ${current.totals[job]})`,
+      hasReserve ? '' : `запас от ${money(worldReserve)} (в кассе ${money(current.cash)})`,
+    ].filter(Boolean);
+    reason = missing.length ? `До международного этапа не хватило: ${missing.join(' · ')}.` :
+      'План, выпуск и запас в кассе позволяют выйти на международный этап.';
+  }
+  return `<div class="simple-callout story-brief"><p>Следующий этап: <strong>${storyStage(next).title}</strong>. ${reason}</p>
+    <p>Переезд стоит ${money(next.moving)}.</p></div>`;
+}
+
 function report() {
   const current = game();
   const result = current.history.at(-1);
   if (current.phase === 'end') {
-    return layout(current.bankrupt ? 'Кассовый разрыв' : current.location === 'world' ? 'Международная компания' : 'Устойчивая компания',
-      'ИТОГ', `<p>Касса <strong>${money(current.cash)}</strong>.${current.due ? ` Не хватило ${money(current.due - current.cash)} для платежа ${money(current.due)}.` : ''}</p>
+    const [title, ending] = storyEnding(current);
+    return layout(title, 'ИТОГ КАМПАНИИ', `<p class="simple-callout">${ending}</p><p>Касса <strong>${money(current.cash)}</strong>.${current.due ? ` Не хватило ${money(current.due - current.cash)} для платежа ${money(current.due)}.` : ''}</p>
       <p>Сохранено автопоказов: ${current.demos} из 3. Жетоны: ${profile.tokens}.</p>`, button('Разбор смен', 'archive', '', 'secondary', !current.history.length) + button('Начать заново', 'restart', '', 'primary'));
   }
   const next = nextShift(current);
-  return layout('Смена завершена', locationNames[current.location].toUpperCase(),
-    `<div class="shift-summary"><span>Выручка <strong>${money(result.sales)}</strong></span><span>Зарплата <strong>${money(result.salary)}</strong></span>
+  const stage = storyStage(current);
+  const goal = stage.goal ?? (current.chapter === 1 ? storyInternational(current) : null);
+  const goalTitle = stage.goal ? 'Цель этапа' : 'Выпуск для международного этапа';
+  return layout('Смена завершена', stageLabel(current),
+    `<p class="simple-callout">${stage.reports[current.shift]}</p>
+    <p>За смену готово ${result.point.map((count, job) => storyOutput(current, job, count)).join(' и ')}.</p>
+    ${goal ? `<p>${goalTitle}: <strong>${current.totals[goal.job]} / ${storyOutput(current, goal.job, goal.output)}</strong>.</p>` : ''}
+    <div class="shift-summary"><span>Выручка <strong>${money(result.sales)}</strong></span><span>Зарплата <strong>${money(result.salary)}</strong></span>
     <span>Прибыль смены <strong>${signed(result.profit)}</strong></span><span>В кассе <strong>${money(current.cash)}</strong></span></div>
     ${current.shift === 0 && current.development?.at(-1) ? `<p>С плана развития в кассу: ${signed(current.development.at(-1).profit)}.</p>` : ''}
     ${result.missed ? `<p>На этой смене можно было заработать ещё ${money(result.missed)}.</p>` : ''}
     ${current.event ? `<p>Событие: ${signed(current.event)}.</p>` : ''}
     ${result.manual ? '<p class="simple-callout">Точный ручной расчёт принёс 2 жетона.</p>' : ''}
-    ${next.chapter > current.chapter ? `<p>Следующий этап: <strong>${locationNames[next.location]}</strong>. Переезд стоит ${money(next.moving)}.</p>` : ''}`,
+    ${transitionReport(current, next)}`,
     button(next.phase === 'end' ? 'Посмотреть итог' : 'Дальше', 'next', '', 'primary'));
 }
 
 function archive() {
   return layout('Разбор смен', 'ДОСКА', game().history.length ? `<p>Сравните прибыль и посмотрите, сколько принесла бы полная загрузка.</p>
     <div class="simple-path">${game().history.map((item, i) => `<div class="simple-path-row"><div>
-      <small>${locationNames[item.location] ?? 'Ранние смены'} · Смена ${i + 1}</small>
-      <strong>Продукт ${item.point[0]} · Заказы ${item.point[1]}</strong></div>
+      <small>${item.location ? storyStage(game(), item.location).title : 'Ранние смены'} · Смена ${i + 1}</small>
+      <strong>${item.point.map((count, job) => storyOutput(game(), job, count)).join(' · ')}</strong></div>
       <div><small>Прибыль</small><b>${signed(item.profit)}</b></div>
       ${item.missed === undefined ? '' : `<div><small>Упущенная выручка</small><b>${money(item.missed)}</b></div>`}</div>`).join('')}</div>`
     : '<p>Завершённые смены появятся здесь.</p>');

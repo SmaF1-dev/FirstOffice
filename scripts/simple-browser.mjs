@@ -88,6 +88,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   assert.equal(await evaluate('document.querySelector("#board-pin .development-alert").textContent'), '!');
   await clickAt('#board-pin');
   assert.match(await dialogText(), /Начните с конца/);
+  assert.match(await dialogText(), /Первое демо/);
   await develop(true);
   assert.equal((await state()).campaign.demos, 3);
   assert.match(await dialogText(), /Выберите отрицательное число/);
@@ -135,8 +136,10 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   await action('close');
   await action('report');
   assert.match(await dialogText(), /Переезд стоит/);
+  assert.match(await dialogText(), /Следующий этап: Первый показ/);
   await action('next');
   assert.equal((await state()).campaign.chapter, 1);
+  assert.match(await evaluate('document.querySelector(".workspace-period").innerText'), /Этап 2 из 3 · Первый показ/);
   assert.equal((await state()).campaign.exchangeUsed, true);
   assert.equal(await evaluate('document.querySelector("#office").dataset.level'), '2');
 

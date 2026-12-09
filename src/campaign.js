@@ -1,5 +1,6 @@
 import { allocationScore, allocationTable } from './bellman.js';
 import { bestShift, makeTableau, tableauPlan } from './tableau.js';
+import { storyDestination } from './story.js';
 
 export const demosPerCampaign = 3;
 export const shiftsPerStage = 3;
@@ -18,7 +19,6 @@ const stock = {
   university: [10, 8], city: [11, 13], region: [13, 11], home: [13, 14], world: [14, 13],
 };
 const moveCosts = { city: 700, region: 500, home: 500, world: 1400 };
-export const worldReserve = 5750;
 const openingCosts = { university: 2200, city: 2600, region: 2600, home: 2800, world: 3350 };
 const revenues = {
   university: [[0, 2, 7, 12, 16], [0, 5, 9, 12, 14], [0, 3, 8, 13, 17]],
@@ -138,9 +138,7 @@ export function nextShift(game) {
   if (game?.phase !== 'report') return game;
   if (game.shift + 1 < shiftsPerStage) return openShift({ ...game, shift: game.shift + 1, event: null });
   if (game.chapter + 1 >= stageCount) return { ...game, phase: 'end' };
-  const plan = game.development?.at(-1);
-  const location = game.chapter === 0 ? (plan?.plan[0] >= 2 ? 'region' : 'city')
-    : (plan?.score >= 18 && game.cash >= worldReserve ? 'world' : 'home');
+  const location = storyDestination(game);
   const moving = moveCosts[location];
   if (game.cash < moving) return endInDebt(game, moving);
   return {

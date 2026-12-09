@@ -6,6 +6,7 @@ import {
   startShift, takeEvent, useDemo,
 } from '../src/campaign.js';
 import { bestShift, enteringColumns, leavingRows, makeTableau, pivotFrames, preferredPivot, tableauPlan } from '../src/tableau.js';
+import { storyEnding, storyStage, worldReserve } from '../src/story.js';
 
 function solve(game) {
   let { tableau, turns } = game.work;
@@ -107,28 +108,67 @@ test('Магазин продаёт один жетон за кампанию, �
   assert.equal(buyLesson(upgraded, 'column'), upgraded);
 });
 
-test('Каждая компания проходит девять смен и три события, ведёт один план на рынок', () => {
-  for (const company of ['studio', 'social', 'lab']) {
-    for (const first of [[0, 1, 3], [3, 1, 0]]) {
-      let profile = { ...newProfile(), campaign: newCampaign(company, 'lera') };
-      let opportunities = 0;
-      while (profile.campaign.phase !== 'end') {
-        let game = profile.campaign;
-        if (game.phase === 'development') game = startShift(game, game.chapter ? bestAllocation(game) : first);
-        profile = settleShift({ ...profile, campaign: solve(game) });
-        assert.equal(profile.campaign.phase, 'running');
-        let after = finishShift(profile.campaign);
-        if (after.phase === 'event') {
-          after = takeEvent(after, true);
-          opportunities += 1;
+test('Все сюжетные маршруты проходят девять смен и три события', () => {
+  const starts = {
+    studio: { city: [0, 1, 3], region: [3, 1, 0] },
+    social: { city: [0, 1, 3], region: [3, 1, 0] },
+    lab: { city: [0, 1, 3], region: [0, 2, 2] },
+  };
+  for (const [company, plans] of Object.entries(starts)) {
+    for (const [middle, first] of Object.entries(plans)) {
+      for (const ending of ['home', 'world']) {
+        const path = `${company}/${middle}/${ending}`;
+        let profile = { ...newProfile(), campaign: newCampaign(company, 'lera') };
+        let opportunities = 0;
+        for (let turn = 0; turn < 9; turn += 1) {
+          let game = profile.campaign;
+          if (game.phase === 'development') {
+            const plan = game.chapter === 0 ? first :
+              game.chapter === 1 && ending === 'home' ? [0, 4, 0] : bestAllocation(game);
+            game = startShift(game, plan);
+          }
+          assert.equal(game.phase, 'production', path);
+          const extraPrototype = company === 'lab' && middle === 'city' && ending === 'world' && turn === 3;
+          if (extraPrototype) {
+            const tableau = pivotFrames(game.work.tableau, 0, 0).at(-1).tableau;
+            game = { ...game, work: { ...game.work, tableau, turns: 1 } };
+          } else {
+            game = solve(game);
+          }
+          profile = settleShift({ ...profile, campaign: game });
+          assert.equal(profile.campaign.phase, 'running', path);
+          let after = finishShift(profile.campaign);
+          if (after.phase === 'event') {
+            after = takeEvent(after, true);
+            opportunities += 1;
+          }
+          profile = { ...profile, campaign: nextShift(after) };
         }
-        profile = { ...profile, campaign: nextShift(after) };
+        const { campaign } = profile;
+        assert.equal(profile.tokens, company === 'lab' && middle === 'city' && ending === 'world' ? 16 : 18, path);
+        assert.equal(opportunities, 3, path);
+        assert.equal(campaign.history.length, 9, path);
+        assert.equal(campaign.development[1].location, middle, path);
+        assert.equal(campaign.phase, 'end', path);
+        assert.equal(campaign.location, ending, path);
+        assert.equal(campaign.bankrupt, undefined, path);
+        const stage = storyStage(campaign);
+        assert.deepEqual(storyEnding(campaign), stage.success, path);
+        const totals = [...campaign.totals];
+        totals[stage.goal.job] = stage.goal.output - 1;
+        assert.deepEqual(storyEnding({ ...campaign, totals }), stage.partial, path);
       }
-      assert.equal(profile.tokens, 18);
-      assert.equal(opportunities, 3);
-      assert.equal(profile.campaign.history.length, 9);
-      assert.equal(profile.campaign.development[1].location, first[0] ? 'region' : 'city');
-      assert.equal(profile.campaign.bankrupt, undefined);
     }
+  }
+});
+
+test('Для международного этапа нужны одновременно план, выпуск и денежный резерв', () => {
+  for (const [company, score, totals] of [['studio', 18, [9, 0]], ['social', 17, [0, 9]], ['lab', 19, [10, 0]]]) {
+    const report = { ...newCampaign(company, 'lera'), chapter: 1, shift: 2, phase: 'report', location: 'city',
+      cash: worldReserve, totals, development: [{ score }] };
+    assert.equal(nextShift(report).location, 'world');
+    assert.equal(nextShift({ ...report, development: [{ score: score - 1 }] }).location, 'home');
+    assert.equal(nextShift({ ...report, totals: totals.map(value => Math.max(0, value - 1)) }).location, 'home');
+    assert.equal(nextShift({ ...report, cash: worldReserve - 1 }).location, 'home');
   }
 });
