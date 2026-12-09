@@ -50,7 +50,7 @@ let returningFocus;
 
 const office = makeOffice($('#scene'), {
   board: $('#board-pin'), team: $('#team-pin'), laptop: $('#laptop-pin'), shop: $('#shop-pin'), archive: $('#archive-pin'),
-}, $('#office-speech'));
+}, $('#office-speech'), { tokenShop: true });
 
 function button(label, action, value = '', style = 'secondary', disabled = false, pressed) {
   return `<button type="button" class="${style}" data-simple="${action}" data-value="${value}"${disabled ? ' disabled' : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button>`;
@@ -313,15 +313,15 @@ function event() {
 
 function store() {
   const active = game();
-  const canExchange = active && exchangeTokens(profile) !== profile;
+  const canExchange = exchangeTokens(profile) !== profile;
   return layout('Улучшения симплекса', `ЖЕТОНЫ · ${profile.tokens}`,
     `<div class="simple-choices">${lessons.map(lesson => {
       const bought = profile.upgrades.includes(lesson.id);
       return `<article class="simple-choice"><strong>${lesson.title}</strong><small>${lesson.detail}</small>
         ${button(bought ? 'Куплено' : `${lesson.price} жет.`, 'buy', lesson.id, 'secondary small-button', bought || buyLesson(profile, lesson.id) === profile)}</article>`;
     }).join('')}</div>
-    <p class="simple-callout">Точный ручной расчёт даёт 2 жетона. Покупки открываются на последнем этапе и сохраняются между кампаниями.</p>
-    <div class="board-tools"><span>Раз на последнем этапе</span>${button(`Купить 1 жетон за ${money(tokenPackCost)}`, 'exchange', '', 'secondary', !canExchange)}</div>`);
+    <p class="simple-callout">Точный ручной расчёт даёт 2 жетона. Улучшения открываются на последнем этапе.</p>
+    <div class="board-tools"><span>${active?.exchangeUsed ? 'Жетон уже куплен' : 'Один раз за кампанию. После покупки в кассе должна остаться сумма на зарплату.'}</span>${button(`Купить 1 жетон за ${money(tokenPackCost)}`, 'exchange', '', 'secondary', !canExchange)}</div>`);
 }
 
 function report() {
@@ -355,7 +355,7 @@ function archive() {
 }
 
 function restart() {
-  return layout('Начать заново?', 'НОВАЯ КОМПАНИЯ', '<p>Кампания будет сброшена. Жетоны и купленные улучшения сохранятся.</p>',
+  return layout('Начать заново?', 'НОВАЯ КОМПАНИЯ', '<p>Кампания, жетоны и купленные улучшения будут сброшены.</p>',
     button('Отмена', 'close') + button('Начать новую игру', 'reset', '', 'primary'));
 }
 
@@ -452,7 +452,7 @@ document.addEventListener('click', event => {
     case 'company': company = value; render(); return;
     case 'director': director = value; render(); return;
     case 'start':
-      saveGame(newCampaign(company, director)); clearDevelopment(); chime(); render(); open('development'); return;
+      save({ ...newProfile(), campaign: newCampaign(company, director) }); clearDevelopment(); chime(); render(); open('development'); return;
     case 'development': openAt('board', 'development'); return;
     case 'archive': openAt('archive', 'archive'); return;
     case 'work':
@@ -467,7 +467,7 @@ document.addEventListener('click', event => {
     case 'motion': settings.motion = !settings.motion; write(preferenceKey, settings); break;
     case 'reset': {
       clearTimeout(demoTimer); clearTimeout(releaseTimer); lastCalculation = null;
-      saveGame(null); close();
+      save(newProfile()); close();
       const setup = () => { $('#app').inert = false; $('#office').classList.remove('restarting'); office.position('board'); render(); open('setup'); };
       if (settings.motion) {
         $('#app').inert = true; $('#office').classList.add('restarting');

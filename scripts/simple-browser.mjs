@@ -114,17 +114,23 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   assert.match(await dialogText(), /Упущенная выручка/);
   await action('close');
   await action('store');
+  assert.equal(await active('exchange'), true);
+  const cashBeforePurchase = (await state()).campaign.cash;
+  await action('exchange');
+  assert.equal((await state()).tokens, 1);
+  assert.equal((await state()).campaign.cash, cashBeforePurchase - 3000);
   assert.equal(await active('exchange'), false);
   await action('close');
   await action('report');
   assert.match(await dialogText(), /Переезд стоит/);
   await action('next');
   assert.equal((await state()).campaign.chapter, 1);
+  assert.equal((await state()).campaign.exchangeUsed, true);
   assert.equal(await evaluate('document.querySelector("#office").dataset.level'), '2');
 
   await action('restart');
   await action('reset');
-  assert.equal((await state()).campaign, null);
+  assert.deepEqual(await state(), { tokens: 0, upgrades: [], campaign: null });
   await send('Page.navigate', { url: page });
   await until(() => evaluate('!!document.querySelector(".brand")'), 'офис после перезапуска');
 
@@ -132,6 +138,9 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
     await action('setup');
     await action('company', company);
     await action('start');
+    assert.equal((await state()).tokens, 0);
+    assert.deepEqual((await state()).upgrades, []);
+    assert.equal((await state()).campaign.exchangeUsed, false);
     for (let turn = 0; turn < 9; turn += 1) {
       const { campaign } = await state();
       if (campaign.phase === 'development') {
@@ -168,8 +177,8 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
     await action('close');
     await action('restart');
     await action('reset');
+    assert.deepEqual(await state(), { tokens: 0, upgrades: [], campaign: null });
     await action('close');
   }
-  assert.deepEqual((await state()).upgrades, ['column']);
   console.log('Три кампании: Беллман, автопоказ с перезагрузкой, ручной симплекс, ранний запуск, расширение офиса и магазин.');
 }

@@ -86,17 +86,22 @@ test('После обучения можно запустить неполный
   assert.equal(startShift(later, bestAllocation(later)).bankrupt, true);
 });
 
-test('Магазин продаёт жетон за $3000 и открывает улучшения на третьем этапе', () => {
+test('Магазин продаёт один жетон за кампанию, улучшения открываются на третьем этапе', () => {
   const game = newCampaign('studio', 'lera');
   const early = { ...newProfile(), tokens: 12, campaign: game };
   assert.equal(exchangeTokens(early), early);
   assert.equal(buyLesson(early, 'column'), early);
-  const final = { ...early, campaign: { ...game, chapter: 2, location: 'world', cash: 9000 } };
-  const credit = exchangeTokens(final);
+  const affordable = { ...early, campaign: { ...game, cash: 5550 } };
+  const credit = exchangeTokens(affordable);
   assert.equal(credit.tokens, 13);
-  assert.equal(credit.campaign.cash, 6000);
+  assert.equal(credit.campaign.cash, 2550);
   assert.equal(exchangeTokens(credit), credit);
-  const upgraded = buyLesson(credit, 'column');
+  const beforeMove = { ...credit.campaign, phase: 'report', shift: 2, cash: 9000 };
+  const afterMove = { ...credit, campaign: nextShift(beforeMove) };
+  assert.equal(afterMove.campaign.chapter, 1);
+  assert.equal(exchangeTokens(afterMove), afterMove);
+  const final = { ...credit, campaign: { ...afterMove.campaign, chapter: 2, location: 'world' } };
+  const upgraded = buyLesson(final, 'column');
   assert.deepEqual(upgraded.upgrades, ['column']);
   assert.equal(upgraded.tokens, 1);
   assert.equal(buyLesson(upgraded, 'column'), upgraded);

@@ -146,20 +146,20 @@ export function nextShift(game) {
   return {
     ...game, chapter: game.chapter + 1, shift: 0, location, totals: [0, 0], rental: null,
     moving, cash: game.cash - moving,
-    exchangeUsed: false, event: null, work: null, phase: 'development',
+    event: null, work: null, phase: 'development',
   };
 }
 
 export function buyLesson(profile, id) {
   const lesson = lessons.find(option => option.id === id);
   if (!lesson || profile.upgrades.includes(id) || profile.tokens < lesson.price ||
-    (profile.campaign && profile.campaign.chapter < stageCount - 1)) return profile;
+    !profile.campaign || profile.campaign.chapter < stageCount - 1) return profile;
   return { ...profile, tokens: profile.tokens - lesson.price, upgrades: [...profile.upgrades, id] };
 }
 
 export function exchangeTokens(profile) {
   const game = profile.campaign;
-  if (!game || game.chapter < stageCount - 1 || !['development', 'production', 'report'].includes(game.phase) ||
+  if (!game || !['development', 'production', 'report'].includes(game.phase) ||
     game.exchangeUsed || game.cash - tokenPackCost < shiftDetails(game).salary) return profile;
   return { ...profile, tokens: profile.tokens + 1, campaign: { ...game, exchangeUsed: true, cash: game.cash - tokenPackCost } };
 }

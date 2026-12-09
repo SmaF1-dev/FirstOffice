@@ -240,7 +240,49 @@ export function crewPose(worker, progress, time, shift = 0) {
     stride: Math.sin(time / 53) * .8 };
 }
 
-function room(variant, director, state, poses, openWindow) {
+function tokenServer(mesh, variant) {
+  const x = 2.78, z = -1.53;
+  const front = z + .23;
+  mesh.box(x, .025, z, .80, .09, .46, '#354849');
+
+  if (variant === 'studio') {
+    mesh.box(x, .115, z, .74, .40, .46, '#465658');
+    mesh.box(x, .515, z, .74, .08, .46, '#d48b5e');
+    mesh.box(x, .595, z, .62, .29, .42, '#506467');
+    mesh.box(x, .885, z, .62, .06, .42, '#d48b5e');
+    mesh.box(x - .08, .30, front, .37, .045, .018, '#263438');
+    mesh.box(x + .24, .29, front, .07, .065, .018, '#a8daa6', true);
+    mesh.box(x, .69, z + .21, .33, .09, .018, '#283d42');
+    for (const offset of [-.10, 0, .10]) mesh.box(x + offset, .715, z + .221, .04, .038, .018, '#edd289', true);
+    return [x, .945, z + .21];
+  }
+
+  if (variant === 'social') {
+    mesh.box(x, .115, z, .72, 1.12, .46, '#626884');
+    mesh.box(x, 1.235, z, .76, .07, .46, '#98a3c6');
+    for (let shelf = 0; shelf < 4; shelf += 1) {
+      const y = .20 + shelf * .25;
+      mesh.box(x, y, front, .57, .17, .018, '#3f4c66');
+      for (let port = 0; port < 5; port += 1) {
+        mesh.box(x - .21 + port * .083, y + .05, front + .011, .044, .062, .013, '#253744');
+      }
+      mesh.box(x + .22, y + .06, front + .011, .046, .046, .013, shelf % 2 ? '#f0d091' : '#9dd2c6', true);
+    }
+    return [x, 1.305, front];
+  }
+
+  mesh.box(x, .115, z, .69, .99, .46, '#d1ddd4');
+  mesh.box(x, 1.105, z, .75, .10, .46, '#8aada5');
+  mesh.box(x - .09, .23, front, .39, .76, .02, '#3c686c');
+  for (const offset of [-.21, -.09, .03]) {
+    mesh.box(x + offset, .29, front + .011, .05, .64, .02, '#8bd5cc', true);
+  }
+  mesh.box(x + .22, .77, front, .13, .14, .02, '#465d65');
+  mesh.box(x + .22, .81, front + .011, .075, .047, .02, '#d9eead', true);
+  return [x, 1.205, front];
+}
+
+function room(variant, director, state, poses, openWindow, tokenShop) {
   const mesh = new Mesh();
   const marketWalls = { city: '#c2d6cf', region: '#ded0b9', home: '#bfc9e1', world: '#abc7c1' };
   const wall = marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
@@ -386,14 +428,14 @@ function room(variant, director, state, poses, openWindow) {
       mesh.box(x + .13, .17, z + .338, .29, .145, .01, '#ead3a5');
     }
   }
-  if (state?.upgraded || variant !== 'studio') {
+  if (!tokenShop && (state?.upgraded || variant !== 'studio')) {
     mesh.box(3.46, .06, -.99, .75, .98, .62, variant === 'lab' ? '#bfc6b5' : '#55776d');
     for (let i = 0; i < 4; i += 1) {
       mesh.box(3.46, .19 + i * .17, -.665, .56, .11, .05, '#3e5b5c');
       mesh.box(3.66, .22 + i * .17, -.632, .044, .036, .019, '#d6d880', true);
     }
   }
-  if (variant === 'social') {
+  if (!tokenShop && variant === 'social') {
     mesh.box(4.01, .06, -.02, .87, 1.65, .55, '#606e87');
     for (let i = 0; i < 6; i += 1) {
       mesh.box(4.01, .24 + i * .224, .272, .68, .14, .019, '#40576a');
@@ -405,13 +447,14 @@ function room(variant, director, state, poses, openWindow) {
     mesh.box(2.54, 1.66, -3.21, .70, .52, .035, '#f4e7c7');
     mesh.box(2.54, 1.66, -3.18, .70, .24, .021, '#bd6e64');
   }
-  if (state?.equipment) {
+  if (!tokenShop && state?.equipment) {
     mesh.box(2.78, .03, -1.50, .86, .61, .53, '#708779');
     mesh.box(2.78, .65, -1.50, .52, .28, .31, state.equipment.id === 'bench' ? '#83aab0' : '#bb9c65');
     mesh.box(2.89, .76, -1.334, .07, .043, .023,
       state.equipment.ready <= state.index ? '#99d4a1' : '#ecbc78', true);
   }
-  return mesh;
+  const shopAnchor = tokenShop ? tokenServer(mesh, variant) : stations.shop.anchor;
+  return { mesh, shopAnchor };
 }
 
 const vertexSource = `attribute vec3 p; attribute vec3 c; varying vec3 paint;
@@ -486,7 +529,7 @@ function software(canvas) {
   };
 }
 
-export function makeOffice(canvas, pins, speech) {
+export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
     const replacement = canvas.cloneNode();
@@ -518,10 +561,10 @@ export function makeOffice(canvas, pins, speech) {
     const progress = started === null ? null : Math.min(1, time / settings.duration);
     const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
     if (progress === null) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
-    const mesh = room(settings.scenario, settings.director, settings.state, poses, openWindow);
+    const { mesh, shopAnchor } = room(settings.scenario, settings.director, settings.state, poses, openWindow, tokenShop);
     drawMesh(mesh.faces, width, height, zoom, center, ratio);
     for (const [id, pin] of Object.entries(pins)) {
-      const point = stations[id].anchor;
+      const point = id === 'shop' ? shopAnchor : stations[id].anchor;
       pin.style.left = `${width / 2 + center[0] + dot(point, X) * zoom}px`;
       pin.style.top = `${height / 2 - center[1] - dot(point, Y) * zoom}px`;
     }
