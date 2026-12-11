@@ -11,8 +11,19 @@
   background: #f9fbf4;
   box-shadow: 0 18px 50px #19332c45;
 }
-.studio-ui.studio-intro:not(.no-motion) #office-outcome:not(:empty) { animation: studio-caption 450ms ease both; }
-.studio-ui[data-intro-scene="wake"]:not(.no-motion) .studio-thought { animation: studio-caption 450ms ease 550ms both; }
+.studio-ui.studio-intro:not(.no-motion) #office-outcome:not(:empty) { animation: studio-caption 900ms ease both; }
+.studio-ui[data-intro-scene="wake"]:not(.no-motion) .studio-thought { animation: studio-caption 900ms ease 1100ms both; }
+.studio-ui[data-intro-scene="purchase"] :is(#scene, .workspace-heading) { visibility: hidden; }
+.studio-ui[data-intro-scene="purchase"] #office-outcome:not(:empty) {
+  inset: 72px 0 70px;
+  max-width: none;
+  width: min(760px, calc(100% - 32px), max(230px, calc((100dvh - 214px) * 1.5)));
+  height: max-content;
+  margin: auto;
+}
+.studio-purchase { margin: 0; }
+.studio-purchase img { display: block; width: 100%; height: auto; }
+.studio-purchase figcaption { padding: 10px 14px; color: #f8f6e8; background: #304e46; font-size: 13px; }
 @keyframes studio-caption {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
@@ -57,6 +68,8 @@
   background: #f5f8ee;
 }
 .studio-cards h3 { margin: 0; font-size: 17px; }
+.studio-shift-focus { font-size: 15px; }
+.studio-shift-cards .simple-choice:disabled { background: #edf0e9; border-color: #e0e6dc; }
 .studio-cards p, .studio-callout p, .studio-details p {
   font-size: 13px;
   line-height: 1.45;
@@ -75,6 +88,11 @@
 .studio-hours dt { font-size: 11px; color: #496555; }
 .studio-hours dd { margin: 3px 0 0; font-size: 13px; font-weight: 650; }
 .studio-costs > p { font-size: 13px; }
+.studio-project-hours { padding: 9px 12px; margin: 10px 0; border: 1px solid #d5e4d4; border-radius: 9px; background: #f0f5eb; }
+.studio-project-hours h3 { font-size: 14px; }
+.studio-project-hours .studio-table td { min-width: 62px; font-size: 13px; font-weight: 650; }
+.studio-project-hours .studio-table th[scope="row"] { background: transparent; font-weight: 500; }
+.studio-project-hours p { font-size: 12px; line-height: 1.4; color: #456351; }
 .studio-form, .studio-actions, .studio-field > div {
   display: flex;
   align-items: flex-end;

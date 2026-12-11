@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { controlExample, forecastStudio, hasAnalyst, invest, newStudio, offers, runStudioShift, signBrief, staffChange } from '../src/studio-campaign.js';
-import { forecastProject, initialProgress, shiftPlans, shiftResources } from '../src/studio-planning.js';
+import { forecastProject, initialProgress, projectHours, shiftPlans, shiftResources } from '../src/studio-planning.js';
 import { makeBrief } from '../src/studio-projects.js';
 
 const start = () => ({ ...newStudio('misha'), phase: 'office' });
@@ -48,7 +48,54 @@ test('Линейная модель соблюдает очередь, навы�
   const calc = shiftPlans(brief, last, { ...restricted, bench: 2 });
   const review = calc.find(plan => plan.accept);
   assert.equal(review.qa, 1);
-  assert.ok(review.binding.includes('Стенд для проверки'));
+  assert.ok(review.binding.includes('Стенд для тестирования'));
+});
+
+test('Бюджет часов учитывает срок, остаток блоков, приёмку и общий резерв', () => {
+  const brief = makeBrief('fair', { required: 6, deadline: 3, hours: 8 });
+  const studio = pair();
+  const resources = shiftResources(studio, brief.hours);
+  assert.deepEqual(projectHours(brief, null, resources), {
+    dev: { required: 12, available: 18 }, qa: { required: 7, available: 6 }, shared: 0, speedBonus: 0,
+  });
+  const expanded = hire(invest({ ...studio, contracts: [{ id: 'fair' }] }, 'office'), 'generalist');
+  const remaining = { ...initialProgress(brief, expanded.cash), left: 2, dev: 3, qa: 2 };
+  assert.deepEqual(projectHours(brief, remaining, shiftResources(expanded, brief.hours)), {
+    dev: { required: 6, available: 12 }, qa: { required: 5, available: 4 }, shared: 10, speedBonus: 0,
+  });
+  const senior = hire(staffChange(expanded, 'fire', 'dev'), 'senior');
+  assert.equal(projectHours(brief, remaining, shiftResources(senior, brief.hours)).dev.available, 16);
+  assert.equal(projectHours(brief, remaining, shiftResources(senior, brief.hours)).speedBonus, 8);
+});
+
+test('С готовыми блоками можно пустить часы на обе работы или на одну', () => {
+  const signed = signBrief(pair(), 'fair', { required: 6, deadline: 4 });
+  const second = runStudioShift(signed, recommend(signed).id);
+  const { brief, progress } = second.active;
+  assert.deepEqual([progress.dev, progress.qa, progress.left], [3, 2, 3]);
+  const plans = shiftPlans(brief, progress, shiftResources(second, brief.hours));
+  assert.deepEqual(plans.map(({ dev, qa }) => [dev, qa]), [[3, 2], [3, 0], [0, 1]]);
+  const testing = runStudioShift(second, plans[2].id);
+  assert.deepEqual([testing.active.progress.dev, testing.active.progress.qa], [3, 3]);
+});
+
+test('Общие часы дают выигрыш обоим приоритетам относительно смешанного плана', () => {
+  const studio = hire(hire(start(), 'dev'), 'generalist');
+  const brief = makeBrief('fair', { required: 6, deadline: 4, hours: 4 });
+  const opening = initialProgress(brief, studio.cash);
+  const resources = shiftResources(studio, brief.hours);
+  const plans = shiftPlans(brief, opening, resources);
+  const [mix, development, testing] = ['both', 'dev', 'qa'].map(mode => plans.find(plan => plan.mode === mode));
+  assert.equal(plans.length, 3);
+  assert.ok(development.dev > mix.dev && development.qa < mix.qa);
+  assert.ok(testing.qa > mix.qa && testing.dev < mix.dev);
+  for (const plan of plans) {
+    const shared = plan.load.find(worker => worker.id === 'generalist');
+    assert.ok(shared.dev + shared.qa <= 4 + 1e-7);
+  }
+  const archived = forecastProject(brief, opening, studio, '0-0-3');
+  const previous = archived.node.branches.find(branch => branch.action.id === '0-0-3').action;
+  assert.deepEqual([previous.dev, previous.qa], [4, 0]);
 });
 
 test('Срок, объём, загрузка и деньги влияют на закрытие первого заказа', () => {

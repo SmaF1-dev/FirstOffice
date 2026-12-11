@@ -20,11 +20,11 @@ function details(title, body) {
 
 function planDetails(plan) {
   const { model, load } = plan;
-  return `<p>На срочную правку и приёмку зарезервировано ${model.fixedDev} ч разработки и ${model.fixedQA} ч проверки.</p>
-    ${table(['Сотрудник', 'Разработка, ч', 'Проверка, ч', 'Анализ, ч', 'Свободно, ч'],
+  return `<p>На срочную правку и приёмку зарезервировано ${model.fixedDev} ч разработки и ${model.fixedQA} ч тестирования.</p>
+    ${table(['Сотрудник', 'Разработка, ч', 'Тестирование, ч', 'Анализ, ч', 'Свободно, ч'],
       load.map(row => [row.name, number(row.dev), number(row.qa), number(row.analysis), number(row.free)]))}
     <p>Границы выбранного плана: ${plan.binding.join(', ').toLowerCase() || 'нет активного ограничения'}.</p>
-    ${details('Ограничения для расчёта', table(['Ограничение', 'Разработка', 'Проверка', 'Предел'], model.limits.map(row =>
+    ${details('Ограничения для расчёта', table(['Ограничение', 'Разработка', 'Тестирование', 'Предел'], model.limits.map(row =>
       [row.title, number(row.a[0]), number(row.a[1]), number(row.max)])))}`;
 }
 
@@ -32,11 +32,11 @@ function treeNode(node, day) {
   if (!node.remaining || node.state.broke) return `<p>${outcomeText(node.value)}. Готово ${node.value.ready}, оплата ${money(node.value.payment)}, касса ${money(node.value.cash)}.</p>`;
   const current = bestBranch(node);
   const { dev, qa, cash, express } = node.state;
-  return `<p>Смена ${day}. Собрано ${number(dev)}, проверено ${number(qa)}, касса ${money(cash)}.
+  return `<p>Смена ${day}. Собрано ${number(dev)}, протестировано ${number(qa)}, касса ${money(cash)}.
     ${express ? `Осталось срочных правок: ${express}.` : ''}</p>
     <ul class="studio-branches">${node.branches.filter(branch => branch.action).map((branch, index) => {
     const plan = branch.action;
-    const label = `${plan.title} · ${number(plan.qa)} пров. · ${money(branch.child.state.cash)} после смены`;
+    const label = `${plan.title} · ${number(plan.qa)} протестировано · ${money(branch.child.state.cash)} после смены`;
     const detail = `<p>${outcomeText(branch.value)} к дедлайну. Касса ${money(branch.value.cash)}.</p>`;
     return `<li><details class="studio-details${branch === current ? ' recommended' : ''}" data-branch="${index}">
       <summary>${label}${branch === current ? ' · Выбор Беллмана' : ''}</summary>${detail}
@@ -50,7 +50,7 @@ export function analysisView({ node }, day, selectedPlan) {
   const reference = plans.filter(action => action.express === plan.express && action.accept === plan.accept)
     .reduce((best, candidate) => candidate.qa > best.qa ? candidate : best);
   const chart = { area: planGraph(plan), paths: [reference.trace, plan.trace] };
-  const result = item => `собрать ${number(item.dev)}, проверить ${number(item.qa)}`;
+  const result = item => `собрать ${number(item.dev)}, протестировать ${number(item.qa)}`;
   return `<section class="studio-simplex" aria-label="Симплекс">
       <div class="studio-chart-head"><h3>Симплекс</h3><button class="text-button" type="button" data-studio="replay-plot">Повторить анимацию</button></div>
       <label class="studio-chart-select">План игрока <select data-compare-plan>
@@ -64,7 +64,7 @@ export function analysisView({ node }, day, selectedPlan) {
           <span><i></i><strong>План игрока</strong> · ${result(plan)}</span>
         </figcaption>
       </figure>
-      <p>Внутри области хватает часов. Эталон проверяет максимум блоков при тех же условиях смены.</p>
+      <p>Внутри области хватает часов. Эталон тестирует максимум блоков при тех же условиях смены.</p>
     </section>
     ${details('Часы и загрузка', planDetails(plan))}
     ${details('Дерево Беллмана', `<p>Откройте ветку, чтобы увидеть продолжение и кассу к дедлайну.</p>
@@ -93,9 +93,9 @@ export function controlView(strategy, selectedPlan) {
   const selected = examples.find(example => example.id === strategy);
   const forecast = selected.next ?? selected;
   const shift = branch => number(branch.action.qa) + (branch.action.accept ? ' и приёмка' : '');
-  const html = `<p>Нужно сдать 6 блоков за две смены. Исходная команда даёт 6 ч разработки и 2 ч проверки.
-    Один блок требует 2 ч разработки и 1 ч проверки. В последнюю смену ещё 1 ч уходит на приёмку.
-    Дополнительный тестировщик даёт 2 ч проверки за смену.</p>
+  const html = `<p>Нужно сдать 6 блоков за две смены. Исходная команда даёт 6 ч разработки и 2 ч тестирования за смену.
+    Один блок требует 2 ч разработки и 1 ч тестирования. В последнюю смену ещё 1 ч уходит на приёмку.
+    Дополнительный тестировщик даёт 2 ч за смену.</p>
     ${table(['Решение', 'Смена 1', 'Смена 2', 'Готово', 'Касса'], examples.map(example => [
       example.title, ...example.route.map(shift), `${example.result.ready} из 6`, money(example.result.cash),
     ]))}
@@ -136,7 +136,7 @@ export function drawPlot(canvas, animated) {
       ctx.fillText(number(y), 3, toCanvas([0, y])[1] + 5);
     }
     ctx.fillText('Собрано, блоков', right - 133, height - 10);
-    ctx.fillText('Проверено, блоков', left + 6, top + 18);
+    ctx.fillText('Протестировано, блоков', left + 6, top + 18);
     path(area);
     ctx.closePath();
     ctx.fillStyle = '#b7d4be80';

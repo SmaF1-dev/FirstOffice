@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export async function checkStudioGame({ evaluate, clickAt, send, until, capture, viewport, checkEnding }) {
   const action = (name, value, scope = '') => clickAt(`${scope}[data-studio="${name}"]${value === undefined ? '' : `[data-value="${value}"]`}`);
@@ -18,21 +19,45 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     await inDialog('start');
     assert.equal((await state()).phase, 'intro');
     assert.equal((await state()).director, director);
-    const introScene = scene => until(() => evaluate(`document.querySelector("#app").dataset.introScene === "${scene}"`), scene);
+    const introScene = scene => until(() => evaluate(`document.querySelector("#app").dataset.introScene === "${scene}"`), scene, 16_000);
     await introScene('bed');
     if (fullIntro) {
       await capture('studio-bedroom');
       await introScene('dream');
+      const dreamStarted = performance.now();
       await capture('studio-dream');
       await introScene('forum');
+      assert.ok(performance.now() - dreamStarted > 8100);
       assert.equal(await evaluate('document.querySelectorAll(".studio-forum article").length'), 3);
       await until(() => evaluate('Number(getComputedStyle(document.querySelector("#office-outcome")).opacity) > .99'), 'форум открылся');
       await capture('studio-forum');
       await introScene('wake');
       assert.match(await evaluate('document.querySelector(".studio-thought").textContent'), /Сегодня открою студию/);
+      await introScene('savings');
+      assert.match(await evaluate('document.querySelector("#announcement").textContent'), /из ящика стола/);
+      await delay(3150);
+      await capture('studio-savings');
+      await introScene('depart');
+      assert.match(await evaluate('document.querySelector("#announcement").textContent'), /выходит из дома/);
+      await delay(2120);
+      await capture('studio-depart');
+      await introScene('purchase');
+      await until(() => evaluate('document.querySelector(".studio-purchase img")?.naturalWidth > 0'), 'иллюстрация покупки гаража');
+      assert.match(await evaluate('document.querySelector(".studio-purchase img").src'), /\/FirstOffice\/assets\/garage-purchase\.png$/);
+      assert.match(await evaluate('document.querySelector(".studio-purchase figcaption").textContent'), /\$675/);
+      await until(() => evaluate('Number(getComputedStyle(document.querySelector("#office-outcome")).opacity) > .99'), 'кадр покупки открылся');
+      await capture('studio-garage-purchase');
+      await viewport(390, 844);
+      assert.equal(await evaluate('getComputedStyle(document.querySelector(".workspace-heading")).visibility'), 'hidden');
+      assert.ok(await evaluate('document.querySelector(".studio-purchase img").getBoundingClientRect().width <= innerWidth'));
+      await capture('studio-garage-purchase-mobile');
+      await viewport(1280, 720);
+      await until(async () => (await state()).phase === 'office', 'переход в гараж после покупки');
+    } else {
+      await control();
     }
-    await control();
     assert.equal((await state()).phase, 'office');
+    assert.equal((await state()).cash, 675);
     assert.equal(await evaluate('document.querySelector("#office").dataset.level'), '1');
   }
 
@@ -56,7 +81,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     const accept = active.progress.left === 1;
     const wanted = `${Number(express)}-${Number(accept)}-0`;
     const pick = await evaluate(`(() => {
-      const options = [...document.querySelectorAll("#dialog [data-studio=choose-plan]")];
+      const options = [...document.querySelectorAll("#dialog [data-studio=choose-plan]:enabled")];
       return (options.find(item => item.dataset.value === "${wanted}") ?? options[0]).dataset.value;
     })()`);
     await inDialog('choose-plan', pick);
@@ -87,11 +112,19 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await capture('studio-garage');
   await project('fair');
   assert.doesNotMatch(await dialogText(), /ТЗ выполнено|Кассовый разрыв/);
+  const hourRows = () => evaluate('[...document.querySelectorAll(".studio-project-hours tbody tr")].map(row => [...row.cells].map(cell => cell.textContent))');
+  assert.deepEqual(await hourRows(), [['Разработка', '6 ч', '0 ч'], ['Тестирование', '4 ч', '0 ч']]);
   await inDialog('team');
   await person('hire', 'dev');
   await person('hire', 'qa');
   await inDialog('brief');
-  assert.match(await dialogText(), /Разработка\s+6 нормо-ч/);
+  assert.deepEqual(await hourRows(), [['Разработка', '6 ч', '12 ч'], ['Тестирование', '4 ч', '4 ч']]);
+  await inDialog('edit-brief', 'required/6');
+  await inDialog('edit-brief', 'deadline/3');
+  await inDialog('edit-brief', 'hours/8');
+  assert.deepEqual(await hourRows(), [['Разработка', '12 ч', '18 ч'], ['Тестирование', '7 ч', '6 ч']]);
+  await inDialog('edit-brief', 'required/3');
+  await inDialog('edit-brief', 'deadline/2');
   assert.match(await dialogText(), /Ещё одна смена\s+\+\$152/);
   await inDialog('edit-brief', 'hours/5');
   assert.match(await dialogText(), /Ещё час в каждой смене\s+\+\$18\/смена/);
@@ -101,6 +134,14 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await capture('studio-first-brief');
   await inDialog('sign');
   assert.equal(await evaluate('!!document.querySelector("#dialog [data-studio=analytics]")'), false);
+  assert.equal(await evaluate('document.querySelector("#dialog [data-studio=run]").disabled'), true);
+  assert.equal(await evaluate('document.querySelectorAll("#dialog [data-studio=choose-plan]").length'), 3);
+  assert.match(await evaluate('document.querySelector("#dialog [data-studio=choose-plan]:disabled").innerText'), /Нет собранных блоков/);
+  await inDialog('choose-plan', '0-0-3');
+  assert.equal(await evaluate('document.querySelector("#dialog [data-studio=run]").dataset.value'), '0-0-3');
+  assert.match(await dialogText(), /Только разработка/);
+  assert.match(await dialogText(), /Свободно 2 ч тестирования/);
+  await capture('studio-shift-specialists');
   await run();
   const first = await state();
   assert.equal(first.cash, 523);
@@ -108,6 +149,9 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await send('Page.reload', { ignoreCache: true });
   await ready();
   assert.deepEqual(await state(), first);
+  await clickAt('#board-pin');
+  assert.deepEqual(await hourRows(), [['Разработка', '0 ч', '6 ч'], ['Тестирование', '2 ч', '2 ч']]);
+  await inDialog('close');
   await control();
   assert.match(await dialogText(), /Осталось смен: 1/);
   await run();
@@ -145,6 +189,11 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('sign');
   assert.equal(await evaluate('document.querySelector("#dialog [data-studio=run]").disabled'), true);
   assert.doesNotMatch(await dialogText(), /Касса к дедлайну|Предложение Беллмана/);
+  assert.match(await dialogText(), /Больше разработки/);
+  assert.match(await dialogText(), /Больше тестирования/);
+  assert.match(await dialogText(), /Разработка \+.* к смешанному плану/);
+  assert.match(await dialogText(), /Тестирование \+.* к смешанному плану/);
+  await capture('studio-shift-shared');
   await inDialog('choose-plan', '0-0-1');
   await inDialog('analytics');
   await openView('analytics');

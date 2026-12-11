@@ -34,8 +34,9 @@ const browser = spawn(executable, ['--headless=new', '--remote-debugging-port=0'
   '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', 'about:blank'],
 { stdio: ['ignore', 'ignore', 'pipe'] });
 
-async function until(task, label) {
-  for (let i = 0; i < 100; i += 1) {
+async function until(task, label, timeout = 8000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
     const result = await task();
     if (result) return result;
     await delay(80);

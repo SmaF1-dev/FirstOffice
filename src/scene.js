@@ -92,7 +92,8 @@ function plant(mesh, x, y, z, size = 1) {
 
 function person(scene, x, y, z, palette, pose = {}) {
   const { skin, shirt, hair, id } = palette;
-  const { sitting = false, facing = 0, stride = 0, talking = false, typing = 0, size = 1, pitch = 0, carrying = false } = pose;
+  const { sitting = false, facing = 0, stride = 0, talking = false, typing = 0, size = 1, pitch = 0,
+    carrying = false, reaching = 0 } = pose;
   const mesh = new Mesh();
   const lift = sitting ? .88 : .83;
   const sway = stride ? Math.abs(stride) * .058 : 0;
@@ -108,11 +109,14 @@ function person(scene, x, y, z, palette, pose = {}) {
       mesh.box(hip, .028 + Math.max(0, step) * .10, .045 + step * .26, .22, .095, .28, '#e4dfc8');
     }
     const gesture = (talking && side > 0 ? .15 : 0) + typing * side * .055;
-    const reach = carrying ? .27 : sitting ? .21 : -.06 * step;
+    const reach = carrying ? .27 : sitting ? .21 : -.06 * step + (side < 0 ? reaching : 0);
     mesh.box(side * .28, lift + sway + gesture, reach, .145, .31, .19, shirt);
     mesh.box(side * .28, lift - .04 + sway + gesture, reach + (sitting ? .16 : .07), .14, .12, .19, skin);
   }
-  if (carrying) mesh.box(0, .86 + sway, .36, .44, .31, .29, '#b88d65');
+  if (carrying === 'savings') {
+    mesh.box(-.39, .82 + sway, .45, .42, .22, .06, '#e0b778');
+    mesh.box(-.39, .93 + sway, .45, .22, .024, .044, '#9ab686');
+  } else if (carrying) mesh.box(0, .86 + sway, .36, .44, .31, .29, '#b88d65');
   mesh.lathe(0, lift - .035 + sway, 0, [[0, .22], [.35, .27], [.45, .22]], shirt, 10, .72);
   mesh.box(0, lift + .38 + sway, 0, .15, .16, .15, skin);
   mesh.lathe(0, lift + .47 + sway, 0, [[0, .18], [.095, .26], [.34, .275], [.455, .21]], skin, 12, .94);
@@ -704,11 +708,24 @@ function software(canvas) {
   };
 }
 
-function introBedroom(director, progress, morning) {
+function introBedroom(director, scene, time) {
+  const morning = scene !== 'bed';
+  const atDesk = scene === 'savings';
+  const leaving = scene === 'depart';
+  const drawer = atDesk ? ease(clamp((time - 1050) / 420)) * (1 - ease(clamp((time - 1920) / 420))) : 0;
+  const door = leaving ? ease(clamp((time - 360) / 480)) : 0;
   const mesh = new Mesh();
   mesh.box(0, -.26, 0, 8.6, .26, 6.4, morning ? '#d2ab89' : '#69798a');
+  mesh.box(3.63, -.14, -3.41, 1.18, .14, .53, '#bba88f');
   const floorFaces = mesh.faces.length;
-  mesh.box(0, 0, -3.2, 8.6, 3.2, .14, morning ? '#cbd3bc' : '#4f6173');
+  const wall = morning ? '#cbd3bc' : '#4f6173';
+  mesh.box(-.66, 0, -3.2, 7.28, 3.2, .14, wall);
+  mesh.box(3.63, 2.39, -3.2, 1.32, .81, .14, wall);
+  mesh.box(3.63, 0, -3.71, 1.27, 2.39, .16, '#9d8c76');
+  mesh.box(3.63 - door * 1.34, .04, -3.20, 1.21, 2.29, .084, '#9b765b');
+  mesh.box(3.98 - door * 1.34, 1.02, -3.15, .12, .055, .061, '#ddc18d');
+  for (const x of [3.01, 4.25]) mesh.box(x, 0, -3.12, .09, 2.45, .12, '#a98d71');
+  mesh.box(3.63, 2.34, -3.12, 1.33, .10, .12, '#a98d71');
   mesh.box(-4.3, 0, 0, .14, 3.2, 6.4, morning ? '#ddd4bd' : '#66788a');
   mesh.box(-4.20, 1.24, -.82, .05, 1.55, 2.70, '#435568');
   mesh.box(-4.16, 1.35, -.82, .04, 1.31, 2.48, morning ? '#c6e0d9' : '#273a57', true);
@@ -725,6 +742,36 @@ function introBedroom(director, progress, morning) {
   mesh.lathe(-2.87, 1.14, -.95, [[0, .26], [.24, .12]], '#ead2a4', 10);
   workstation(mesh, 2.18, -1.99, 'studio', false, 1, !morning);
   chair(mesh, 2.18, -1.03);
+  mesh.box(2.78, .54, -1.98, .58, .38, .78, '#89694f');
+  const drawerZ = -1.65 + drawer * .48;
+  mesh.box(2.78, .73, drawerZ - .17, .50, .045, .36, '#ba956c');
+  mesh.box(2.78, .72, drawerZ + .06, .53, .21, .078, '#ae825d');
+  mesh.box(2.78, .82, drawerZ + .117, .17, .034, .043, '#ead2a4');
+  const hasSavings = leaving || (atDesk && time >= 1760);
+  if (drawer > .3 && !hasSavings) {
+    mesh.box(2.78, .78, drawerZ - .08, .30, .055, .18, '#e0b778');
+    mesh.box(2.79, .835, drawerZ - .11, .16, .01, .10, '#9ab686');
+  }
+  if (atDesk) {
+    const across = clamp(time / 740), approach = clamp((time - 740) / 380);
+    const x = -.63 + 3.41 * across;
+    const z = 1.13 - .63 * across - 1.22 * approach;
+    person(mesh, x, .025, z, director, {
+      facing: time < 740 ? Math.atan2(3.41, -.63) : Math.PI,
+      stride: approach < 1 ? Math.sin(time / 48) * .68 : 0, reaching: hasSavings ? 0 : drawer * .37,
+      carrying: hasSavings && 'savings',
+    });
+    return { mesh, floorFaces };
+  }
+  if (leaving) {
+    const across = clamp(time / 410), exit = clamp((time - 490) / 920);
+    if (exit < 1) person(mesh, 2.78 + .85 * across, .025, -.72 - 2.80 * exit, director, {
+      facing: time < 410 ? Math.PI / 2 : Math.PI,
+      stride: Math.sin(time / 48) * .64, carrying: 'savings',
+    });
+    return { mesh, floorFaces };
+  }
+  const progress = clamp(time / 950);
   const lying = morning ? 1 - ease(progress) : ease(progress);
   person(mesh, -.63 - .97 * lying, .04 + .83 * lying, 1.13 - .32 * lying, director, { pitch: -Math.PI / 2 * lying });
   return { mesh, floorFaces };
@@ -817,12 +864,18 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       canvas.height = Math.round(height * ratio);
     }
     if (settings.introScene) {
+      if (settings.introScene === 'purchase') return;
       const dreaming = ['dream', 'forum'].includes(settings.introScene);
-      const moment = settings.animated ? time : 940;
+      const { introScene, director } = settings;
+      const still = introScene === 'savings' ? 1990 : introScene === 'depart' ? 1190 : 950;
+      const moment = settings.animated ? time / settings.introTempo : still;
       const scene = dreaming ? introDream(settings.director, moment)
-        : introBedroom(settings.director, Math.min(1, moment / 950), settings.introScene === 'wake');
-      const zoom = Math.min(width / (dreaming ? 27.1 : 11.1), height / (dreaming ? 18.9 : 9.2));
-      drawMesh(scene.mesh.faces, width, height, zoom, [0, -height * .075], ratio, scene.floorFaces);
+        : introBedroom(director, introScene, moment);
+      const focus = introScene === 'savings' ? ease(clamp((moment - 740) / 620)) : 0;
+      const drawer = [2.78, .95, -1.32];
+      const zoom = Math.min(width / (dreaming ? 27.1 : 11.1), height / (dreaming ? 18.9 : 9.2)) * (1 + .28 * focus);
+      const center = [-dot(drawer, X) * zoom * focus, -height * .075 - dot(drawer, Y) * zoom * focus];
+      drawMesh(scene.mesh.faces, width, height, zoom, center, ratio, scene.floorFaces);
       speech.hidden = true;
       return;
     }
@@ -869,7 +922,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       const lines = [
         ['Первая задача готова!', 'Проверю перед сдачей.', 'Сверим план.', 'Собрал материалы.'],
         ['Нашёл, что поправить.', 'Сверяю часы.', 'Посмотри на этот вариант.', 'Готово.', 'Заберу эту задачу.'],
-        ['Закончил работу.', 'Проверка готова!', 'Можно отправлять.', 'Отправляю заказ.', 'Сохраняю отчёт.'],
+        ['Закончил работу.', 'Тестирование завершено!', 'Можно отправлять.', 'Отправляю заказ.', 'Сохраняю отчёт.'],
       ];
       speech.textContent = lines[(settings.state?.index ?? 0) % 3][speaker];
     }

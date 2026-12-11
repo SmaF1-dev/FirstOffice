@@ -6,10 +6,12 @@ const clean = value => Math.round(value * 1e9) / 1e9;
 export const completeBlocks = value => Math.floor(value + epsilon);
 export const rushPayment = brief => brief.expressPayment ?? 225;
 const targetOf = brief => brief.required + Number(brief.extra);
-const priorities = [
-  { title: 'Проверить сборку', weights: [1, 8] },
-  { title: 'Собрать новые блоки', weights: [8, 1] },
-  { title: 'Распределить часы', weights: [1, 1] },
+const planModes = [
+  { weights: [1, 8] },
+  { weights: [8, 1] },
+  { weights: [1, 1] },
+  { weights: [1, 0], cap: { a: [0, 1], max: 0 } },
+  { weights: [0, 1], cap: { a: [1, 0], max: 0 } },
 ];
 
 export function shiftResources(studio, hours) {
@@ -17,15 +19,32 @@ export function shiftResources(studio, hours) {
     ...worker, time: Math.min(hours, worker.hours), assigned: studio.assigned.includes(worker.id),
   }));
   const capacity = { dev: 0, qa: 0, shared: 0, analysis: 0 };
-  for (const worker of people) if (worker.assigned) capacity[worker.skill] += worker.time * worker.rate;
+  const scheduled = { ...capacity };
+  for (const worker of people) {
+    if (!worker.assigned) continue;
+    scheduled[worker.skill] += worker.time;
+    capacity[worker.skill] += worker.time * worker.rate;
+  }
   const wages = people.reduce((sum, worker) => sum + worker.time * worker.wage, 0);
   const office = offices[studio.office];
-  return { people, ...capacity, wages, rent: office.rent, cost: wages + office.rent, bench: office.qa + Number(studio.bench) * bench.qa };
+  return { people, ...capacity, scheduled, wages, rent: office.rent, cost: wages + office.rent,
+    bench: office.qa + Number(studio.bench) * bench.qa };
 }
 
 export const initialProgress = (brief, cash) => ({
   left: brief.deadline, dev: 0, qa: 0, cash, accepted: false, express: brief.express, broke: false,
 });
+
+export function projectHours(brief, progress, resources) {
+  const shifts = progress?.left ?? brief.deadline;
+  const { scheduled } = resources;
+  return {
+    dev: { required: clean(Math.max(0, targetOf(brief) - (progress?.dev ?? 0)) * brief.dev), available: scheduled.dev * shifts },
+    qa: { required: clean(Math.max(0, targetOf(brief) - (progress?.qa ?? 0)) * brief.qa + brief.acceptance), available: scheduled.qa * shifts },
+    shared: scheduled.shared * shifts,
+    speedBonus: clean((resources.dev - scheduled.dev) * shifts),
+  };
+}
 
 function modelFor(brief, progress, resources, accept, express) {
   const { dev, qa } = brief;
@@ -36,12 +55,12 @@ function modelFor(brief, progress, resources, accept, express) {
     limit('Часы разработки', [dev, 0], resources.dev + resources.shared - fixedDev),
     limit('Часы тестирования', [0, qa], resources.qa + resources.shared - fixedQA),
     limit('Общие часы команды', [dev, qa], resources.dev + resources.qa + resources.shared - fixedDev - fixedQA),
-    limit('Стенд для проверки', [0, qa], resources.bench - fixedQA),
+    limit('Стенд для тестирования', [0, qa], resources.bench - fixedQA),
     limit('Осталось разработать', [1, 0], targetOf(brief) - progress.dev),
-    limit('Осталось проверить', [0, 1], targetOf(brief) - progress.qa),
-    limit('Проверка только после разработки', [-1, 1], progress.dev - progress.qa),
+    limit('Осталось протестировать', [0, 1], targetOf(brief) - progress.qa),
+    limit('Тестирование только после разработки', [-1, 1], progress.dev - progress.qa),
     limit('Разработка от нуля', [-1, 0], 0),
-    limit('Проверка от нуля', [0, -1], 0),
+    limit('Тестирование от нуля', [0, -1], 0),
   ];
   if (limits.some(row => row.max < -epsilon)) return null;
   return { limits, fixedDev, fixedQA };
@@ -67,7 +86,36 @@ function allocateHours(resources, demandDev, demandQA) {
   });
 }
 
-export function shiftPlans(brief, progress, resources) {
+function solveOption(model, index, mode, title, balancedCap) {
+  const { weights, cap = balancedCap } = planModes[index] ?? planModes[0];
+  const trace = [];
+  const limits = cap ? [...model.limits, cap] : model.limits;
+  const { point } = solveSimplex({ limits, margin: weights }, trace);
+  const [dev, qa] = point.map(clean);
+  return { index, mode, title, trace, dev, qa };
+}
+
+function shiftOptions(model, recordedIndex) {
+  const testing = solveOption(model, 0, 'qa', 'Больше тестирования');
+  const development = solveOption(model, 1, 'dev', 'Больше разработки');
+  const tradeoff = development.dev > testing.dev + epsilon && testing.qa > development.qa + epsilon;
+  if (!tradeoff) {
+    testing.mode = testing.dev && testing.qa ? 'both' : testing.dev ? 'dev' : testing.qa ? 'qa' : null;
+    testing.title = testing.mode === 'both' ? 'Разработка и тестирование'
+      : testing.mode === 'dev' ? 'Только разработка' : testing.mode === 'qa' ? 'Только тестирование' : 'Без работ по блокам';
+  }
+  const alternatives = tradeoff
+    ? [development, solveOption(model, 5, 'both', 'Разработка и тестирование',
+      { a: [-1, 0], max: -(development.dev + testing.dev) / 2 })]
+    : [solveOption(model, 3, 'dev', 'Только разработка'), solveOption(model, 4, 'qa', 'Только тестирование')];
+  const options = [testing, ...alternatives.filter(option => option.dev || option.qa)];
+  if (planModes[recordedIndex] && !options.some(option => option.index === recordedIndex)) {
+    options.push(solveOption(model, recordedIndex, null, 'План сыгранной смены'));
+  }
+  return options;
+}
+
+export function shiftPlans(brief, progress, resources, recordedPlanId) {
   const orders = progress.express ? [false, true] : [false];
   const reviews = progress.left === 1 ? [true, false] : [false];
   const plans = [];
@@ -76,21 +124,20 @@ export function shiftPlans(brief, progress, resources) {
       const model = modelFor(brief, progress, resources, accept, express);
       if (!model) continue;
       const seen = new Set();
-      for (const [index, priority] of priorities.entries()) {
-        const trace = [];
-        const { point } = solveSimplex({ ...model, margin: priority.weights }, trace);
-        const [dev, qa] = point.map(clean);
+      const prefix = [Number(express), Number(accept)].join('-') + '-';
+      const recordedIndex = recordedPlanId?.startsWith(prefix) ? Number(recordedPlanId.slice(prefix.length)) : -1;
+      for (const { index, mode, title: focus, trace, dev, qa } of shiftOptions(model, recordedIndex)) {
         const key = [dev, qa].join('/');
-        if (seen.has(key)) continue;
+        if (seen.has(key) && index !== recordedIndex) continue;
         seen.add(key);
         const developed = progress.dev + dev;
         const tested = progress.qa + qa;
         // Final review can accept a partial delivery, but only after its tested blocks form a build.
         if (accept && completeBlocks(tested) < 1) continue;
-        const title = express ? 'Срочная правка: ' + priority.title.toLowerCase() : priority.title;
+        const title = express ? (dev || qa ? 'Срочная правка: ' + focus.toLowerCase() : 'Срочная правка') : focus;
         const binding = model.limits.slice(0, -2).filter(({ a, max }) => Math.abs(max - a[0] * dev - a[1] * qa) <= 2 * epsilon);
         plans.push({
-          id: [Number(express), Number(accept), index].join('-'), title: title + (accept ? ' и приёмка' : ''),
+          id: prefix + index, mode, title: title + (accept ? ' и приёмка' : ''),
           dev, qa, ready: completeBlocks(tested) - completeBlocks(progress.qa), developed: clean(developed), tested: clean(tested),
           accept, express, income: express ? rushPayment(brief) : 0, cost: resources.cost, wages: resources.wages, rent: resources.rent,
           binding: binding.map(row => row.title), model, trace,
@@ -142,14 +189,14 @@ export function bestBranch(node) {
   return node.branches.find(branch => branch.value === node.value);
 }
 
-export function forecastProject(brief, start, studio) {
+export function forecastProject(brief, start, studio, recordedPlanId) {
   const resources = shiftResources(studio, brief.hours);
   const cache = new Map();
   const node = bellman(start, start.left,
     state => {
       if (state.broke) return [null];
       const key = [state.left, state.dev, state.qa, state.express].join('/');
-      if (!cache.has(key)) cache.set(key, shiftPlans(brief, state, resources));
+      if (!cache.has(key)) cache.set(key, shiftPlans(brief, state, resources, state === start ? recordedPlanId : undefined));
       return cache.get(key);
     },
     (state, plan) => plan ? advanceShift(brief, state, plan) : { state },

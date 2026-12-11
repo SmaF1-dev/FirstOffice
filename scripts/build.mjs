@@ -6,7 +6,7 @@ await copyFile('index.html', 'dist/index.html');
 for (const name of await readdir('src')) {
   if (/^[a-z\d-]+\.(js|css)$/.test(name)) await copyFile(`src/${name}`, `dist/src/${name}`);
 }
-for (const name of ['paper.png', 'confirm.wav', 'rubik.ttf', 'rubik-ofl.txt']) {
+for (const name of ['paper.png', 'confirm.wav', 'rubik.ttf', 'rubik-ofl.txt', 'garage-purchase.png']) {
   await copyFile(`assets/${name}`, `dist/assets/${name}`);
 }
 await mkdir('dist/assets/ending-scenes', { recursive: true });
