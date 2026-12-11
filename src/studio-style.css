@@ -1,0 +1,134 @@
+.studio-ui .metrics { grid-template-columns: minmax(110px, max-content); }
+.studio-ui .topbar { grid-template-columns: 1fr auto; }
+.studio-ui #archive-pin { max-width: 115px; }
+.studio-ui.studio-intro .top-tools, .studio-ui.studio-intro .footer, .studio-ui.studio-intro .office-caption { visibility: hidden; }
+.studio-ui.studio-intro .workspace-heading h1 { font-size: clamp(25px, 3.2vw, 44px); }
+.studio-ui.studio-intro #office-outcome:not(:empty) {
+  bottom: clamp(94px, 16vh, 156px);
+  max-width: min(460px, calc(100vw - 34px));
+  padding: 0;
+  overflow: hidden;
+  background: #f9fbf4;
+  box-shadow: 0 18px 50px #19332c45;
+}
+.studio-ui.studio-intro:not(.no-motion) #office-outcome:not(:empty) { animation: studio-caption 450ms ease both; }
+.studio-ui[data-intro-scene="wake"]:not(.no-motion) .studio-thought { animation: studio-caption 450ms ease 550ms both; }
+@keyframes studio-caption {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.studio-forum header { display: grid; gap: 5px; background: #304e46; color: #f8f6e8; padding: 13px 15px; }
+.studio-forum header span { font-size: 12px; }
+.studio-forum header strong { font-size: clamp(16px, 4vw, 20px); }
+.studio-forum article { display: flex; padding: 12px 15px; align-items: flex-start; gap: 9px; }
+.studio-forum article + article { border-top: 1px solid #e1e9db; }
+.studio-forum article > span {
+  display: grid; place-items: center; flex: 0 0 26px; height: 26px; border-radius: 50%;
+  background: #dce8df; color: #2b594c; font-size: 12px; font-weight: 700;
+}
+.studio-ui #office-outcome :is(.studio-forum p, .studio-thought) { font-size: 14px; line-height: 1.4; }
+.studio-ui #office-outcome .studio-thought { padding: 12px 15px; margin: 0; }
+.studio-thought strong { display: block; margin-bottom: 4px; }
+.studio-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(740px, calc(100% - 24px));
+  max-width: none;
+}
+.studio-dialog .dialog-foot { flex-wrap: wrap; }
+.studio-dialog .dialog-body { overflow-wrap: anywhere; }
+.studio-dialog .icon-button { flex: 0 0 auto; }
+.studio-dialog .dialog-body > p.studio-meta, .studio-meta { color: #536e5c; font-size: 12px; }
+.studio-cards, .studio-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.studio-cards article, .studio-facts > div {
+  display: grid;
+  align-content: start;
+  align-items: start;
+  justify-items: start;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #dce6d7;
+  border-radius: 9px;
+  background: #f5f8ee;
+}
+.studio-cards h3 { margin: 0; font-size: 17px; }
+.studio-cards p, .studio-callout p, .studio-details p {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.studio-facts small, .studio-cards .simple-choice span { color: #506857; font-size: 12px; }
+.studio-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.studio-facts:has(> :nth-child(5)) { grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr)); }
+.studio-facts strong { font-variant-numeric: tabular-nums; }
+.studio-hours {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.studio-hours > div { padding: 7px 10px; background: #eaf1e6; border-radius: 7px; }
+.studio-hours dt { font-size: 11px; color: #496555; }
+.studio-hours dd { margin: 3px 0 0; font-size: 13px; font-weight: 650; }
+.studio-costs > p { font-size: 13px; }
+.studio-form, .studio-actions, .studio-field > div {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.studio-form { margin: 10px 0 13px; gap: 10px; }
+.studio-form button { min-width: 44px; }
+.studio-field { border: 0; min-width: 0; padding: 0; margin: 0; }
+.studio-field legend { margin-bottom: 4px; font-size: 12px; font-weight: 650; color: #496555; }
+.studio-dialog .secondary[aria-pressed="true"] { border-color: #7a9a7f; background: #e2eedf; }
+.studio-callout {
+  margin: 8px 0;
+  padding: 9px 12px;
+  border-left: 3px solid #6c9075;
+  border-radius: 7px;
+  background: #eaf2e5;
+}
+.studio-callout p + p { margin-top: 5px; }
+.studio-risk { background: #f6ede1; border-color: #b68251; }
+.studio-details {
+  padding: 7px 10px;
+  margin-top: 8px;
+  border: 1px solid #dce6d7;
+  border-radius: 8px;
+  background: #f7f9f2;
+}
+.studio-details[open] > summary { margin-bottom: 7px; }
+.studio-details summary { color: #3b604b; font-size: 13px; font-weight: 650; cursor: pointer; }
+.studio-details.recommended { border-color: #89a88a; }
+.studio-branches, .studio-archive { list-style: none; padding: 0; margin: 7px 0; }
+.studio-branches { padding-left: 8px; border-left: 1px solid #b2c8b3; }
+.studio-archive li + li { margin-top: 5px; }
+.studio-archive button { white-space: normal; text-align: left; }
+.studio-table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 12px; }
+.studio-table td, .studio-table th { padding: 5px 7px; text-align: left; border-bottom: 1px solid #dce6d7; }
+.studio-table th { background: #eaf2e5; }
+.studio-plot { margin: 8px 0; }
+.studio-plot canvas { display: block; width: min(100%, 650px); height: auto; }
+.studio-plot figcaption { margin-top: 5px; color: #486756; font-size: 12px; }
+.studio-chart-head, .studio-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.studio-chart-head { justify-content: space-between; }
+.studio-chart-head h3 { font-size: 18px; }
+.studio-legend i { width: 10px; height: 10px; display: inline-block; margin-right: 5px; border-radius: 50%; background: #217367; }
+.studio-legend span + span i { background: #aa581b; }
+.studio-simplex > p { font-size: 13px; margin: 8px 0 12px; }
+.studio-chart-select { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.studio-chart-select select {
+  max-width: 100%; padding: 5px; font: inherit; color: #294d3f; background: #f7faf1; border: 1px solid #9fae9b; border-radius: 6px;
+}
+@media (max-width: 620px) {
+  .studio-ui .workspace-heading { top: 74px; }
+  .studio-ui .office-caption { bottom: 128px; }
+  .studio-ui .metrics { bottom: 82px; }
+  .studio-dialog button { max-width: 100%; white-space: normal; }
+  .studio-facts, .studio-facts:has(> :nth-child(5)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

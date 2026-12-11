@@ -40,12 +40,13 @@ export function simplexDirections(model, point, includeNonImproving = false) {
     });
 }
 
-export function solveSimplex(model) {
+export function solveSimplex(model, trace) {
   const polygon = vertices(model);
   if (!polygon.length) return null;
   let point = polygon.find(vertex => samePoint(vertex, [0, 0])) ?? polygon[0];
   const seen = new Set();
   while (true) {
+    trace?.push(point);
     seen.add(point.join(','));
     const options = simplexDirections(model, point).filter(option => !seen.has(option.next.join(',')));
     options.sort((a, b) => marginAt(model, b.next) - marginAt(model, a.next) || a.next[0] - b.next[0] || a.next[1] - b.next[1]);
@@ -67,7 +68,7 @@ export function bestInteger(model, demand) {
   return best;
 }
 
-export function bellman(start, horizon, actions, transition, key, valueOf = state => state.cash) {
+export function bellman(start, horizon, actions, transition, key, valueOf = state => state.cash, compare = (a, b) => a - b) {
   const memo = new Map();
   function visit(state, remaining) {
     const id = `${remaining}:${key(state)}`;
@@ -82,8 +83,9 @@ export function bellman(start, horizon, actions, transition, key, valueOf = stat
       const child = outcome.state ? visit(outcome.state, remaining - 1) : null;
       return { action, outcome, child, value: child?.value ?? null };
     });
-    const viable = branches.filter(branch => branch.value !== null);
-    const value = viable.length ? Math.max(...viable.map(branch => branch.value)) : null;
+    const best = branches.reduce((best, branch) =>
+      branch.value !== null && (!best || compare(branch.value, best.value) > 0) ? branch : best, null);
+    const value = best?.value ?? null;
     const node = { id, state, remaining, value, branches };
     memo.set(id, node);
     return node;

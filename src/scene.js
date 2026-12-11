@@ -423,14 +423,17 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
   const mesh = new Mesh();
   const marketWalls = { city: '#c2d6cf', region: '#ded0b9', home: '#bfc9e1', world: '#abc7c1' };
   const off = closing !== null && closing > .18;
-  const wall = marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
+  const garage = state?.market === 'garage';
+  const wall = garage ? '#c6c8b7' : marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
   const level = Math.min(3, state?.level ?? 1);
+  const desksShown = state?.workstations ?? 4;
   const extension = [0, 1.5, 3.35][level - 1];
   const width = 9.6 + extension, offset = extension / 2;
   mesh.box(offset, -.40, 0, width, .39, 7.08, '#718577');
   mesh.box(offset, -.16, 0, width + .05, .115, 7.12, '#a6a887');
   mesh.box(offset, -.055, 0, width, .055, 7.08, '#e3b286');
-  const planks = level === 3 ? ['#c4aa87', '#ccb18b', '#bea17c', '#d0b99b', '#c3ab91']
+  const planks = garage ? ['#afa99a', '#b6b0a1', '#ada898', '#b1aa9b', '#b8b2a1']
+    : level === 3 ? ['#c4aa87', '#ccb18b', '#bea17c', '#d0b99b', '#c3ab91']
     : ['#e7b888', '#eaba8c', '#e4b381', '#efc292', '#e1ae80'];
   for (let row = 0; row < 20; row += 1) {
     const z = -3.4 + row * .35;
@@ -497,7 +500,13 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
     mesh.box(-.25, 1.08, -3.12, 3.64, .064, .19, '#9b9f82');
   });
 
-  mesh.reveal([3.43, 0, -2.85], appear(.16, .43), () => {
+  if (garage) {
+    mesh.box(3.43, .04, -3.30, 2.26, 2.70, .12, '#7b8880');
+    for (let i = 0; i < 13; i += 1) {
+      mesh.box(3.43, .11 + i * .193, -3.21, 2.03, .178, .10, i % 2 ? '#aeb8ac' : '#b5c0b3');
+    }
+    mesh.box(3.43, .49, -3.14, .28, .065, .05, '#5e6f67');
+  } else mesh.reveal([3.43, 0, -2.85], appear(.16, .43), () => {
     const rack = variant === 'studio' ? '#ad8059' : '#5a7774';
     mesh.box(3.43, .04, -2.91, 1.77, 2.62, .68, rack);
     for (let i = 0; i < 3; i += 1) {
@@ -535,11 +544,11 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
     mesh.reveal([x, 0, z], appear(.31, .46), () => plant(mesh, x, .03, z, size));
   }
 
-  for (const [i, [x, z]] of desks.slice(0, 2).entries()) {
+  for (const [i, [x, z]] of desks.slice(0, Math.min(2, desksShown)).entries()) {
     mesh.reveal([x, 0, z], appear(i * .08, .37), () =>
       workstation(mesh, x, z, variant, true, appear(.32 + i * .10, .35), off, outcome));
   }
-  mesh.reveal([-1.70, .625, 2.05], appear(.39, .38), () => {
+  if (!garage) mesh.reveal([-1.70, .625, 2.05], appear(.39, .38), () => {
     const pendingEvent = state?.phase === 'event';
     mesh.box(-1.70, .625, 2.05, .46, .035, .30, '#424e51');
     mesh.box(-1.70, .65, 1.92, .46, .27, .07, '#424e51');
@@ -557,14 +566,16 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
     mesh.box(6.79, 1.26, -3.28, 1.72, 1.6, .08, '#6d8c85');
     mesh.box(6.79, 1.31, -3.23, 1.57, 1.49, .04, '#cfe8e4');
     mesh.box(6.79, 1.31, -3.20, .055, 1.49, .04, '#6d8c85');
-    workstation(mesh, ...desks[3], variant, true, 1, off);
-    chair(mesh, ...seats[3]);
+    if (desksShown >= 4) {
+      workstation(mesh, ...desks[3], variant, true, 1, off);
+      chair(mesh, ...seats[3]);
+    }
     const [x, z] = poses[4].position;
     if (!poses[4].hidden) person(mesh, x, .025, z, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }, poses[4]);
   }
   const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
   const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
-  for (const [i, [x, z]] of seats.slice(0, 2).entries()) {
+  for (const [i, [x, z]] of seats.slice(0, Math.min(2, desksShown)).entries()) {
     mesh.reveal([x, 0, z], appear(.19 + i * .10, .34), () => chair(mesh, x, z));
   }
   if (!prologue) contact(mesh, .12, -1.77, .39, .29);
@@ -576,7 +587,7 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
     }
   }
 
-  if (state?.level >= 2) {
+  if (state?.level >= 2 && desksShown >= 3) {
     workstation(mesh, ...desks[2], variant, false, 1, off);
     chair(mesh, ...seats[2]);
     const [x, z] = poses[3].position;
@@ -693,6 +704,87 @@ function software(canvas) {
   };
 }
 
+function introBedroom(director, progress, morning) {
+  const mesh = new Mesh();
+  mesh.box(0, -.26, 0, 8.6, .26, 6.4, morning ? '#d2ab89' : '#69798a');
+  const floorFaces = mesh.faces.length;
+  mesh.box(0, 0, -3.2, 8.6, 3.2, .14, morning ? '#cbd3bc' : '#4f6173');
+  mesh.box(-4.3, 0, 0, .14, 3.2, 6.4, morning ? '#ddd4bd' : '#66788a');
+  mesh.box(-4.20, 1.24, -.82, .05, 1.55, 2.70, '#435568');
+  mesh.box(-4.16, 1.35, -.82, .04, 1.31, 2.48, morning ? '#c6e0d9' : '#273a57', true);
+  mesh.box(-4.12, 1.29, -.82, .12, 1.46, .06, '#c6c3a9');
+  if (!morning) mesh.box(-4.13, 2.13, -1.31, .035, .29, .30, '#f3e5b7', true);
+  mesh.box(-1.6, .02, .10, 2.6, .04, 4.2, morning ? '#d9c997' : '#7b879b');
+  mesh.box(-1.6, .14, .02, 1.54, .41, 2.96, '#9a745b');
+  mesh.box(-1.6, .55, .02, 1.52, .17, 2.92, '#e1deca');
+  mesh.box(-1.6, .15, -1.47, 1.71, .98, .14, '#9a745b');
+  mesh.box(-1.6, .72, -1.07, 1.12, .15, .55, morning ? '#f0e9ce' : '#c9cbd7');
+  mesh.box(-1.6, .72, .42, 1.55, .095, 2.01, morning ? '#869e82' : '#688594');
+  mesh.box(-2.87, .04, -.95, .63, .73, .65, '#9a745b');
+  mesh.box(-2.87, .78, -.95, .06, .53, .06, '#66736a');
+  mesh.lathe(-2.87, 1.14, -.95, [[0, .26], [.24, .12]], '#ead2a4', 10);
+  workstation(mesh, 2.18, -1.99, 'studio', false, 1, !morning);
+  chair(mesh, 2.18, -1.03);
+  const lying = morning ? 1 - ease(progress) : ease(progress);
+  person(mesh, -.63 - .97 * lying, .04 + .83 * lying, 1.13 - .32 * lying, director, { pitch: -Math.PI / 2 * lying });
+  return { mesh, floorFaces };
+}
+
+const dreamCrew = [
+  { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' },
+  { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' },
+  { skin: '#a96f58', shirt: '#7792a5', hair: '#362d2b' },
+  { skin: '#dca48b', shirt: '#b79364', hair: '#574431' },
+];
+
+function introDream(director, time) {
+  const mesh = new Mesh();
+  mesh.box(0, -.35, 0, 21.7, .35, 12.9, '#bda487');
+  for (let row = 0; row < 17; row += 1) {
+    mesh.box(0, 0, -6.11 + row * .76, 21.6, .02, .745, row % 2 ? '#dbba96' : '#e5c4a0');
+  }
+  const floorFaces = mesh.faces.length;
+  mesh.box(0, 0, -6.44, 21.7, 3.8, .18, '#b6c8b7');
+  mesh.box(-10.83, 0, 0, .18, 3.8, 12.9, '#dbe4c8');
+  for (let i = 0; i < 7; i += 1) {
+    const z = -5.3 + i * 1.65;
+    mesh.box(-10.72, 1.12, z, .08, 2.3, 1.54, '#f1ead6');
+    mesh.box(-10.66, 1.27, z, .05, 1.99, 1.35, '#a0cbcb', true);
+  }
+  mesh.box(6.7, 1.02, -6.29, 6.42, 2.55, .18, '#486962');
+  mesh.box(6.7, 1.20, -6.18, 6.10, 2.18, .07, '#8dbec2', true);
+  for (const [i, x] of [4.8, 6.05, 8.25].entries()) {
+    mesh.box(x, 1.81 + i % 2 * .63, -6.13, 1.28, .31, .04, '#779c6b', true);
+    mesh.box(x, 1.51 + i % 2 * .63, -6.13, .69, .31, .04, '#d8b484', true);
+  }
+  const parcel = (time / 1500) % 1;
+  mesh.box(4.4 + parcel * 4.35, 2.59 + Math.sin(parcel * Math.PI) * .45, -6.09, .27, .16, .04, '#fff0bd', true);
+  for (const [row, z] of [-4.3, -.56, 3.39].entries()) {
+    for (const [column, x] of [-8.7, -6.21, -3.72, -1.23].entries()) {
+      const palette = dreamCrew[(row + column) % dreamCrew.length];
+      workstation(mesh, x, z, 'studio', column % 2 === 0);
+      chair(mesh, x, z + .92);
+      person(mesh, x, .025, z + .92, palette, { facing: Math.PI, sitting: true, typing: Math.sin(time / 95 + row + column) });
+    }
+  }
+  mesh.box(6.65, .025, 1.54, 6.55, .033, 6.05, '#a7c5ad');
+  mesh.box(6.65, .03, 1.52, 4.4, 1.02, 1.52, '#946c51');
+  mesh.box(6.65, 1.04, 1.52, 4.85, .14, 1.95, '#bd946e');
+  for (const [i, x] of [5.06, 6.66, 8.26].entries()) {
+    chair(mesh, x, 3.02);
+    person(mesh, x, .025, 3.02, dreamCrew[i], { sitting: true, facing: Math.PI, talking: Math.sin(time / 420 + i) > .3 });
+    mesh.box(x, 1.20, 1.80, .55, .03, .44, '#f3edc6');
+  }
+  for (const [i, z] of [-3.21, 1.60, 5.35].entries()) {
+    const wave = time / 665 + i * 1.6;
+    person(mesh, 1.4 + Math.sin(wave) * 1.69, .025, z, dreamCrew[(i + 1) % dreamCrew.length],
+      { facing: Math.sign(Math.cos(wave)) * Math.PI / 2, stride: Math.sin(time / 105 + i) * .68, carrying: i === 1 });
+  }
+  person(mesh, 6.67, .025, -3.93, director, { facing: .25, talking: Math.sin(time / 330) > .3 });
+  for (const [x, z] of [[-9.83, 4.6], [9.62, -3.8], [9.78, 4.98]]) plant(mesh, x, .035, z, 1.65);
+  return { mesh, floorFaces };
+}
+
 export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
@@ -724,6 +816,16 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
     }
+    if (settings.introScene) {
+      const dreaming = ['dream', 'forum'].includes(settings.introScene);
+      const moment = settings.animated ? time : 940;
+      const scene = dreaming ? introDream(settings.director, moment)
+        : introBedroom(settings.director, Math.min(1, moment / 950), settings.introScene === 'wake');
+      const zoom = Math.min(width / (dreaming ? 27.1 : 11.1), height / (dreaming ? 18.9 : 9.2));
+      drawMesh(scene.mesh.faces, width, height, zoom, [0, -height * .075], ratio, scene.floorFaces);
+      speech.hidden = true;
+      return;
+    }
     const expansion = Math.max(0, Math.min(3, settings.state?.level ?? 1) - 1);
     const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35));
     const center = [-width * .005, -height * .12];
@@ -734,6 +836,9 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     if (prologue?.pose) poses[2] = prologue.pose;
     if (closing !== null) for (let worker = 0; worker < poses.length; worker += 1) {
       poses[worker] = departurePose(worker, closing, stationPosition(location)) ?? poses[worker];
+    }
+    if (settings.state?.staffCount !== undefined) {
+      [0, 1, 3, 4].slice(settings.state.staffCount).forEach(worker => { poses[worker].hidden = true; });
     }
     const { mesh, shopAnchor, floorFaces } = room(settings.scenario, settings.director, settings.state, poses, openWindow, tokenShop,
       prologue?.pose ? prologue : null, closing, outcome);
@@ -754,7 +859,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       return;
     }
     const staffCount = expansion + 3;
-    const speaker = poses.slice(0, staffCount).findIndex(pose => pose.talking);
+    const speaker = poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden);
     speech.hidden = speaker < 0;
     if (speaker >= 0) {
       const [x, z] = poses[speaker].position;
@@ -779,12 +884,14 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
   }
   new ResizeObserver(() => draw()).observe(canvas);
   const refresh = update => {
+    if (settings?.introScene !== update.introScene) started = null;
     settings = update;
     cancelAnimationFrame(frame);
     if (!settings.animated) {
       started = null;
       draw();
     } else {
+      if (settings.introScene) draw();
       frame = requestAnimationFrame(animate);
     }
   };

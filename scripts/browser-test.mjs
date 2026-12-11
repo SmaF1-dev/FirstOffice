@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { simplexCandidates } from '../src/learning.js';
 import { checkSimpleGame } from './simple-browser.mjs';
+import { checkStudioGame } from './studio-browser.mjs';
 
 const candidates = [
   process.env.FIRST_OFFICE_BROWSER,
@@ -20,6 +21,7 @@ if (!executable) throw new Error('Укажите путь к Chrome или Edge 
 const useDist = process.argv.includes('--dist');
 const studioOnly = process.argv.includes('--studio-only');
 const classic = process.argv.includes('--classic');
+const simple = process.argv.includes('--simple');
 const screenshots = process.argv.find(item => item.startsWith('--screenshots='))?.slice(14);
 const port = '5187';
 const base = '/FirstOffice/';
@@ -254,9 +256,11 @@ try {
     source: 'Object.defineProperty(crypto, "getRandomValues", { value: values => values.fill(0) });',
   });
   await viewport(1280, 720);
-  await send('Page.navigate', { url: classic ? page + '?version=classic' : page });
+  const gamePage = classic ? page + '?version=classic' : simple ? page + '?version=simple' : page;
+  await send('Page.navigate', { url: gamePage });
   if (!classic) {
-    await checkSimpleGame({ evaluate, clickAt, send, until, capture, viewport, page, checkEnding });
+    const check = simple ? checkSimpleGame : checkStudioGame;
+    await check({ evaluate, clickAt, send, until, capture, viewport, page: gamePage, checkEnding });
   } else {
   await ready();
   assert.match(await evaluate('document.body.innerText'), /Островная почта/);

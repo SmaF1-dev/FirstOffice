@@ -102,6 +102,21 @@ export function classicEnding(result, money) {
     cue: { kind: 'classic', confirmed: result.id !== 'bankrupt', external: result.id === 'world' } };
 }
 
+export function studioEnding(ending, money) {
+  const { id, report } = ending;
+  const [outcome, title, summary] = {
+    independent: ['home-success', 'Игра вышла', 'Студия опубликовала игру самостоятельно.'],
+    publisher: ['world-success', 'Релиз с издателем', 'Издатель принял сборку, оплатил работу и выпустил игру.'],
+    delayed: ['home-partial', 'Релиз отложен', 'Команда сверила сборку с планом и перенесла дату выпуска.'],
+    'awaits-build': ['world-partial', 'Издатель ждёт сборку', 'Студия сохранила сборку и получила время на следующий показ.'],
+    bankrupt: ['bankrupt', 'Студия закрылась', 'Кассы не хватило на обязательный платёж.'],
+  }[id];
+  const payment = id === 'bankrupt'
+    ? `Платёж «${report.obligation}» требует ${money(report.due)}. В кассе ${money(report.cash)}. Не хватает ${money(report.due - report.cash)}.` : '';
+  return { ...sceneData(endings.studio[outcome], id === 'bankrupt', payment), title, summary,
+    cue: { kind: 'studio', confirmed: !!report.result?.requiredMet, external: report.id === 'publisher' } };
+}
+
 export function makeEndingPlayer(office) {
   const screen = document.createElement('dialog');
   screen.className = 'ending-screen';
