@@ -22,36 +22,37 @@ export const offices = [
 export const bench = { title: 'Стенд для тестирования', price: 240, qa: 4 };
 
 export const projects = [
-  { id: 'fair', title: 'Игра для ярмарки', type: 'Заказ', client: 'Оргкомитет ярмарки', scope: [3, 4, 5, 6], deadlines: [2, 3, 4], hours: 6,
+  { id: 'fair', title: 'Игра для ярмарки', type: 'Заказ', client: 'Оргкомитет ярмарки', scope: [3, 4, 5, 6], deadline: 2, maxDeadline: 4, hours: 6,
     feature: 'Игровые блоки', extra: 'Экран результатов', dev: 2, qa: 1, acceptance: 1, price: 180,
     brief: 'На стенде ярмарки посетители будут собирать посылки. Оргкомитет платит после приёмки общей сборки.' },
-  { id: 'museum', title: 'Квест для музея', type: 'Заказ', client: 'Городской музей', scope: [4, 5, 6], deadlines: [3, 4], hours: 6,
+  { id: 'museum', title: 'Квест для музея', type: 'Заказ', client: 'Городской музей', scope: [4, 5, 6], deadline: 3, maxDeadline: 4, hours: 6,
     feature: 'Станции квеста', extra: 'Секретная станция', dev: 2.5, qa: 1, acceptance: 1, price: 190,
     brief: 'Музей заказал квест по экспозиции. Выберите, сколько станций войдёт в сборку.' },
-  { id: 'festival', title: 'Симулятор для фестиваля', type: 'Заказ', client: 'Команда фестиваля', scope: [5, 6, 7, 8], deadlines: [3, 4], hours: 6,
+  { id: 'festival', title: 'Симулятор для фестиваля', type: 'Заказ', client: 'Команда фестиваля', scope: [5, 6, 7, 8], deadline: 3, maxDeadline: 4, hours: 6,
     feature: 'Сценарии доставки', extra: 'Режим на время', dev: 2, qa: 1.5, acceptance: 1, price: 220,
     brief: 'Фестиваль ждёт короткий симулятор курьера. Каждый сценарий требует больше времени на тестирование.' },
-  { id: 'demo', title: 'Демо «Островной почты»', type: 'Своя игра', client: 'Студия', scope: [5], deadlines: [4, 5], hours: 6,
+  { id: 'demo', title: 'Демо «Островной почты»', type: 'Своя игра', client: 'Студия', scope: [5], deadline: 4, maxDeadline: 5, hours: 6,
     feature: 'Маршруты курьера', extra: 'Ночная доставка', dev: 2.5, qa: 1, acceptance: 1, price: 0, express: 3,
     brief: 'Соберите и протестируйте рабочее демо. Срочные клиентские правки оплачиваются в конце смены и занимают часы команды.' },
-  { id: 'independent', title: 'Самостоятельный релиз', type: 'Своя игра', client: 'Студия', scope: [6, 7], deadlines: [4, 5], hours: 6,
+  { id: 'independent', title: 'Самостоятельный релиз', type: 'Своя игра', client: 'Студия', scope: [6, 7], deadline: 4, maxDeadline: 5, hours: 6,
     feature: 'Новые острова', extra: 'Сезонный маршрут', dev: 2.5, qa: 1, acceptance: 1, price: 0, express: 3, launchFee: 240,
     brief: 'Доведите демо до релиза. После приёмки сборки студия оплатит размещение игры.' },
-  { id: 'publisher', title: 'Выпуск с издателем', type: 'Переговоры', client: 'Издатель «Попутный ветер»', scope: [7, 8], deadlines: [4, 5], hours: 6,
+  { id: 'publisher', title: 'Выпуск с издателем', type: 'Переговоры', client: 'Издатель «Попутный ветер»', scope: [7, 8], deadline: 4, maxDeadline: 5, hours: 6,
     feature: 'Локализованные маршруты', extra: 'Маршрут для показа', dev: 2.5, qa: 1.5, acceptance: 1, price: 170, express: 3,
     brief: 'Издатель заплатит после приёмки локализованной сборки. До приёмки студия сама оплачивает смены.' },
 ];
 
 export const expressJob = { title: 'Срочная клиентская правка', dev: 2, qa: 1, payment: 185 };
-export const shiftLengths = [4, 5, 6, 7, 8];
+export const maxShiftLength = 8;
 export const workerById = Object.fromEntries(candidates.map(worker => [worker.id, worker]));
 export const projectById = Object.fromEntries(projects.map(project => [project.id, project]));
 
 export function makeBrief(id, changes = {}) {
   const project = projectById[id];
   if (!project) return null;
-  const { required = project.scope[0], deadline = project.deadlines[0], hours = project.hours } = changes;
-  if (!project.scope.includes(required) || !project.deadlines.includes(deadline) || !shiftLengths.includes(hours)) return null;
+  const { required = project.scope[0], deadline = project.deadline, hours = project.hours } = changes;
+  if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < 1 || deadline > project.maxDeadline ||
+    !Number.isInteger(hours) || hours < 1 || hours > maxShiftLength) return null;
   return {
     id, required, extra: false, deadline, hours, acceptance: project.acceptance, dev: project.dev, qa: project.qa,
     payment: project.price * required, bonus: 0, launchFee: project.launchFee ?? 0, advance: 0,

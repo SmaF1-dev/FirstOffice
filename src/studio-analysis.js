@@ -1,5 +1,5 @@
 import { controlExample } from './studio-campaign.js';
-import { bestBranch, planGraph } from './studio-planning.js';
+import { bestBranch, planGraph, shiftPlans, shiftResources } from './studio-planning.js';
 
 const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 export const number = value => format.format(value);
@@ -28,67 +28,126 @@ function planDetails(plan) {
       [row.title, number(row.a[0]), number(row.a[1]), number(row.max)])))}`;
 }
 
-function treeNode(node, day) {
-  if (!node.remaining || node.state.broke) return `<p>${outcomeText(node.value)}. Готово ${node.value.ready}, оплата ${money(node.value.payment)}, касса ${money(node.value.cash)}.</p>`;
-  const current = bestBranch(node);
-  const { dev, qa, cash, express } = node.state;
-  return `<p>Смена ${day}. Собрано ${number(dev)}, протестировано ${number(qa)}, касса ${money(cash)}.
-    ${express ? `Осталось срочных правок: ${express}.` : ''}</p>
-    <ul class="studio-branches">${node.branches.filter(branch => branch.action).map((branch, index) => {
-    const plan = branch.action;
-    const label = `${plan.title} · ${number(plan.qa)} протестировано · ${money(branch.child.state.cash)} после смены`;
-    const detail = `<p>${outcomeText(branch.value)} к дедлайну. Касса ${money(branch.value.cash)}.</p>`;
-    return `<li><details class="studio-details${branch === current ? ' recommended' : ''}" data-branch="${index}">
-      <summary>${label}${branch === current ? ' · Выбор Беллмана' : ''}</summary>${detail}
-      <div data-next-depth></div></details></li>`;
-  }).join('')}</ul>`;
+export function shiftAnalysis(report) {
+  const resources = shiftResources(report.office, report.brief.hours);
+  const plans = shiftPlans(report.brief, report.before, resources, report.planId);
+  const played = report.plan ?? plans.find(plan => plan.id === report.planId);
+  if (played && !plans.some(plan => plan.id === played.id)) plans.push(played);
+  return { plans, played };
 }
 
-export function analysisView({ node }, day, selectedPlan) {
-  const plans = node.branches.map(branch => branch.action);
-  const plan = plans.find(action => action.id === selectedPlan) ?? plans[0];
+export function bellmanView({ forecast, day, reports = [] }, inspect) {
+  const width = 168, height = 94, stepX = 196, stepY = 108, top = 26;
+  const cards = [], lines = [];
+  const x = column => column * stepX;
+  const y = row => top + row * stepY;
+  const selected = inspect ?? '';
+  function add(column, row, kind, title, state, parent, path, status = '') {
+    const card = { column, row, kind, title, state, path, status };
+    cards.push(card);
+    if (parent) {
+      const start = x(parent.column) + width, end = x(column), elbow = start + (end - start) / 2;
+      const from = y(parent.row) + height / 2, to = y(row) + height / 2;
+      lines.push(`<path class="${kind}" d="M${start} ${from} H${elbow} V${to} H${end}"/>`);
+    }
+    return card;
+  }
+  const root = add(0, reports.length ? .5 : 0, 'start', 'Условия на старте', forecast.node.state, null, '');
+  const known = new Map([['', root]]);
+  let node = forecast.node, parent = root, path = [];
+  for (const [index, branch] of forecast.route.entries()) {
+    path = [...path, node.branches.indexOf(branch)];
+    node = branch.child;
+    parent = add(index + 1, 0, 'optimal', branch.action.title, node.state, parent, path.join('/'),
+      !node.state.left ? outcomeText(branch.value) : '');
+    known.set(path.join('/'), parent);
+  }
+  parent = root;
+  for (const [index, report] of reports.entries()) {
+    const title = report.plan?.title ?? shiftAnalysis(report).played?.title ?? 'Выбранный план';
+    const state = { dev: report.dev, qa: report.qa, cash: report.cash };
+    const status = report.due != null ? 'Кассовый разрыв' : report.result ? outcomeText(report.result) : '';
+    parent = add(index + 1, 1, 'played', title, state, parent, null, status);
+  }
+  node = forecast.node;
+  parent = root;
+  let prefix = [];
+  for (const index of selected ? selected.split('/').map(Number) : []) {
+    const branch = node.branches[index];
+    if (!branch?.action) break;
+    prefix.push(index);
+    const key = prefix.join('/');
+    parent = known.get(key) ?? add(prefix.length, 2, 'alternative', branch.action.title, branch.child.state, parent, key);
+    node = branch.child;
+  }
+  let row = 2;
+  for (const [index, branch] of node.branches.entries()) {
+    if (!branch.action) continue;
+    const key = [...prefix, index].join('/');
+    if (known.has(key)) continue;
+    add(prefix.length + 1, row++, 'alternative', branch.action.title, branch.child.state, parent, key,
+      !branch.child.state.left ? outcomeText(branch.value) : '');
+  }
+  const columns = Math.max(...cards.map(card => card.column));
+  const fullWidth = x(columns) + width + 4;
+  const fullHeight = y(Math.max(...cards.map(card => card.row))) + height + 4;
+  const labels = Array.from({ length: columns }, (_, index) =>
+    `<span class="studio-tree-day" style="left:${x(index + 1)}px">Смена ${day + index}</span>`).join('');
+  const content = cards.map(({ column, row, kind, title, state, path: key, status }) => {
+    const body = `<strong>${title}</strong><span>Собрано ${number(state.dev)} · Тесты ${number(state.qa)}</span>
+      <span>Касса ${money(state.cash)}${status ? ` · ${status}` : ''}</span>`;
+    const style = `class="studio-tree-node ${kind}" style="left:${x(column)}px;top:${y(row)}px"`;
+    return key === null ? `<article ${style}>${body}</article>`
+      : `<button type="button" ${style} data-studio="tree-inspect" data-value="${key}" aria-pressed="${key === selected}">${body}</button>`;
+  }).join('');
+  return `<section class="studio-bellman" aria-label="Дерево Беллмана">
+    <div class="studio-tree-legend"><span>Оптимальный путь по условиям первой смены</span>
+      ${reports.length ? '<span>Фактические смены игрока</span>' : ''}</div>
+    <p>Выберите узел, чтобы увидеть его альтернативы.</p>
+    <div class="studio-tree-scroll" data-tree tabindex="0" aria-label="Дерево смен слева направо">
+      <div class="studio-tree-layout" style="width:${fullWidth}px;height:${fullHeight}px">
+        <svg width="${fullWidth}" height="${fullHeight}" aria-hidden="true">${lines.join('')}</svg>
+        ${labels}${content}
+      </div>
+    </div></section>`;
+}
+
+export function simplexView(plans, selectedPlan, played) {
+  const viewed = plans.find(action => action.id === selectedPlan);
+  const plan = played ?? viewed ?? plans[0];
   const reference = plans.filter(action => action.express === plan.express && action.accept === plan.accept)
-    .reduce((best, candidate) => candidate.qa > best.qa ? candidate : best);
+    .reduce((best, candidate) => candidate.qa > best.qa ? candidate : best, plan);
+  const alternative = played && viewed && viewed.id !== played.id ? viewed : null;
+  const moves = played ? plans.filter(action => action.id !== played.id) : plans;
   const chart = { area: planGraph(plan), paths: [reference.trace, plan.trace] };
+  if (alternative) {
+    chart.paths.push(alternative.trace);
+    if (alternative.accept !== plan.accept || alternative.express !== plan.express) chart.outline = planGraph(alternative);
+  }
   const result = item => `собрать ${number(item.dev)}, протестировать ${number(item.qa)}`;
   return `<section class="studio-simplex" aria-label="Симплекс">
       <div class="studio-chart-head"><h3>Симплекс</h3><button class="text-button" type="button" data-studio="replay-plot">Повторить анимацию</button></div>
-      <label class="studio-chart-select">План игрока <select data-compare-plan>
-        ${plans.map(action => `<option value="${action.id}"${action === plan ? ' selected' : ''}>${action.title}</option>`).join('')}
-      </select></label>
+      ${moves.length ? `<label class="studio-chart-select">${played ? 'Сравнить с' : 'План игрока'} <select data-compare-plan>
+        ${played ? '<option value="">Выберите альтернативу</option>' : ''}
+        ${moves.map(action => `<option value="${action.id}"${action === (played ? alternative : plan) ? ' selected' : ''}>${action.title}</option>`).join('')}
+      </select></label>` : ''}
       <figure class="studio-plot">
         <canvas width="650" height="265" data-plot='${JSON.stringify(chart)}' role="img"
           aria-label="Допустимая область и траектории эталонного плана и плана игрока"></canvas>
         <figcaption class="studio-legend">
           <span><i></i><strong>Эталон</strong> · ${result(reference)}</span>
-          <span><i></i><strong>План игрока</strong> · ${result(plan)}</span>
+          <span><i></i><strong>${played ? 'Сыгранный план' : 'План игрока'}</strong> · ${result(plan)}</span>
+          ${alternative ? `<span><i></i><strong>Альтернатива</strong> · ${result(alternative)}</span>` : ''}
         </figcaption>
       </figure>
       <p>Внутри области хватает часов. Эталон тестирует максимум блоков при тех же условиях смены.</p>
     </section>
-    ${details('Часы и загрузка', planDetails(plan))}
-    ${details('Дерево Беллмана', `<p>Откройте ветку, чтобы увидеть продолжение и кассу к дедлайну.</p>
-      <div data-tree>${treeNode(node, day)}</div>`)}`;
-}
-
-export function bindTree(dialog, forecast, day) {
-  const tree = dialog.querySelector('[data-tree]');
-  if (!tree) return;
-  tree.addEventListener('toggle', event => {
-    const branch = event.target;
-    if (!branch.open || !branch.hasAttribute('data-branch')) return;
-    const target = branch.querySelector('[data-next-depth]');
-    if (!target || target.childElementCount) return;
-    const indices = [];
-    for (let current = branch; current; current = current.parentElement.closest('[data-branch]')) indices.unshift(Number(current.dataset.branch));
-    const child = indices.reduce((node, index) => node.branches[index].child, forecast.node);
-    target.innerHTML = treeNode(child, day + indices.length);
-  }, true);
+    ${details('Часы и загрузка', planDetails(alternative ?? plan))}`;
 }
 
 const strategies = [['base', 'Оставить команду'], ['early', 'Нанять сразу'], ['late', 'Нанять после первой смены']];
 
-export function controlView(strategy, selectedPlan) {
+export function controlView(strategy, selectedPlan, inspect) {
   const examples = strategies.map(([id, title]) => ({ id, title, ...controlExample(id) }));
   const selected = examples.find(example => example.id === strategy);
   const forecast = selected.next ?? selected;
@@ -100,8 +159,10 @@ export function controlView(strategy, selectedPlan) {
       example.title, ...example.route.map(shift), `${example.result.ready} из 6`, money(example.result.cash),
     ]))}
     ${strategy === 'late' ? '<p>Смену 1 считаем со старым составом. Ниже прогноз из состояния после найма.</p>' : ''}
-    ${analysisView(forecast, strategy === 'late' ? 2 : 1, selectedPlan)}`;
-  return { forecast, html };
+    ${simplexView(forecast.node.branches.map(branch => branch.action), selectedPlan)}
+    <details class="studio-details studio-bellman-details"><summary>Дерево Беллмана</summary>
+      ${bellmanView({ forecast, day: strategy === 'late' ? 2 : 1 }, inspect)}</details>`;
+  return html;
 }
 
 const chartFrames = new WeakMap();
@@ -109,10 +170,11 @@ const chartFrames = new WeakMap();
 export function drawPlot(canvas, animated) {
   if (!canvas) return;
   cancelAnimationFrame(chartFrames.get(canvas));
-  const { area, paths } = JSON.parse(canvas.dataset.plot);
+  const { area, paths, outline = [] } = JSON.parse(canvas.dataset.plot);
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
-  const [maxX, maxY] = [0, 1].map(axis => Math.max(1, Math.ceil(Math.max(...area.map(point => point[axis])))));
+  const points = [...area, ...outline, ...paths.flat()];
+  const [maxX, maxY] = [0, 1].map(axis => Math.max(1, Math.ceil(Math.max(...points.map(point => point[axis])))));
   const left = 44, right = width - 18, top = 14, bottom = height - 52;
   const toCanvas = ([x, y]) => [left + x / maxX * (right - left), bottom - y / maxY * (bottom - top)];
   function path(nodes) {
@@ -143,19 +205,29 @@ export function drawPlot(canvas, animated) {
     ctx.fill();
     ctx.strokeStyle = '#609475';
     ctx.stroke();
+    if (outline.length) {
+      path(outline);
+      ctx.closePath();
+      ctx.strokeStyle = '#6953a4';
+      ctx.setLineDash([3, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     for (const [index, points] of paths.entries()) {
       const edge = (points.length - 1) * progress;
       const first = points[Math.floor(edge)];
       const next = points[Math.ceil(edge)];
       const fraction = edge - Math.floor(edge);
       const point = first.map((value, axis) => value + (next[axis] - value) * fraction);
-      const color = index === 0 ? '#217367' : '#aa581b';
+      const color = ['#217367', '#aa581b', '#6953a4'][index];
       path([...points.slice(0, Math.floor(edge) + 1), point]);
       ctx.strokeStyle = color;
-      ctx.lineWidth = index === 0 ? 6 : 2;
+      ctx.lineWidth = [6, 4, 2][index];
+      if (index === 2) ctx.setLineDash([6, 4]);
       ctx.stroke();
+      ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(...toCanvas(point), index === 0 ? 7 : 4, 0, 2 * Math.PI);
+      ctx.arc(...toCanvas(point), [8, 6, 3.5][index], 0, 2 * Math.PI);
       ctx.fillStyle = color;
       ctx.fill();
     }

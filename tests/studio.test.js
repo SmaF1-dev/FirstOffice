@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controlExample, forecastStudio, hasAnalyst, invest, newStudio, offers, runStudioShift, signBrief, staffChange } from '../src/studio-campaign.js';
+import { controlExample, forecastStudio, hasAnalyst, invest, newStudio, offers, projectBaseline, projectHistory,
+  runStudioShift, signBrief, staffChange } from '../src/studio-campaign.js';
+import { shiftAnalysis } from '../src/studio-analysis.js';
 import { forecastProject, initialProgress, projectHours, shiftPlans, shiftResources } from '../src/studio-planning.js';
 import { makeBrief } from '../src/studio-projects.js';
 
@@ -128,6 +130,33 @@ test('Оплата зависит от числа блоков, а зарпла�
   assert.equal(first.cash, 541);
   assert.equal(first.reports[0].cost, 134);
   assert.equal(first.reports[0].brief.deadline, 2);
+});
+
+test('Можно подписать ТЗ на одну смену и час, выплаты учитывают личные лимиты и аренду', () => {
+  const studio = { ...pair(), office: 1, assigned: ['dev'] };
+  const signed = signBrief(studio, 'fair', { deadline: 1, hours: 1 });
+  assert.equal(signed.active.brief.hours, 1);
+  assert.equal(signed.active.brief.deadline, 1);
+  assert.equal(makeBrief('fair', { hours: 9 }), null);
+  assert.equal(makeBrief('fair', { deadline: 5 }), null);
+  const cost = length => shiftResources(studio, length).cost;
+  assert.deepEqual([cost(1), cost(2), cost(6), cost(8)], [78, 118, 190, 190]);
+  const completed = finish(signed);
+  const { payroll, wages, rent } = completed.reports[0];
+  assert.deepEqual(payroll.map(worker => [worker.id, worker.time, worker.pay]), [['dev', 1, 18], ['qa', 1, 22]]);
+  assert.deepEqual([wages, rent, studio.cash - completed.cash], [40, 38, 78]);
+});
+
+test('История проекта хранит фактический выбор и восстанавливает его из предыдущего формата', () => {
+  const signed = signBrief(pair(), 'fair', { deadline: 3, required: 6 });
+  const played = runStudioShift(signed, '0-0-3');
+  const restored = JSON.parse(JSON.stringify(played));
+  const [project] = projectHistory(restored);
+  const { forecast, reports } = projectBaseline(restored, project);
+  assert.notEqual(forecast.route[0].action.id, reports[0].planId);
+  assert.deepEqual(shiftAnalysis(reports[0]).played.trace, restored.reports[0].plan.trace);
+  const { plan, payroll, ...legacyReport } = reports[0];
+  assert.deepEqual(shiftAnalysis(legacyReport).played.trace, plan.trace);
 });
 
 test('После перезагрузки прогноз и очередь продолжаются с сохранённой смены', () => {

@@ -64,18 +64,38 @@ export function forecastStudio(studio) {
   return forecastProject(studio.active.brief, projectProgress(studio), studio);
 }
 
+export function projectHistory(studio) {
+  const groups = new Map();
+  for (const report of studio.reports) {
+    if (!groups.has(report.id)) groups.set(report.id, { brief: report.brief, shifts: [] });
+    groups.get(report.id).shifts.push(report);
+  }
+  const active = studio.active?.brief;
+  if (active && !groups.has(active.id)) groups.set(active.id, { brief: active, shifts: [] });
+  return [...groups.values()].reverse();
+}
+
+export function projectBaseline(studio, project) {
+  const first = project.shifts[0];
+  const before = first?.before ?? projectProgress(studio);
+  const forecast = forecastProject(project.brief, before, first?.office ?? studio);
+  return { forecast, day: first?.day ?? studio.day, reports: project.shifts };
+}
+
 export function runStudioShift(studio, planId) {
   if (!studio.active || studio.ending) return studio;
   const { brief, openingCash } = studio.active;
   const progress = projectProgress(studio);
-  const plan = shiftPlans(brief, progress, shiftResources(studio, brief.hours)).find(option => option.id === planId);
+  const resources = shiftResources(studio, brief.hours);
+  const plan = shiftPlans(brief, progress, resources).find(option => option.id === planId);
   if (!plan) return studio;
   const outcome = advanceShift(brief, progress, plan);
   const { state, result } = outcome;
   const worked = !state.broke || !!result;
   const office = { staff: studio.staff, assigned: studio.assigned, office: studio.office, bench: studio.bench };
   const report = {
-    day: studio.day, id: brief.id, brief, before: progress, office, planId,
+    day: studio.day, id: brief.id, brief, before: progress, office, planId, plan,
+    payroll: worked ? resources.people.map(({ id, name, time, wage, pay, assigned }) => ({ id, name, time, wage, pay, assigned })) : [],
     dev: state.dev, qa: state.qa, accepted: state.accepted, ready: completeBlocks(state.qa),
     released: worked ? plan.ready : 0, cashBefore: studio.cash, cash: state.cash,
     wages: worked ? plan.wages : 0, rent: worked ? plan.rent : 0,

@@ -1,7 +1,8 @@
-import { canHire, forecastStudio, hasAnalyst, invest, newStudio, offers, openingCash, projectProgress, runStudioShift, signBrief, staffChange } from './studio-campaign.js';
-import { bench, candidates, expressJob, makeBrief, offices, projectById, shiftLengths, workerById } from './studio-projects.js';
-import { completeBlocks, forecastProject, projectHours, rushPayment, shiftPlans, shiftResources } from './studio-planning.js';
-import { analysisView, bindTree, controlView, drawPlot, money, number, outcomeText, signed } from './studio-analysis.js';
+import { canHire, forecastStudio, hasAnalyst, invest, newStudio, offers, openingCash, projectBaseline, projectHistory,
+  projectProgress, runStudioShift, signBrief, staffChange } from './studio-campaign.js';
+import { bench, candidates, expressJob, makeBrief, maxShiftLength, offices, projectById, workerById } from './studio-projects.js';
+import { completeBlocks, projectHours, rushPayment, shiftPlans, shiftResources } from './studio-planning.js';
+import { bellmanView, controlView, drawPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
 import { makeEndingPlayer, studioEnding } from './endings.js';
 import { icon } from './icons.js';
 import { portrait } from './portrait.js';
@@ -24,9 +25,10 @@ let timer;
 let introStep = 0;
 let audio;
 let returningFocus;
-let analytics = { project: null, example: null };
-let reportIndex;
+let analytics = {};
+let archive = {};
 let forecastCache;
+let baselineCache;
 
 app.classList.add('simple-ui', 'studio-ui');
 dialog.classList.add('studio-dialog');
@@ -107,7 +109,7 @@ function renderOffice() {
   const playing = studio?.phase === 'office' && !running;
   const currentOffice = offices[studio?.office ?? 0];
   const active = studio?.active;
-  const allowReview = !!last() && !opening && !running;
+  const allowReview = (!!last() || !!active) && !opening && !running;
   const progress = active ? `Дедлайн: смена ${studio.day + active.progress.left - 1}` : '';
   const level = (studio?.office ?? 0) + 1;
   const staffCount = studio?.staff.length ?? 0;
@@ -175,6 +177,8 @@ function close() {
 
 function renderDialog(keepPosition = true) {
   const scroll = keepPosition ? dialog.querySelector('.dialog-body')?.scrollTop : 0;
+  const treeScroll = keepPosition ? dialog.querySelector('[data-tree]')?.scrollLeft : 0;
+  const treeOpen = keepPosition && dialog.querySelector('.studio-bellman-details')?.open;
   const focused = keepPosition ? document.activeElement?.dataset : null;
   dialog.dataset.view = 'studio-' + view;
   dialog.innerHTML = views[view]();
@@ -183,7 +187,10 @@ function renderDialog(keepPosition = true) {
     [...dialog.querySelectorAll('button')].find(item => !item.disabled && item.dataset.studio === focused.studio &&
       item.dataset.value === focused.value)?.focus({ preventScroll: true });
   }
-  if (view === 'analytics') bindTree(dialog, analytics.forecast, analytics.day);
+  const tree = dialog.querySelector('[data-tree]');
+  const treeDetails = dialog.querySelector('.studio-bellman-details');
+  if (treeDetails && treeOpen) treeDetails.open = true;
+  if (tree) tree.scrollLeft = treeScroll ?? 0;
   const replay = dialog.querySelector('[data-studio="replay-plot"]');
   if (replay) {
     replay.hidden = !settings.motion;
@@ -228,7 +235,7 @@ function setupView() {
 function projectsView() {
   const choices = offers(studio);
   return layout(choices.some(project => project.id === 'publisher') ? 'Как выпустить игру?' : 'Проекты', `<div class="studio-cards">
-    ${choices.map(project => `<article><span class="studio-meta">${project.type} · ${project.deadlines[0]} смены</span>
+    ${choices.map(project => `<article><span class="studio-meta">${project.type} · До ${project.maxDeadline} смен</span>
       <h3>${project.title}</h3><p>${project.brief}</p>${button('Открыть ТЗ', 'select-project', { value: project.id })}</article>`).join('')}</div>`);
 }
 
@@ -260,34 +267,37 @@ function briefHours(brief, progress, resources) {
   </section>`;
 }
 
-function briefView() {
-  const active = studio.active;
-  const brief = active?.brief ?? draft;
+function payrollDetails(people, wages, rent, cost) {
+  return `<details class="studio-details studio-payroll">
+    <summary>Зарплата ${money(wages)} + аренда ${money(rent)} = ${money(cost)}</summary>
+    <div class="tableau-scroll"><table class="studio-table"><thead><tr>
+      <th scope="col">Сотрудник</th><th scope="col">Часы оплаты</th><th scope="col">Ставка</th><th scope="col">За смену</th>
+      </tr></thead><tbody>${people.map(worker => `<tr><th scope="row">${worker.name}${worker.assigned ? '' : ' · резерв'}</th>
+      <td>${number(worker.time)}</td><td>${money(worker.wage)}/ч</td><td>${money(worker.pay)}</td></tr>`).join('')}
+      </tbody></table></div><p>Оплата начисляется за длительность смены в пределах личного лимита сотрудника. Резерв тоже оплачивается.</p>
+    </details>`;
+}
+
+function briefPreview(brief, active) {
   const project = projectById[brief.id];
   const resources = shiftResources(studio, brief.hours);
   const { wages, rent, cost } = resources;
   const hourlyDelta = shiftResources(studio, brief.hours + 1).cost - cost;
   const unitPrice = brief.payment / brief.required;
-  const fields = (label, name, options, unit) => `<fieldset class="studio-field"><legend>${label}</legend>
-    <div>${options.map(value => button(value + unit, 'edit-brief', { value: name + '/' + value, pressed: value === brief[name] })).join('')}</div></fieldset>`;
-  return layout(project.title, `<p class="studio-meta">${project.type} · ${project.client}</p><p>${project.brief}</p>
-    <div class="studio-facts">
+  return `<div class="studio-facts">
       <div><small>Обязательные работы</small><strong>${project.feature} · ${brief.required}</strong></div>
       <div><small>Дедлайн</small><strong>Смена ${active ? studio.day + active.progress.left - 1 : studio.day + brief.deadline - 1}</strong></div>
       <div><small>${project.price ? 'Оплата всего ТЗ' : 'Оплата за сборку'}</small><strong>${money(brief.payment + (brief.bonus ?? 0))}</strong></div>
       <div><small>Длительность смены</small><strong>${brief.hours} ч</strong></div>
     </div>
-    ${active ? `<p>ТЗ утверждено. ${brief.extra ? `Дополнительно: «${project.extra}».` : ''}</p>` : `<div class="studio-form">
-      ${project.scope.length > 1 ? fields('Объём', 'required', project.scope, '') : ''}
-      ${fields('Срок', 'deadline', project.deadlines, ' см.')}
-      ${fields('Длина смены', 'hours', shiftLengths, ' ч')}</div>`}
+    ${active && brief.extra ? `<p>Дополнительно: «${project.extra}».</p>` : ''}
     <div class="studio-costs">
-      <p><strong>Смена стоит ${money(cost)}</strong> при текущем составе · зарплата ${money(wages)} и аренда ${money(rent)}.</p>
+      ${payrollDetails(resources.people, wages, rent, cost)}
       ${active ? '' : `<dl class="studio-hours" aria-label="Цена изменения ТЗ">
         ${unitPrice && brief.required < project.scope.at(-1) ? `<div><dt>Ещё один блок</dt><dd>${signed(unitPrice)} к оплате</dd></div>` : ''}
-        <div><dt>Ещё час в каждой смене</dt><dd>${brief.hours === shiftLengths.at(-1) ? 'Предел 8 ч' :
+        <div><dt>Ещё час в каждой смене</dt><dd>${brief.hours === maxShiftLength ? 'Предел 8 ч' :
     `+${money(hourlyDelta)}/смена · +${money(hourlyDelta * brief.deadline)} за срок`}</dd></div>
-        <div><dt>Ещё одна смена</dt><dd>${brief.deadline === project.deadlines.at(-1) ? 'Предельный срок' : `+${money(cost)} к расходам`}</dd></div>
+        <div><dt>Ещё одна смена</dt><dd>${brief.deadline === project.maxDeadline ? 'Предельный срок' : `+${money(cost)} к расходам`}</dd></div>
       </dl>`}
     </div>
     ${briefHours(brief, active?.progress, resources)}
@@ -295,7 +305,23 @@ function briefView() {
     ${brief.advance ? `<p>Аванс при утверждении ТЗ: ${money(brief.advance)}.</p>` : ''}
     ${brief.launchFee ? `<p>После приёмки за размещение нужно заплатить ${money(brief.launchFee)}.</p>` : ''}
     ${brief.express ? `<p>Срочных правок: ${active?.progress.express ?? brief.express}. Каждая даёт ${money(rushPayment(brief))}
-      и занимает ${expressJob.dev} ч разработки и ${expressJob.qa} ч тестирования.</p>` : ''}`,
+      и занимает ${expressJob.dev} ч разработки и ${expressJob.qa} ч тестирования.</p>` : ''}`;
+}
+
+function briefView() {
+  const active = studio.active;
+  const brief = active?.brief ?? draft;
+  const project = projectById[brief.id];
+  const slider = (label, field, min, max) => `<div class="studio-range">
+    <label for="terms-${field}">${label}</label><output for="terms-${field}">${brief[field]}</output>
+    <input id="terms-${field}" type="range" min="${min}" max="${max}" step="1" value="${brief[field]}" data-brief-term="${field}">
+    <small>${min}</small><small>${max}</small></div>`;
+  return layout(project.title, `<p class="studio-meta">${project.type} · ${project.client}</p><p>${project.brief}</p>
+    ${active ? '<p>ТЗ утверждено.</p>' : `<div class="studio-form">
+      ${project.scope.length > 1 ? slider('Блоки', 'required', project.scope[0], project.scope.at(-1)) : ''}
+      ${slider('Смены', 'deadline', 1, project.maxDeadline)}
+      ${slider('Часов за смену', 'hours', 1, maxShiftLength)}</div>`}
+    <div data-brief-preview>${briefPreview(brief, active)}</div>`,
   button('К команде', 'team') + (active ? primary('К плану смены', 'shift') : primary('Утвердить ТЗ', 'sign')));
 }
 
@@ -373,6 +399,7 @@ function shiftView() {
       Собрано блоков: ${number(progress.dev)}, протестировано: ${number(progress.qa)} из ${target(brief)}.</p>
     <p>В начале смены спишется <strong>${money(resources.cost)}</strong> за зарплату и аренду.
       ${progress.left === 1 ? 'Для сдачи выберите вариант с общей приёмкой.' : ''}</p>
+    ${payrollDetails(resources.people, resources.wages, resources.rent, resources.cost)}
     <h3 class="studio-shift-focus">На что пустить часы</h3>
     <div class="studio-cards studio-shift-cards">${[...cards, ...extra.map(plan => ({ plan }))].map(({ plan, title, reason }) => {
     if (!plan) return button(`<strong>${title}</strong><span>${reason}</span>`,
@@ -400,6 +427,7 @@ function shiftView() {
 function reportBody(report) {
   const contract = studio.contracts.find(entry => entry.day === report.day);
   const { brief, result } = report;
+  const payroll = report.payroll ?? (report.cost ? shiftResources(report.office, brief.hours).people : []);
   const reason = report.due != null
     ? `Платёж «${report.obligation}» требует ${money(report.due)}. В кассе ${money(report.cash)}.`
     : result ? `${outcomeText(result)}. ${result.requiredMet ? 'Сборка прошла тестирование.' :
@@ -411,7 +439,8 @@ function reportBody(report) {
     <div><small>Готово за смену</small><strong>${report.released}</strong></div>
     <div><small>Зарплата и аренда</small><strong>${money(report.cost)}</strong></div>
     <div><small>Касса после смены</small><strong>${money(report.cash)} (${signed(report.cash - report.cashBefore)})</strong></div>
-    </div><div class="studio-callout${report.due != null || (result && !result.requiredMet) ? ' studio-risk' : ''}">
+    </div>${report.cost ? payrollDetails(payroll, report.wages, report.rent, report.cost) : ''}
+    <div class="studio-callout${report.due != null || (result && !result.requiredMet) ? ' studio-risk' : ''}">
     <p>${reason}</p>
     ${report.binding.length ? `<p>Ограничили выпуск: ${report.binding.join(', ').toLowerCase()}. Свободно ${number(report.free)} ч.</p>` : ''}
     ${report.income ? `<p>Доход за срочную правку: ${money(report.income)}.</p>` : ''}
@@ -420,35 +449,58 @@ function reportBody(report) {
 }
 
 function reportView() {
-  const report = studio.reports[reportIndex] ?? last();
+  const report = last();
   return layout(report.result ? 'Расчёт по проекту' : 'Итог смены', reportBody(report),
-    (hasAnalyst(studio) ? button('Аналитика смены', 'report-analysis', { value: studio.reports.indexOf(report) }) : '') +
+    (hasAnalyst(studio) ? button('Аналитика смены', 'report-analysis', { value: report.day }) : '') +
     primary(...nextAction()));
 }
 
+function baseline(project) {
+  if (baselineCache?.studio !== studio || baselineCache?.id !== project.brief.id) {
+    baselineCache = { studio, id: project.brief.id, result: projectBaseline(studio, project) };
+  }
+  return baselineCache.result;
+}
+
 function archiveView() {
-  return layout('Отчёты', `<ul class="studio-archive">${[...studio.reports].reverse().map(report =>
-    `<li>${button(`Смена ${report.day} · ${projectTitle(report.id)} · ${signed(report.cash - report.cashBefore)}`, 'open-report',
-      { value: studio.reports.indexOf(report) })}</li>`).join('')}</ul>`,
-  hasAnalyst(studio) ? button('Контрольный пример', 'control-example', { value: 'base' }) : '');
+  const history = projectHistory(studio);
+  const project = history.find(entry => entry.brief.id === archive.id) ?? history[0];
+  const report = project.shifts.find(entry => entry.day === archive.day);
+  const analyst = hasAnalyst(studio);
+  const projects = history.map(entry => button(projectTitle(entry.brief.id), 'archive-project', {
+    value: entry.brief.id, pressed: entry === project,
+  }));
+  const shifts = project.shifts.map(entry => button(`Смена ${entry.day} · ${signed(entry.cash - entry.cashBefore)}`, 'archive-shift', {
+    value: entry.day, pressed: entry === report,
+  }));
+  let content = '';
+  if (report) {
+    const graph = analyst ? shiftAnalysis(report) : null;
+    content = (graph?.played ? simplexView(graph.plans, archive.plan, graph.played) : '') + reportBody(report);
+  } else {
+    content = `<h3>${projectTitle(project.brief.id)}</h3><p>${target(project.brief)} бл. · ${project.brief.deadline} см. по ${project.brief.hours} ч</p>
+      ${analyst ? bellmanView(baseline(project), archive.inspect) : '<p>Аналитик откроет дерево Беллмана и графики смен.</p>'}`;
+  }
+  return layout('Отчёты', `<div class="studio-archive">
+    <section><h3>ТЗ</h3><div>${projects.join('')}</div></section>
+    <section><h3>Смены выбранного ТЗ</h3><div>${shifts.join('') || '<p>Смен пока нет.</p>'}</div></section>
+    </div><div class="studio-archive-detail">${content}</div>`,
+  analyst ? button('Контрольный пример', 'control-example', { value: 'base' }) : '');
 }
 
 function analyticsView() {
   if (analytics.example) {
-    const { forecast: calc, html } = controlView(analytics.example, analytics.plan);
-    analytics.forecast = calc;
-    analytics.day = analytics.example === 'late' ? 2 : 1;
+    const html = controlView(analytics.example, analytics.plan, analytics.inspect);
     return layout('Контрольный пример', `<div class="studio-actions">${[['base', 'Исходная команда'], ['early', 'Ранний наём'], ['late', 'Поздний наём']].map(([value, name]) =>
       button(name, 'control-example', { value, pressed: value === analytics.example })).join('')}</div>${html}`);
   }
-  const report = studio.reports[analytics.project];
-  const brief = report?.brief ?? studio.active.brief;
-  const calc = report ? forecastProject(brief, report.before, report.office, report.planId) : forecast();
-  const day = report?.day ?? studio.day;
-  analytics.forecast = calc;
-  analytics.day = day;
-  return layout('Аналитика проекта', `<p>${projectTitle(brief.id)} · Смена ${day}</p>
-    ${analysisView(calc, day, analytics.plan ?? report?.planId ?? choice)}`, button('Контрольный пример', 'control-example', { value: 'base' }));
+  const brief = studio.active.brief;
+  const project = projectHistory(studio).find(entry => entry.brief.id === brief.id);
+  const calc = forecast();
+  return layout('Аналитика проекта', `<p>${projectTitle(brief.id)} · Смена ${studio.day}</p>
+    ${simplexView(calc.node.branches.map(branch => branch.action), analytics.plan ?? choice)}
+    <details class="studio-details studio-bellman-details"><summary>Дерево Беллмана</summary>
+      ${bellmanView(baseline(project), analytics.inspect)}</details>`, button('Контрольный пример', 'control-example', { value: 'base' }));
 }
 
 function endingView() {
@@ -475,10 +527,7 @@ function finishShift() {
   running = false;
   renderOffice();
   if (studio.ending) showEnding();
-  else {
-    reportIndex = undefined;
-    open('report');
-  }
+  else open('report');
 }
 
 function showEnding() {
@@ -509,7 +558,7 @@ document.addEventListener('click', event => {
   const { studio: action, value } = trigger.dataset;
   if (running && action !== 'finish') return;
   switch (action) {
-    case 'setup': case 'projects': case 'team': case 'brief': case 'investments': case 'archive': case 'ending': case 'restart':
+    case 'setup': case 'projects': case 'team': case 'brief': case 'investments': case 'ending': case 'restart':
       open(action); return;
     case 'director': director = value; renderDialog(); return;
     case 'close': close(); return;
@@ -518,11 +567,6 @@ document.addEventListener('click', event => {
     case 'start': save(newStudio(director)); chime(); close(); playIntro(); return;
     case 'skip-intro': finishIntro(); return;
     case 'select-project': draft = makeBrief(value); open('brief'); return;
-    case 'edit-brief': {
-      const [field, option] = value.split('/');
-      draft = makeBrief(draft.id, { ...draft, [field]: Number(option) });
-      renderDialog(); return;
-    }
     case 'sign': {
       const signedStudio = signBrief(studio, draft.id, draft);
       if (signedStudio === studio) return;
@@ -545,20 +589,43 @@ document.addEventListener('click', event => {
       return;
     }
     case 'finish': finishShift(); return;
-    case 'open-report': reportIndex = Number(value); open('report'); return;
-    case 'analytics': case 'report-analysis': case 'control-example':
+    case 'archive': archive = {}; open('archive'); return;
+    case 'archive-project': archive = { id: value }; renderDialog(false); return;
+    case 'archive-shift': case 'report-analysis': {
+      const report = studio.reports.find(entry => entry.day === Number(value));
+      if (!report) return;
+      archive = { id: report.id, day: report.day };
+      open('archive'); return;
+    }
+    case 'analytics': case 'control-example':
       if (!hasAnalyst(studio)) return;
-      analytics = { project: action === 'report-analysis' ? Number(value) : null, example: action === 'control-example' ? value : null };
+      analytics = { example: action === 'control-example' ? value : null };
       open('analytics'); return;
+    case 'tree-inspect':
+      (view === 'archive' ? archive : analytics).inspect = value;
+      renderDialog(); return;
     case 'replay-plot': drawPlot(dialog.querySelector('[data-plot]'), settings.motion); return;
     case 'replay': showEnding(); return;
     case 'reset': restart(); return;
   }
 });
 
+dialog.addEventListener('input', event => {
+  const field = event.target.dataset.briefTerm;
+  if (!field || view !== 'brief' || studio.active) return;
+  const next = makeBrief(draft.id, { ...draft, [field]: event.target.valueAsNumber });
+  if (!next) return;
+  draft = next;
+  event.target.parentElement.querySelector('output').value = draft[field];
+  const preview = dialog.querySelector('[data-brief-preview]');
+  const showPayroll = preview.querySelector('.studio-payroll').open;
+  preview.innerHTML = briefPreview(draft);
+  preview.querySelector('.studio-payroll').open = showPayroll;
+});
+
 dialog.addEventListener('change', event => {
   if (!event.target.matches('[data-compare-plan]')) return;
-  analytics.plan = event.target.value;
+  (view === 'archive' ? archive : analytics).plan = event.target.value;
   renderDialog();
   dialog.querySelector('[data-compare-plan]').focus({ preventScroll: true });
 });

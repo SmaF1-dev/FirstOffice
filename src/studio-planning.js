@@ -15,9 +15,10 @@ const planModes = [
 ];
 
 export function shiftResources(studio, hours) {
-  const people = studio.staff.map(id => workerById[id]).map(worker => ({
-    ...worker, time: Math.min(hours, worker.hours), assigned: studio.assigned.includes(worker.id),
-  }));
+  const people = studio.staff.map(id => workerById[id]).map(worker => {
+    const time = Math.min(hours, worker.hours);
+    return { ...worker, time, pay: time * worker.wage, assigned: studio.assigned.includes(worker.id) };
+  });
   const capacity = { dev: 0, qa: 0, shared: 0, analysis: 0 };
   const scheduled = { ...capacity };
   for (const worker of people) {
@@ -25,7 +26,7 @@ export function shiftResources(studio, hours) {
     scheduled[worker.skill] += worker.time;
     capacity[worker.skill] += worker.time * worker.rate;
   }
-  const wages = people.reduce((sum, worker) => sum + worker.time * worker.wage, 0);
+  const wages = people.reduce((sum, worker) => sum + worker.pay, 0);
   const office = offices[studio.office];
   return { people, ...capacity, scheduled, wages, rent: office.rent, cost: wages + office.rent,
     bench: office.qa + Number(studio.bench) * bench.qa };
