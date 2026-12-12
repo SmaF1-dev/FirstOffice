@@ -1,36 +1,98 @@
-import { bench, makeBrief, offices, projectById, projects, workerById } from './studio-projects.js';
+import { bench, clientOffers, makeBrief, makeCandidates, offices, projectById, projects, studioWorker } from './studio-projects.js';
 import { advanceShift, completeBlocks, forecastProject, initialProgress, shiftPlans, shiftResources } from './studio-planning.js';
+import { eventById, pickStudioEvent, randomFor } from './studio-events.js';
 
 export const openingCash = 675;
-const clients = projects.slice(0, 3);
+export const shiftDuration = 10_000;
 
-export function newStudio(director) {
+export function newStudio(director, seed = 0) {
   return {
     director, phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
     active: null, reports: [], contracts: [], ending: null,
+    seed, candidates: makeCandidates(seed), seats: [null, null], knownOffers: [], declinedOrders: [], draftTerms: {},
+    pending: null, reportDue: false, signal: null, seenEvents: [], cashHistory: [], deferred: [],
+    guide: { step: 0, reached: 0, hidden: false, bench: false, rush: false }, rushDay: null,
   };
 }
 
+function revealCount(studio) {
+  const first = studio.contracts.find(contract => contract.id === 'fair');
+  return first ? [2, 3, 5, 6][Math.min(3, Math.max(0, studio.day - first.day - 1))] : 0;
+}
+
+function revealOffers(studio) {
+  const count = revealCount(studio);
+  if (!count) return studio;
+  const revealed = (studio.knownOffers?.length ?? 0) >= count ? studio
+    : { ...studio, knownOffers: clientOffers.slice(0, count).map(project => project.id) };
+  if (revealed.pending || revealed.active || !canViewClientOrders(revealed) || inboxOffers(revealed).length) return revealed;
+  const next = clientOffers[revealed.knownOffers.length];
+  return next ? { ...revealed, knownOffers: [...revealed.knownOffers, next.id] } : revealed;
+}
+
+function assignSeats(staff, capacity, previous = []) {
+  const seats = Array.from({ length: capacity }, (_, index) => previous[index] ?? null);
+  const unseated = staff.filter(id => !seats.includes(id));
+  return seats.map(id => id ?? unseated.shift() ?? null);
+}
+
+export function restoreStudio(saved) {
+  if (!saved) return saved;
+  const state = { ...newStudio(saved.director, saved.seed ?? 0), ...saved };
+  delete state.deskItems;
+  delete state.queue;
+  state.seats = assignSeats(state.staff, offices[state.office].seats, saved.seats);
+  if (state.pending && state.pending.duration !== shiftDuration) {
+    const startedAt = state.pending.endsAt - (state.pending.duration ?? 30_000);
+    state.pending = { ...state.pending, endsAt: startedAt + shiftDuration, duration: shiftDuration };
+  }
+  if (!saved.guide && (state.reports.length || state.active)) state.guide = { ...state.guide, step: 9, reached: 9 };
+  return revealOffers(state);
+}
+
+const finishedDemo = studio => studio.contracts.some(report => report.id === 'demo');
+const canViewClientOrders = studio => !studio.ending && studio.active?.brief.id !== 'demo' && !finishedDemo(studio);
+
+export function inboxOffers(studio) {
+  if (!canViewClientOrders(studio)) return [];
+  const declined = studio.declinedOrders ?? [];
+  return (studio.knownOffers ?? []).filter(id => id !== studio.active?.brief.id && !declined.includes(id) &&
+    !studio.contracts.some(report => report.id === id)).map(id => projectById[id]);
+}
+
+export function declineOrder(studio, id) {
+  if (!inboxOffers(studio).some(project => project.id === id)) return studio;
+  const draftTerms = { ...studio.draftTerms };
+  delete draftTerms[id];
+  return revealOffers({ ...studio, draftTerms, declinedOrders: [...(studio.declinedOrders ?? []), id] });
+}
+
 export function offers(studio) {
-  if (studio.active || studio.ending) return [];
-  if (studio.contracts.length === 0) return clients.slice(0, 1);
-  const pending = clients.filter(project => !studio.contracts.some(report => report.id === project.id));
-  if (pending.length) return pending;
-  return studio.contracts.some(report => report.id === 'demo') ? projects.slice(4) : projects.slice(3, 4);
+  if (studio.pending || studio.active || studio.ending) return [];
+  if (studio.contracts.length === 0) return projects.slice(0, 1);
+  if (finishedDemo(studio)) return projects.slice(4);
+  const revealed = revealOffers(studio);
+  const clients = inboxOffers(revealed);
+  const noClientOrdersLeft = !clients.length && revealed.knownOffers?.length === clientOffers.length;
+  return studio.contracts.length >= 3 || noClientOrdersLeft ? [...clients, projectById.demo] : clients;
 }
 
 export const hasAnalyst = studio => studio.staff.includes('analyst');
 export const canHire = (studio, id) => {
-  const worker = workerById[id];
+  const worker = studioWorker(studio, id);
   return !!worker && !studio.ending && !studio.staff.includes(id)
     && studio.staff.length < offices[studio.office].seats && studio.contracts.length >= (worker.unlock ?? 0);
 };
 
 export function staffChange(studio, action, id) {
   const onStaff = studio.staff.includes(id);
-  if (studio.ending || (action === 'hire' ? !canHire(studio, id) : !onStaff)) return studio;
-  if (action === 'hire') return { ...studio, staff: [...studio.staff, id], assigned: [...studio.assigned, id] };
-  if (action === 'fire') return { ...studio, staff: studio.staff.filter(person => person !== id), assigned: studio.assigned.filter(person => person !== id) };
+  if (studio.pending || studio.ending || (action === 'hire' ? !canHire(studio, id) : !onStaff)) return studio;
+  if (action === 'hire') {
+    const staff = [...studio.staff, id];
+    return { ...studio, staff, assigned: [...studio.assigned, id], seats: assignSeats(staff, offices[studio.office].seats, studio.seats) };
+  }
+  if (action === 'fire') return { ...studio, staff: studio.staff.filter(person => person !== id), assigned: studio.assigned.filter(person => person !== id),
+    seats: studio.seats?.map(person => person === id ? null : person) };
   if (action === 'assign' && id !== 'analyst') {
     const assigned = studio.assigned.includes(id) ? studio.assigned.filter(person => person !== id) : [...studio.assigned, id];
     return { ...studio, assigned };
@@ -38,14 +100,29 @@ export function staffChange(studio, action, id) {
   return studio;
 }
 
+export function seatWorker(studio, seat, id) {
+  if (!Number.isInteger(seat) || seat < 0 || seat >= studio.seats.length || !studio.staff.includes(id)) return studio;
+  const seats = [...studio.seats];
+  const previous = seats.indexOf(id);
+  if (previous === seat) return studio;
+  if (previous >= 0) seats[previous] = seats[seat];
+  seats[seat] = id;
+  return { ...studio, seats };
+}
+
+function entry(studio, title, amount, day = studio.day) {
+  return { ...studio, cashHistory: [...(studio.cashHistory ?? []), { day, title, amount }] };
+}
+
 export function invest(studio, id) {
-  if (!studio.contracts.length || studio.ending) return studio;
+  if (!studio.contracts.length || studio.ending || studio.pending) return studio;
   if (id === 'bench' && !studio.bench && studio.cash >= bench.price) {
-    return { ...studio, bench: true, cash: studio.cash - bench.price };
+    return entry({ ...studio, bench: true, cash: studio.cash - bench.price }, bench.title, -bench.price);
   }
   const next = offices[studio.office + 1];
   if (id === 'office' && next && studio.cash >= next.price) {
-    return { ...studio, office: studio.office + 1, cash: studio.cash - next.price };
+    return entry({ ...studio, office: studio.office + 1, cash: studio.cash - next.price,
+      seats: Array.from({ length: next.seats }, (_, index) => studio.seats?.[index] ?? null) }, next.title, -next.price);
   }
   return studio;
 }
@@ -55,7 +132,8 @@ export function signBrief(studio, id, terms) {
   const brief = makeBrief(id, terms);
   if (!brief) return studio;
   const cash = studio.cash + brief.advance;
-  return { ...studio, cash, active: { brief, progress: initialProgress(brief, cash), openingCash: studio.cash } };
+  return { ...studio, cash, rushDay: null,
+    active: { brief, progress: initialProgress(brief, cash), openingCash: studio.cash } };
 }
 
 export const projectProgress = studio => ({ ...studio.active.progress, cash: studio.cash });
@@ -83,7 +161,7 @@ export function projectBaseline(studio, project) {
 }
 
 export function runStudioShift(studio, planId) {
-  if (!studio.active || studio.ending) return studio;
+  if (!studio.active || studio.ending || studio.pending) return studio;
   const { brief, openingCash } = studio.active;
   const progress = projectProgress(studio);
   const resources = shiftResources(studio, brief.hours);
@@ -92,7 +170,8 @@ export function runStudioShift(studio, planId) {
   const outcome = advanceShift(brief, progress, plan);
   const { state, result } = outcome;
   const worked = !state.broke || !!result;
-  const office = { staff: studio.staff, assigned: studio.assigned, office: studio.office, bench: studio.bench };
+  const office = { staff: studio.staff, assigned: studio.assigned, office: studio.office, bench: studio.bench,
+    ...(studio.candidates ? { candidates: studio.candidates } : {}) };
   const report = {
     day: studio.day, id: brief.id, brief, before: progress, office, planId, plan,
     payroll: worked ? resources.people.map(({ id, name, time, wage, pay, assigned }) => ({ id, name, time, wage, pay, assigned })) : [],
@@ -103,12 +182,16 @@ export function runStudioShift(studio, planId) {
     due: outcome.due ?? null, obligation: outcome.obligation ?? null, binding: worked ? plan.binding : [],
     free: worked ? plan.load.reduce((total, worker) => total + worker.free, 0) : 0, result: result ?? null,
   };
-  const next = {
+  let next = {
     ...studio, cash: state.cash, day: studio.day + 1, reports: [...studio.reports, report],
     active: state.left ? { ...studio.active, progress: state } : null,
   };
+  if (report.cost) next = entry(next, 'Зарплата и аренда', -report.cost, report.day);
+  if (report.income) next = entry(next, 'Срочная клиентская правка', report.income, report.day);
+  if (result?.payment) next = entry(next, projectById[brief.id].title, result.payment, report.day);
+  if (result?.launchFee && !state.broke) next = entry(next, 'Размещение игры', -result.launchFee, report.day);
   if (state.broke) return { ...next, phase: 'end', ending: { id: 'bankrupt', report } };
-  if (!result) return next;
+  if (!result) return revealOffers(next);
 
   const contract = { id: brief.id, result, net: state.cash - openingCash, day: studio.day };
   next.contracts = [...studio.contracts, contract];
@@ -117,7 +200,75 @@ export function runStudioShift(studio, planId) {
     independent: result.requiredMet ? 'independent' : 'delayed',
     publisher: result.requiredMet ? 'publisher' : 'awaits-build',
   }[brief.id];
-  return final ? { ...next, phase: 'end', ending: { id: final, report } } : next;
+  return final ? { ...next, phase: 'end', ending: { id: final, report } } : revealOffers(next);
+}
+
+export function startStudioShift(studio, planId, now) {
+  if (studio.reportDue || (planId.startsWith('1-') && studio.rushDay !== studio.day)) return studio;
+  const next = runStudioShift(studio, planId);
+  if (next === studio) return studio;
+  const report = next.reports.at(-1);
+  const event = studio.day % 2 === 0
+    ? pickStudioEvent(randomFor((studio.seed ?? 0) ^ Math.imul(studio.day, 0x9e3779b1)), studio.seenEvents ?? [], studio) : null;
+  return { ...studio, cash: studio.cash - report.cost, signal: event ? { id: event.id, day: studio.day } : null,
+    missedChanges: [],
+    eventReceipt: null, eventPending: null, seenEvents: event ? [...(studio.seenEvents ?? []), event.id] : (studio.seenEvents ?? []),
+    pending: { endsAt: now + shiftDuration, duration: shiftDuration, report, active: next.active, ending: next.ending, contracts: next.contracts,
+      cashHistory: next.cashHistory, knownOffers: next.knownOffers } };
+}
+
+export function deferChange(studio, action, id) {
+  if (!studio.pending) return action === 'invest' ? invest(studio, id) : staffChange(studio, action, id);
+  const deferred = studio.deferred ?? [];
+  return { ...studio, deferred: deferred.some(change => change.action === action && change.id === id)
+    ? deferred.filter(change => change.action !== action || change.id !== id)
+    : [...deferred.filter(change => change.id !== id), { action, id }] };
+}
+
+function applyEvent(studio, signal) {
+  const event = eventById[signal.id];
+  let next = { ...studio, eventReceipt: { id: event.id, amount: event.amount } };
+  if (event.effect === 'bench') {
+    if (studio.bench || studio.cash + event.amount < 0) return { ...next, eventReceipt: { id: event.id, amount: 0, missed: true } };
+    next.bench = true;
+  }
+  if (event.effect === 'leave' && studio.staff.length) {
+    const id = studio.staff.at(-1);
+    next = { ...staffChange({ ...next, ending: null }, 'fire', id), ending: next.ending };
+    next.eventReceipt.worker = studioWorker(studio, id).name;
+  }
+  if (event.effect === 'end') {
+    next.phase = 'end';
+    next.ending = { id: 'disaster', report: studio.reports.at(-1), event: event.id };
+  }
+  if (event.amount) next = entry({ ...next, cash: next.cash + event.amount }, event.title, event.amount, signal.day);
+  return next;
+}
+
+export function activateEvent(studio) {
+  if (!studio.signal || studio.ending) return studio;
+  const signal = studio.signal;
+  const next = { ...studio, signal: null };
+  return studio.pending ? { ...next, eventPending: signal } : applyEvent(next, signal);
+}
+
+export function settleStudioShift(studio, now) {
+  const pending = studio.pending;
+  if (!pending || now < pending.endsAt) return studio;
+  const report = pending.report;
+  let next = { ...studio, pending: null, day: report.day + 1, reports: [...studio.reports, report],
+    cash: report.cash, active: pending.active, ending: pending.ending, cashHistory: pending.cashHistory,
+    contracts: pending.contracts, knownOffers: pending.knownOffers, deferred: [], reportDue: true, eventPending: null,
+    phase: pending.ending ? 'end' : 'office' };
+  if (studio.eventPending) next = applyEvent(next, studio.eventPending);
+  if (next.ending) return next;
+  const missed = [];
+  for (const change of studio.deferred ?? []) {
+    const changed = deferChange(next, change.action, change.id);
+    if (changed === next) missed.push(change);
+    next = changed;
+  }
+  return revealOffers(missed.length ? { ...next, missedChanges: missed } : next);
 }
 
 export function controlExample(strategy) {

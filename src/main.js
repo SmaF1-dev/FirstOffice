@@ -43,7 +43,7 @@ const saved = read(saveKey);
 let game = saved && scenarios[saved.scenario] && directorsById[saved.director] ? saved : null;
 let scenarioId = game?.scenario ?? 'studio';
 let directorId = game?.director ?? 'lera';
-const settings = { sound: false, motion: !matchMedia('(prefers-reduced-motion: reduce)').matches, trained: false, ...read(settingsKey) };
+const settings = { motion: !matchMedia('(prefers-reduced-motion: reduce)').matches, trained: false, ...read(settingsKey) };
 let overlay = '';
 const newMeeting = () => ({ point: [0, 0], lock: null, start: null, changes: [] });
 const newSimplex = () => ({ point: null, direction: null, limit: '', message: '', error: false, finished: false });
@@ -74,7 +74,6 @@ let companyChoices = new Map();
 let lessonPath = [];
 let restoreFocus = null;
 let restartOrigin = '';
-let sound;
 
 const scenario = () => scenarios[scenarioId];
 const currentPeriod = () => game ? periodOf(game) : scenario().periods[0];
@@ -84,14 +83,6 @@ const simplexReady = () => simplexStudy.finished || (!guidedStage() &&
   companyMeeting.changes.some(move => move.vertex && move.margin > 0));
 const finalTitle = id => ({ world: 'Международная компания', stable: 'Устойчивая компания', bankrupt: 'Банкротство' })[id];
 const runSize = () => game?.current?.plan?.point?.reduce((a, b) => a + b, 0) ?? 0;
-
-function playSound() {
-  if (!settings.sound) return;
-  sound ??= new Audio(new URL('../assets/confirm.wav', import.meta.url));
-  sound.volume = .45;
-  sound.currentTime = 0;
-  sound.play().catch(() => {});
-}
 
 function update(next) {
   if (next === game) return false;
@@ -117,7 +108,6 @@ function render() {
       <button type="button" class="${overlay === 'history' ? 'active' : ''}" data-action="history">${icon('history', 17)}<span>История</span></button>
     </nav>
     <div class="top-tools">
-      <button type="button" class="icon-button" data-action="sound" aria-label="Звук" aria-pressed="${settings.sound}" title="Звук">${icon(settings.sound ? 'sound' : 'mute', 18)}</button>
       <div class="cash-pill">${icon('cash', 19)}<span><small>КАССА</small><strong>${money(game?.cash ?? 0)}</strong></span></div>
     </div>`;
   $('#workspace-heading').innerHTML = `
@@ -1066,7 +1056,6 @@ document.addEventListener('click', event => {
     case 'scenario': scenarioId = value; render(); renderOverlay(); break;
     case 'home': closeOverlay(); break;
     case 'close': dismissOverlay(); break;
-    case 'sound': settings.sound = !settings.sound; write(settingsKey, settings); playSound(); render(); break;
     case 'motion':
       settings.motion = !settings.motion; write(settingsKey, settings);
       if (game?.phase === 'running' && !settings.motion) finish(); else render();
@@ -1086,7 +1075,7 @@ document.addEventListener('click', event => {
     case 'setup': showOverlay('setup'); break;
     case 'letter': showOverlay('letter'); break;
     case 'start': update(newGame(scenarioId, directorId, crypto.getRandomValues(new Uint32Array(1))[0])); render(); showOverlay('letter'); break;
-    case 'grant': update(acceptGrant(game)); resetPeriod(); playSound(); render(); openDevelopment(); break;
+    case 'grant': update(acceptGrant(game)); resetPeriod(); render(); openDevelopment(); break;
     case 'development':
       if (game?.phase === 'development' && overlay !== 'practice') visit('board', openDevelopment);
       else openDevelopment();
@@ -1102,7 +1091,7 @@ document.addEventListener('click', event => {
       if (update(buyEquipment(game, value))) {
         companyMeeting.lock = null;
         simplexStudy = newSimplex();
-        playSound(); render(); renderOverlay();
+        render(); renderOverlay();
       }
       break;
     case 'review':
@@ -1183,7 +1172,7 @@ document.addEventListener('click', event => {
       if (!branch || (root.branches.filter(item => item.child).length > 1 && !branch.outcome.work.overdue && !bellmanMarks.has(root.id))) break;
       const calculation = { horizon: root.remaining, value: branch.value, optimum: root.value, filled: bellmanMarks.size };
       if (update(commitInvestment(game, id, calculation))) {
-        playSound(); render();
+        render();
         if (game.phase === 'end') showEnding();
         else closeOverlay();
       }
@@ -1193,7 +1182,7 @@ document.addEventListener('click', event => {
       if (!simplexReady()) break;
       recordAllocationChange(companyMeeting, game.current.work.model);
       if (update(launch(game, companyMeeting.point, companyMeeting.changes))) {
-        closeOverlay(); playSound(); render(); startAnimation();
+        closeOverlay(); render(); startAnimation();
       }
       break;
     case 'finish': finish(); break;
@@ -1205,7 +1194,7 @@ document.addEventListener('click', event => {
     case 'event-accept':
     case 'event-skip': {
       const selection = action === 'event-skip' ? 'skip' : action === 'event-accept' ? 'accept' : game.current.event.type === 'order' ? order : offerChoice;
-      if (update(resolveEvent(game, selection))) { playSound(); render(); historyIndex = -1; showOverlay('report'); }
+      if (update(resolveEvent(game, selection))) { render(); historyIndex = -1; showOverlay('report'); }
       break;
     }
     case 'history': historyIndex = -1; showOverlay('history'); break;
@@ -1214,7 +1203,7 @@ document.addEventListener('click', event => {
     case 'ending-replay': if (game?.phase === 'end') showEnding(); break;
     case 'history-period': historyIndex = Number(value); renderOverlay(); break;
     case 'next':
-      update(nextPeriod(game)); resetPeriod(); playSound(); render();
+      update(nextPeriod(game)); resetPeriod(); render();
       if (game.phase === 'end') showEnding(); else closeOverlay();
       break;
     case 'restart':

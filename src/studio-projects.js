@@ -1,8 +1,8 @@
 export const candidates = [
   { id: 'dev', name: 'Паша', role: 'Программист', grade: 'Младший', skill: 'dev', hours: 6, rate: 1, wage: 18,
-    help: 'Собирает блоки. Паше нужен коллега, который проверит сборку.' },
+    help: 'Собирает блоки. Для тестирования сборки нужен коллега.' },
   { id: 'qa', name: 'Соня', role: 'Тестировщик', grade: 'Младший', skill: 'qa', hours: 2, rate: 1, wage: 22,
-    help: 'Тестирует блоки и проводит приёмку. Доступна на два часа за смену.' },
+    help: 'Тестирует блоки и проводит приёмку. Работает до двух часов за смену.' },
   { id: 'qa-extra', name: 'Рома', role: 'Тестировщик', grade: 'Средний', skill: 'qa', hours: 2, rate: 1, wage: 23, unlock: 1,
     help: 'Разгружает очередь перед сдачей большого заказа.' },
   { id: 'generalist', name: 'Ника', role: 'Универсал', grade: 'Средний', skill: 'shared', hours: 5, rate: 1, wage: 26,
@@ -26,10 +26,10 @@ export const projects = [
     feature: 'Игровые блоки', extra: 'Экран результатов', dev: 2, qa: 1, acceptance: 1, price: 180,
     brief: 'На стенде ярмарки посетители будут собирать посылки. Оргкомитет платит после приёмки общей сборки.' },
   { id: 'museum', title: 'Квест для музея', type: 'Заказ', client: 'Городской музей', scope: [4, 5, 6], deadline: 3, maxDeadline: 4, hours: 6,
-    feature: 'Станции квеста', extra: 'Секретная станция', dev: 2.5, qa: 1, acceptance: 1, price: 190,
+    feature: 'Станции квеста', extra: 'Секретная станция', dev: 2.5, qa: 1, acceptance: 1, price: 260,
     brief: 'Музей заказал квест по экспозиции. Выберите, сколько станций войдёт в сборку.' },
   { id: 'festival', title: 'Симулятор для фестиваля', type: 'Заказ', client: 'Команда фестиваля', scope: [5, 6, 7, 8], deadline: 3, maxDeadline: 4, hours: 6,
-    feature: 'Сценарии доставки', extra: 'Режим на время', dev: 2, qa: 1.5, acceptance: 1, price: 220,
+    feature: 'Сценарии доставки', extra: 'Режим на время', dev: 2, qa: 1.5, acceptance: 1, price: 250,
     brief: 'Фестиваль ждёт короткий симулятор курьера. Каждый сценарий требует больше времени на тестирование.' },
   { id: 'demo', title: 'Демо «Островной почты»', type: 'Своя игра', client: 'Студия', scope: [5], deadline: 4, maxDeadline: 5, hours: 6,
     feature: 'Маршруты курьера', extra: 'Ночная доставка', dev: 2.5, qa: 1, acceptance: 1, price: 0, express: 3,
@@ -42,10 +42,43 @@ export const projects = [
     brief: 'Издатель заплатит после приёмки локализованной сборки. До приёмки студия сама оплачивает смены.' },
 ];
 
+export const clientOffers = [...projects.slice(1, 3),
+  { id: 'rail', title: 'Тренажёр для вокзала', type: 'Заказ', client: 'Служба пассажиров', scope: [4, 5, 6],
+    deadline: 3, maxDeadline: 4, hours: 5, feature: 'Маршруты', dev: 2, qa: 1.5, acceptance: 1, price: 270,
+    brief: 'Пассажиры учатся ориентироваться на вокзале. Сценарии нужно испытать на разных маршрутах.' },
+  { id: 'garden', title: 'Игра для ботанического сада', type: 'Заказ', client: 'Ботанический сад', scope: [3, 4, 5],
+    deadline: 2, maxDeadline: 3, hours: 5, feature: 'Экспонаты', dev: 2, qa: 1, acceptance: 1, price: 260,
+    brief: 'Соберите короткий маршрут по оранжерее с заданиями для посетителей.' },
+  { id: 'harbor', title: 'Симулятор пристани', type: 'Заказ', client: 'Речное пароходство', scope: [5, 6, 7],
+    deadline: 4, maxDeadline: 5, hours: 6, feature: 'Рейсы', dev: 3, qa: 1, acceptance: 1, price: 320,
+    brief: 'Каждый рейс нужно смоделировать отдельно. Тестирование короче, чем разработка.' },
+  { id: 'radio', title: 'Викторина для радио', type: 'Заказ', client: 'Радио «Маяк»', scope: [3, 4, 5],
+    deadline: 2, maxDeadline: 3, hours: 4, feature: 'Раунды', dev: 1.5, qa: 1.5, acceptance: 1, price: 260,
+    brief: 'Заказчик ждёт небольшую викторину к эфиру. Ответы и развилки нужно проверить.' },
+];
+
 export const expressJob = { title: 'Срочная клиентская правка', dev: 2, qa: 1, payment: 185 };
 export const maxShiftLength = 8;
 export const workerById = Object.fromEntries(candidates.map(worker => [worker.id, worker]));
-export const projectById = Object.fromEntries(projects.map(project => [project.id, project]));
+export const projectById = Object.fromEntries([...projects, ...clientOffers].map(project => [project.id, project]));
+
+export function makeCandidates(seed) {
+  const names = [['Паша', 'Денис', 'Илья'], ['Соня', 'Катя', 'Оля'], ['Рома', 'Артур', 'Борис'],
+    ['Ника', 'Женя', 'Алёна'], ['Тимур', 'Марат', 'Стас'], ['Аня', 'Мила', 'Яна']];
+  const skin = ['#e4a77b', '#a96f58', '#dca48b', '#bd815e'];
+  const shirts = ['#678f88', '#bd7864', '#b79364', '#7792a5'];
+  const hair = ['#392e29', '#764e36', '#362d2b', '#574431'];
+  return candidates.map((worker, index) => {
+    const variant = seed ? ((seed >>> (index * 4)) & 15) : 0;
+    return { ...worker, name: names[index][variant % 3],
+      hours: worker.unlock === 1 && worker.skill === 'qa' ? worker.hours + variant % 2 : worker.hours,
+      wage: worker.wage + (worker.unlock === 1 ? variant % 3 : 0),
+      look: { skin: skin[(variant + index) % 4], shirt: shirts[(variant + index) % 4], hair: hair[variant % 4] } };
+  });
+}
+
+export const crewCandidates = studio => studio.candidates ?? candidates;
+export const studioWorker = (studio, id) => crewCandidates(studio).find(worker => worker.id === id);
 
 export function makeBrief(id, changes = {}) {
   const project = projectById[id];

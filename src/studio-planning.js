@@ -1,5 +1,5 @@
 import { bellman, solveSimplex, vertices } from './optimization.js';
-import { bench, expressJob, offices, workerById } from './studio-projects.js';
+import { bench, expressJob, offices, studioWorker } from './studio-projects.js';
 
 const epsilon = 1e-7;
 const clean = value => Math.round(value * 1e9) / 1e9;
@@ -15,7 +15,7 @@ const planModes = [
 ];
 
 export function shiftResources(studio, hours) {
-  const people = studio.staff.map(id => workerById[id]).map(worker => {
+  const people = studio.staff.map(id => studioWorker(studio, id)).map(worker => {
     const time = Math.min(hours, worker.hours);
     return { ...worker, time, pay: time * worker.wage, assigned: studio.assigned.includes(worker.id) };
   });
@@ -148,6 +148,14 @@ export function shiftPlans(brief, progress, resources, recordedPlanId) {
     }
   }
   return plans;
+}
+
+export function finalShiftChoices(brief, plans) {
+  const accepting = plans.filter(plan => plan.accept);
+  const choices = accepting.some(plan => completeBlocks(plan.tested) >= brief.required) ? accepting : plans;
+  return choices.filter(plan => !choices.some(other => other.accept === plan.accept && other.express === plan.express &&
+    other.dev >= plan.dev - epsilon && other.qa >= plan.qa - epsilon &&
+    (other.dev > plan.dev + epsilon || other.qa > plan.qa + epsilon)));
 }
 
 export function settlement(brief, progress) {

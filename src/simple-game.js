@@ -40,7 +40,7 @@ function write(name, value) {
 
 const savedProfile = read(key) ?? newProfile();
 let profile = { ...savedProfile, campaign: restoreShiftPrices(savedProfile.campaign) };
-const settings = { motion: !matchMedia('(prefers-reduced-motion: reduce)').matches, sound: false, ...read(preferenceKey) };
+const settings = { motion: !matchMedia('(prefers-reduced-motion: reduce)').matches, ...read(preferenceKey) };
 const game = () => profile.campaign;
 const save = next => { profile = next; write(key, next); };
 const saveGame = campaign => save({ ...profile, campaign });
@@ -57,7 +57,6 @@ let pivotAnimating = false;
 let lastCalculation = null;
 let demoTimer;
 let releaseTimer;
-let audio;
 let returningFocus;
 
 const office = makeOffice($('#scene'), {
@@ -67,14 +66,6 @@ const playEnding = makeEndingPlayer(office);
 
 function button(label, action, value = '', style = 'secondary', disabled = false, pressed) {
   return `<button type="button" class="${style}" data-simple="${action}" data-value="${value}"${disabled ? ' disabled' : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button>`;
-}
-
-function chime() {
-  if (!settings.sound) return;
-  audio ??= new Audio(new URL('../assets/confirm.wav', import.meta.url));
-  audio.currentTime = 0;
-  audio.volume = .42;
-  audio.play().catch(() => {});
 }
 
 function officePin(id, visible, action, text, glyph, attention = false) {
@@ -103,7 +94,7 @@ function paintOffice() {
   $('#office').classList.toggle('closed', !!current?.bankrupt);
   $('#topbar').innerHTML = `<div class="brand"><span class="brand-icon">${icon('office', 23)}</span><strong>Первый офис</strong></div>
     <nav aria-label="Разделы игры">${active ? button('Развитие', 'development', '', 'simple-nav') + button('Разбор смен', 'archive', '', 'simple-nav') : ''}</nav>
-    <div class="top-tools">${button(icon(settings.sound ? 'sound' : 'mute', 17) + '<span class="visually-hidden">Звук</span>', 'sound', '', 'icon-button', false, settings.sound)}
+    <div class="top-tools">
       <div class="cash-pill">${icon('cash', 18)}<span><small>КАССА</small><strong>${money(current?.cash ?? 0)}</strong></span></div></div>`;
   $('#workspace-heading').innerHTML = `<div><p class="eyebrow"><span></span>${scenarios[company].kind}</p><h1>${scenarios[company].name}</h1></div>
     <p class="workspace-period">${active ? `<strong>${stageLabel(current)}</strong><br>${locationNames[current.location]} · Смена ${current.shift + 1} из 3` : 'Грант на первый офис · $5 000'}</p>`;
@@ -695,7 +686,7 @@ document.addEventListener('click', event => {
     case 'director': director = value; render(); return;
     case 'start':
       save({ ...newProfile(), campaign: { ...newCampaign(company, director, crypto.getRandomValues(new Uint32Array(1))[0]), introPending: true } });
-      chime(); close(); playPrologue(); return;
+      close(); playPrologue(); return;
     case 'skip-prologue': endPrologue(); return;
     case 'development': openAt('board', 'development'); return;
     case 'archive': openAt('archive', 'archive'); return;
@@ -711,7 +702,6 @@ document.addEventListener('click', event => {
     case 'ending-replay': if (current?.phase === 'end') showEnding(); return;
     case 'restart': open('restart'); return;
     case 'close': close(); return;
-    case 'sound': settings.sound = !settings.sound; write(preferenceKey, settings); chime(); break;
     case 'motion': settings.motion = !settings.motion; write(preferenceKey, settings); break;
     case 'reset': {
       clearTimeout(demoTimer); clearTimeout(releaseTimer); lastCalculation = null;
@@ -800,7 +790,7 @@ document.addEventListener('click', event => {
       if (step !== 2 || !openedPlan(current, draft)) return;
       const next = startShift(current, draft);
       if (next === current) { note = 'На покупку и зарплату сейчас не хватает денег.'; break; }
-      saveGame(next); chime(); close(); render();
+      saveGame(next); close(); render();
       if (next.phase === 'end') showEnding();
       return;
     }
@@ -833,7 +823,7 @@ document.addEventListener('click', event => {
       lastCalculation = null;
       const next = settleShift(profile);
       if (next === profile) return;
-      save(next); chime(); close(); render();
+      save(next); close(); render();
       if (game().phase === 'end') { showEnding(); return; }
       if (settings.motion) releaseTimer = setTimeout(finish, 3100);
       else finish();
@@ -841,7 +831,7 @@ document.addEventListener('click', event => {
     }
     case 'finish': if (current?.phase === 'running') finish(); return;
     case 'take-event':
-      saveGame(takeEvent(current, true)); chime(); render();
+      saveGame(takeEvent(current, true)); render();
       if (game().phase === 'end') showEnding();
       else open('report');
       return;
@@ -849,8 +839,8 @@ document.addEventListener('click', event => {
       saveGame(nextShift(current)); close(); render();
       if (game().phase === 'end') showEnding();
       return;
-    case 'buy': save(buyLesson(profile, value)); chime(); break;
-    case 'exchange': save(exchangeTokens(profile)); chime(); break;
+    case 'buy': save(buyLesson(profile, value)); break;
+    case 'exchange': save(exchangeTokens(profile)); break;
   }
   render();
 });

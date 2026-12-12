@@ -1,4 +1,5 @@
 import { storyEnding, storyGoal } from './story.js';
+import { eventById } from './studio-events.js';
 
 const endings = {
   studio: {
@@ -104,6 +105,10 @@ export function classicEnding(result, money) {
 
 export function studioEnding(ending, money) {
   const { id, report } = ending;
+  if (id === 'disaster') {
+    const event = eventById[ending.event];
+    return { ...sceneData(endings.studio.bankrupt, true, event.detail), title: 'Работа студии остановлена', summary: event.detail };
+  }
   const [outcome, title, summary] = {
     independent: ['home-success', 'Игра вышла', 'Студия опубликовала игру самостоятельно.'],
     publisher: ['world-success', 'Релиз с издателем', 'Издатель принял сборку, оплатил работу и выпустил игру.'],

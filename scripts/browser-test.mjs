@@ -285,7 +285,7 @@ try {
   await viewport(1366, 768);
   assert.ok((await screenshotLayout()).every(value => value <= 768));
   await viewport(1280, 720);
-  await click('sound');
+  assert.ok(await evaluate('!document.querySelector("[data-action=sound]")'));
 
   await click('tutorial');
   assert.match(await dialogText(), /Как работает ваш офис/);
@@ -475,9 +475,10 @@ try {
   console.log('Начать заново: отмена, сброс во время выпуска, прыжок, сохранение настроек и режим без анимации.');
   }
 
-  for (const asset of ['src/scene.js', 'src/style.css', 'assets/paper.png', 'assets/confirm.wav', 'assets/rubik.ttf']) {
+  for (const asset of ['src/scene.js', 'src/style.css', 'assets/paper.png', 'assets/rubik.ttf']) {
     assert.ok(paths.has(base + asset), asset);
   }
+  assert.ok(!paths.has(base + 'assets/confirm.wav'));
   assert.deepEqual(failures, []);
   assert.deepEqual(external, []);
   assert.deepEqual(exceptions, []);

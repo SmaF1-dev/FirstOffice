@@ -12,8 +12,6 @@ const paths = {
   game: '<path d="M7 6h10a4 4 0 0 1 4 3l1 6a3 3 0 0 1-5 3l-2-2H9l-2 2a3 3 0 0 1-5-3l1-6a4 4 0 0 1 4-3Zm1 3v5m-2.5-2.5h5m5.5-1.5h.01m3 3h.01"/>',
   social: '<path d="M21 11a7 7 0 0 1-7 7H8l-5 3v-6a7 7 0 0 1-1-4 7 7 0 0 1 7-7h5a7 7 0 0 1 7 7Zm-14 0h.01m4 0h.01m4 0h.01"/>',
   lab: '<path d="M9 3h6m-5 0v7l-6 8a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-8V3M7 15h10m-7 3h.01"/>',
-  sound: '<path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>',
-  mute: '<path d="M11 5 6 9H3v6h3l5 4zm5 5 5 5m0-5-5 5"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',

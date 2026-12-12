@@ -136,7 +136,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   await viewport(1366, 768);
   assert.ok(await bottom() <= 768);
   await viewport(1280, 720);
-  await action('sound');
+  assert.ok(await evaluate('!document.querySelector("[data-simple=sound]")'));
   if (await evaluate('document.querySelector("[data-simple=motion]").getAttribute("aria-pressed") === "true"')) await action('motion');
   await action('setup');
   assert.equal(await evaluate('document.querySelectorAll(".simple-persons .portrait").length'), 2);

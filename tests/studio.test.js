@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controlExample, forecastStudio, hasAnalyst, invest, newStudio, offers, projectBaseline, projectHistory,
-  runStudioShift, signBrief, staffChange } from '../src/studio-campaign.js';
+import { activateEvent, controlExample, declineOrder, deferChange, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers,
+  projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
+  staffChange, startStudioShift } from '../src/studio-campaign.js';
 import { shiftAnalysis } from '../src/studio-analysis.js';
-import { forecastProject, initialProgress, projectHours, shiftPlans, shiftResources } from '../src/studio-planning.js';
-import { makeBrief } from '../src/studio-projects.js';
+import { pickStudioEvent, randomFor, studioEvents } from '../src/studio-events.js';
+import { officeObstacles, studioWalkRoute } from '../src/scene.js';
+import { finalShiftChoices, forecastProject, initialProgress, projectHours, shiftPlans, shiftResources } from '../src/studio-planning.js';
+import { clientOffers, makeBrief } from '../src/studio-projects.js';
 
 const start = () => ({ ...newStudio('misha'), phase: 'office' });
 const hire = (studio, id) => staffChange(studio, 'hire', id);
@@ -108,7 +111,7 @@ test('Срок, объём, загрузка и деньги влияют на �
   assert.equal(overpromised.cash, 371);
   assert.equal(overpromised.contracts[0].result.ready, 3);
   assert.equal(overpromised.contracts[0].result.payment, 0);
-  assert.equal(finish(signBrief(overpromised, 'museum', { hours: 4 })).cash, 783);
+  assert.equal(finish(signBrief(overpromised, 'museum', { hours: 4 })).cash, 1063);
   assert.equal(finish(signBrief(studio, 'fair', { required: 6, deadline: 4 })).contracts[0].result.ready, 6);
   const adjusted = signBrief(studio, 'fair', { required: 4 });
   assert.equal(signBrief(adjusted, 'fair', { deadline: 4 }), adjusted);
@@ -172,7 +175,7 @@ test('После перезагрузки прогноз и очередь пр�
 function throughDemo() {
   let studio = finish(signBrief(pair(), 'fair'));
   studio = finish(signBrief(studio, 'museum'));
-  assert.deepEqual(offers(studio).map(project => project.id), ['festival']);
+  assert.deepEqual(offers(studio).map(project => project.id), ['festival', 'rail', 'garden', 'harbor', 'radio']);
   studio = hire(invest(studio, 'office'), 'generalist');
   studio = finish(signBrief(studio, 'festival', { required: 8, hours: 5 }));
   studio = hire(staffChange(studio, 'fire', 'qa'), 'analyst');
@@ -193,7 +196,7 @@ test('Кампания выходит на самостоятельный рел
   const independent = finish(signBrief(studio, 'independent'));
   assert.equal(independent.ending.id, 'independent');
   assert.equal(independent.ending.report.result.launchFee, 240);
-  assert.equal(independent.cash, 163);
+  assert.equal(independent.cash, 683);
   assert.equal(independent.reports.length, 16);
   const publisher = finish(signBrief(studio, 'publisher'));
   assert.equal(publisher.ending.id, 'publisher');
@@ -222,4 +225,189 @@ test('Расчёт кассы различает зарплату до смен�
   assert.equal(review.outcome.obligation, 'Размещение игры');
   assert.equal(review.outcome.state.cash, 106);
   assert.equal(review.value.broke, true);
+});
+
+test('Смена 10 секунд сохраняется, зарплата списывается один раз, изменения применяются после неё', () => {
+  const signed = signBrief(pair(), 'fair');
+  const opened = startStudioShift(signed, recommend(signed).id, 1000);
+  assert.equal(opened.pending.endsAt, 1000 + shiftDuration);
+  assert.equal(shiftDuration, 10_000);
+  assert.equal(opened.cash, signed.cash - 152);
+  assert.equal(opened.active.progress.dev, 0);
+  assert.equal(opened.reports.length, 0);
+  const changed = deferChange(opened, 'fire', 'qa');
+  assert.deepEqual(changed.staff, ['dev', 'qa']);
+  const restored = restoreStudio(JSON.parse(JSON.stringify(changed)));
+  const legacy = { ...changed, pending: { ...changed.pending, endsAt: 31_000 } };
+  delete legacy.pending.duration;
+  assert.deepEqual(restoreStudio(legacy).pending, restored.pending);
+  assert.equal(settleStudioShift(restored, 10_999), restored);
+  const finished = settleStudioShift(restored, 11_000);
+  assert.equal(finished.reportDue, true);
+  assert.equal(finished.cash, opened.cash);
+  assert.equal(finished.reports[0].qa, 2);
+  assert.deepEqual(finished.staff, ['dev']);
+  assert.equal(settleStudioShift(finished, 80_000), finished);
+  assert.equal(finished.cashHistory.filter(entry => entry.amount === -152).length, 1);
+});
+
+test('Рассадка, лимит найма и профиль сотрудника переживают сохранение и переезд', () => {
+  const initial = newStudio('lera', 0x9fe0b375);
+  assert.equal(initial.candidates.length, 6);
+  assert.notDeepEqual(initial.candidates, newStudio('lera').candidates);
+  const team = hire(hire(initial, 'dev'), 'qa');
+  assert.equal(hire(team, 'generalist'), team);
+  assert.deepEqual(team.seats, ['dev', 'qa']);
+  const swapped = seatWorker(team, 0, 'qa');
+  assert.deepEqual(restoreStudio(swapped).seats, ['qa', 'dev']);
+  assert.deepEqual(swapped.assigned, team.assigned);
+  assert.deepEqual(team.assigned, ['dev', 'qa']);
+  const moved = invest({ ...team, contracts: [{ id: 'fair' }] }, 'office');
+  const restored = restoreStudio(JSON.parse(JSON.stringify(moved)));
+  assert.deepEqual(restored.seats, ['dev', 'qa', null]);
+  assert.deepEqual(restored.candidates, initial.candidates);
+  assert.deepEqual(staffChange(restored, 'fire', 'qa').seats, ['dev', null, null]);
+  const prior = { ...team }; delete prior.seats; delete prior.candidates;
+  assert.deepEqual(restoreStudio(prior).seats, ['dev', 'qa']);
+  assert.deepEqual(restoreStudio({ ...team, seats: [null, 'dev'] }).seats, ['qa', 'dev']);
+});
+
+test('К дедлайну остаются полезные варианты, а при доступной приёмке она обязательна', () => {
+  const brief = makeBrief('museum', { required: 6, hours: 4 });
+  const studio = hire(hire(start(), 'dev'), 'generalist');
+  const progress = { ...initialProgress(brief, 500), left: 1, dev: 32 / 7, qa: 32 / 7 };
+  const all = shiftPlans(brief, progress, shiftResources(studio, brief.hours));
+  assert.ok(all.some(plan => plan.accept && plan.mode === 'dev'));
+  const choices = finalShiftChoices(brief, all);
+  assert.deepEqual(choices.map(plan => [plan.accept, plan.mode]), [[true, 'both']]);
+  assert.deepEqual(finalShiftChoices(brief, all.filter(plan => !plan.accept)).map(plan => [plan.accept, plan.mode]), [[false, 'both']]);
+  const incomplete = shiftPlans(brief, { ...progress, dev: 2, qa: 1 }, shiftResources(studio, 1));
+  assert.ok(incomplete.some(plan => plan.accept && plan.tested < brief.required));
+  assert.ok(finalShiftChoices(brief, incomplete).some(plan => !plan.accept));
+  const tradeoff = finalShiftChoices(brief, [
+    { accept: true, express: false, dev: 2, qa: 1 },
+    { accept: true, express: false, dev: 1, qa: 2 },
+    { accept: true, express: true, dev: 0, qa: 1 },
+  ]);
+  assert.equal(tradeoff.length, 3);
+});
+
+test('Шесть заявок открываются группами и остаются доступны после появления демо', () => {
+  let studio = finish(signBrief(pair(), 'fair'));
+  assert.deepEqual(studio.knownOffers, ['museum', 'festival']);
+  studio = signBrief(studio, 'museum');
+  assert.equal(signBrief(studio, 'festival'), studio);
+  assert.equal(declineOrder(studio, 'museum'), studio);
+  for (const count of [3, 5, 6]) {
+    studio = runStudioShift(studio, recommend(studio).id);
+    assert.equal(studio.knownOffers.length, count);
+  }
+  const restored = restoreStudio(JSON.parse(JSON.stringify({ ...studio, queue: ['garden', 'rail'] })));
+  assert.ok(!('queue' in restored));
+  assert.deepEqual(restored.knownOffers, studio.knownOffers);
+  const chosen = finish(signBrief(restored, 'garden'));
+  assert.equal(chosen.contracts.at(-1).id, 'garden');
+  assert.deepEqual(offers(chosen).map(project => project.id), ['festival', 'rail', 'harbor', 'radio', 'demo']);
+  const extra = finish(signBrief(chosen, 'harbor'));
+  assert.equal(extra.contracts.at(-1).result.requiredMet, true);
+  assert.deepEqual(offers(extra).map(project => project.id), ['festival', 'rail', 'radio', 'demo']);
+});
+
+test('Отказ сохраняется, освобождает список и оставляет путь к демо', () => {
+  let studio = finish(signBrief(pair(), 'fair'));
+  const cash = studio.cash;
+  for (const { id } of clientOffers) {
+    assert.ok(inboxOffers(studio).some(project => project.id === id));
+    const declined = declineOrder(studio, id);
+    studio = restoreStudio(JSON.parse(JSON.stringify(declined)));
+    assert.ok(!inboxOffers(studio).some(project => project.id === id));
+    assert.equal(signBrief(studio, id), studio);
+  }
+  assert.deepEqual(studio.declinedOrders, clientOffers.map(project => project.id));
+  assert.equal(studio.cash, cash);
+  assert.deepEqual(offers(studio).map(project => project.id), ['demo']);
+  assert.equal(declineOrder(studio, 'demo'), studio);
+  assert.equal(signBrief(studio, 'demo').active.brief.id, 'demo');
+});
+
+test('Обычные заявки окупаются при сдаче в мастерской, подписанная оплата сохраняется', () => {
+  const studio = hire({ ...pair(), office: 1, cash: 2000 }, 'generalist');
+  const profits = clientOffers.map(({ id }) => {
+    const brief = makeBrief(id);
+    const { result } = forecastProject(brief, initialProgress(brief, studio.cash), studio);
+    assert.ok(result.requiredMet, id);
+    return result.cash - studio.cash;
+  });
+  assert.deepEqual(profits, [80, 290, 174, 176, 320, 264]);
+
+  const museum = signBrief(finish(signBrief(pair(), 'fair')), 'museum');
+  const previous = { ...museum, active: { ...museum.active, brief: { ...museum.active.brief, payment: 760 } } };
+  assert.equal(finish(restoreStudio(previous)).contracts.at(-1).result.payment, 760);
+});
+
+test('События имеют 50 сюжетов, редкие группы и сохраняемый одноразовый эффект', () => {
+  const counts = Object.groupBy(studioEvents, event => event.group);
+  assert.deepEqual(Object.fromEntries(Object.entries(counts).map(([group, list]) => [group, list.length])),
+    { income: 15, loss: 15, jackpot: 5, absurd: 5, choice: 10 });
+  assert.equal(new Set(studioEvents.map(event => event.id)).size, 50);
+  const rng = randomFor(23);
+  const sample = Array.from({ length: 20_000 }, () => pickStudioEvent(rng, [], { staff: ['dev'] }));
+  const fraction = group => sample.filter(event => event.group === group).length / sample.length;
+  assert.ok(fraction('absurd') >= .01 && fraction('absurd') <= .02);
+  assert.ok(fraction('jackpot') > .025 && fraction('jackpot') < .045);
+  let studio = signBrief(pair(), 'fair');
+  studio = { ...runStudioShift(studio, recommend(studio).id), day: 2, seats: ['dev', 'qa'] };
+  const started = startStudioShift(studio, recommend(studio).id, 0);
+  const replay = restoreStudio(JSON.parse(JSON.stringify(started)));
+  assert.deepEqual(replay.signal, started.signal);
+  assert.ok(started.signal);
+  const sealed = { ...started, signal: { id: 'open-day', day: 2 } };
+  const accepted = activateEvent(sealed);
+  assert.equal(accepted.cash, started.cash);
+  assert.equal(activateEvent(accepted), accepted);
+  const done = settleStudioShift(accepted, shiftDuration);
+  assert.ok(done.cash > started.pending.report.cash);
+  assert.equal(done.cashHistory.at(-1).title, 'День открытых дверей');
+  const ordinaryLoss = activateEvent({ ...done, signal: { id: 'bank-fee', day: 2 } });
+  assert.ok(ordinaryLoss.cash < done.cash);
+  const loss = activateEvent({ ...done, signal: { id: 'balloon', day: 2 } });
+  assert.deepEqual(loss.seats, ['dev', null]);
+  const catastrophe = activateEvent({ ...done, signal: { id: 'meteor', day: 2 } });
+  assert.equal(catastrophe.ending.id, 'disaster');
+  const missed = settleStudioShift(sealed, shiftDuration);
+  assert.equal(missed.signal.id, 'open-day');
+  const next = signBrief({ ...missed, reportDue: false }, 'museum');
+  assert.equal(startStudioShift(next, recommend(next).id, 40_000).signal, null);
+});
+
+test('Маршруты в новом офисе обходят мебель и границы помещения', () => {
+  for (const level of [1, 2, 3]) {
+    const route = studioWalkRoute(level, [.12, -1.77], [4.15, 2.92], true);
+    assert.ok(route.length >= 2);
+    const furniture = officeObstacles('studio', level, { studioCampaign: true, bench: true });
+    for (let leg = 1; leg < route.length; leg += 1) {
+      for (let i = 1; i <= 30; i += 1) {
+        const [x, z] = route[leg - 1].map((value, axis) => value + (route[leg][axis] - value) * i / 30);
+        assert.ok(x >= -4.43 && z >= -3.12 && z <= 3.19);
+        assert.ok(furniture.every(([a, b, w, d]) => Math.abs(x - a) > w / 2 || Math.abs(z - b) > d / 2));
+      }
+    }
+    const boardX = level === 1 ? -1.15 : -.25;
+    const nearBoard = studioWalkRoute(level, [.12, -1.77], [boardX, -3.12]);
+    assert.ok(nearBoard.at(-1)[1] >= -2.705);
+    const nearWindow = studioWalkRoute(level, [.12, -1.77], [-4.26, -.5]);
+    assert.ok(nearWindow.at(-1)[0] >= -3.8);
+  }
+});
+
+test('Сейф и сервер стоят в разных местах и остаются раздельными на экране', () => {
+  const legacy = officeObstacles('studio', 1);
+  const garage = officeObstacles('studio', 1, { studioCampaign: true });
+  const equipped = officeObstacles('studio', 1, { studioCampaign: true, bench: true });
+  const newFurniture = (before, after) => after.filter(item => !before.some(other => item.every((value, i) => value === other[i])));
+  const [safe] = newFurniture(legacy, garage);
+  const [server] = newFurniture(garage, equipped);
+  assert.ok(safe[0] + safe[2] / 2 < server[0] - server[2] / 2);
+  const projectedX = ([x, z, width, depth], edge) => .83 * (x + edge * width / 2) - .56 * (z - edge * depth / 2);
+  assert.ok(projectedX(safe, 1) < projectedX(server, -1));
 });
