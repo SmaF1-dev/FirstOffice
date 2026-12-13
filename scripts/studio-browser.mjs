@@ -19,6 +19,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   })()`).then(changed => assert.equal(changed, true));
   const openView = name => until(() => evaluate(`document.querySelector('#dialog[open][data-view="studio-${name}"]') !== null`), 'окно ' + name);
   const laptop = async () => { await clickAt('#laptop-pin'); await openView('inbox'); };
+  const rushPin = () => evaluate('document.querySelector("#board-pin").classList.contains("has-rush")');
   const ready = () => until(() => evaluate('!!document.querySelector("#control button")'), 'рабочее место');
   const guideNavBelowText = () => evaluate(`(() => {
     const tip = document.querySelector('.studio-tip');
@@ -102,11 +103,13 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     const { active } = await state();
     if (express) {
       await inDialog('close');
+      assert.equal(await rushPin(), true);
       await clickAt('#board-pin');
       await openView('problems');
       assert.match(await dialogText(), /Срочная клиентская правка/);
       assert.match(await dialogText(), /перед запуском смены/);
       await inDialog('rush');
+      assert.equal(await rushPin(), false);
       await inDialog('close');
       await control();
       await openView('shift');
@@ -535,7 +538,10 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('close');
   await action('motion');
   await project('demo');
+  assert.equal(await rushPin(), false);
   await inDialog('sign');
+  assert.equal(await rushPin(), true);
+  assert.match(await evaluate('document.querySelector("#board-pin").textContent'), /Срочная правка/);
   assert.equal(await evaluate('document.querySelector("#dialog [data-studio=run]").disabled'), true);
   assert.doesNotMatch(await dialogText(), /Касса к дедлайну|Предложение Беллмана/);
   assert.match(await dialogText(), /Больше разработки/);

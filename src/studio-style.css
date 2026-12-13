@@ -88,6 +88,8 @@
 .studio-ui #laptop-pin:not(.has-event) i { background: #dbe8d6; color: inherit; }
 .studio-ui #laptop-pin.has-event, .studio-ui #laptop-pin.has-event i { background: #fae9c2; color: #694721; }
 .studio-ui #laptop-pin.has-event { border-color: #e6ca90; }
+.studio-ui #board-pin.has-rush { background: #fff1cf; border-color: #c3873c; color: #654120; box-shadow: 0 0 0 3px #ebbc655e; }
+.studio-ui #board-pin.has-rush i { background: #f5d399; }
 .studio-laptop-event { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #e6ca90; border-radius: 9px; background: #f9edcf; }
 .studio-laptop-event .secondary { color: #614421; background: #fff8e6; border-color: #e6ca90; }
 .studio-laptop-event p { margin: 5px 0 0; font-size: 12px; color: #654d34; }

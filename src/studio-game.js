@@ -175,7 +175,11 @@ function renderOffice() {
   $('#workspace-heading').innerHTML = opening ? `<h1>${opening.label}</h1>`
     : `<p class="eyebrow"><span></span>Игровая студия</p><h1>Островная почта</h1>
     <p class="workspace-period">${active ? projectTitle(active.brief.id) : currentOffice.title}${studio ? ` · Смена ${studio.day}` : ''}</p>`;
-  pin('board', active || last() ? 'problems' : 'projects', active || last() ? 'Анализ проблем' : 'Заказы', 'board', playing);
+  const rush = playing ? rushOffer() : null;
+  const hasRush = !!rush?.withRush && !rush.accepted;
+  const boardLabel = hasRush ? 'Анализ проблем<small>Срочная правка</small>' : active || last() ? 'Анализ проблем' : 'Заказы';
+  pin('board', active || last() ? 'problems' : 'projects', boardLabel, 'board', playing);
+  pins.board.classList.toggle('has-rush', hasRush);
   pin('team', 'team', 'Команда', 'team', playing);
   pin('shop', 'investments', 'Вложения', 'cash', playing && !!studio.contracts.length);
   pin('archive', 'archive', 'Отчёты', 'history', allowReview);
@@ -393,9 +397,9 @@ function projectsView() {
   }).join('')}</div>`);
 }
 
-function rushCard() {
+function rushOffer() {
   const active = studio.pending ? studio.pending.active : studio.active;
-  if (!active?.progress.express || (studio.pending?.ending ?? studio.ending)) return '';
+  if (!active?.progress.express || (studio.pending?.ending ?? studio.ending)) return null;
   const day = studio.day + Number(!!studio.pending);
   const accepted = studio.rushDay === day;
   const resources = shiftResources(studio, active.brief.hours);
@@ -403,8 +407,15 @@ function rushCard() {
   const sample = active.progress.left === 1 ? finalShiftChoices(active.brief, available) : available;
   const withRush = sample.find(plan => plan.express && plan.accept === (active.progress.left === 1)) ?? sample.find(plan => plan.express);
   const normal = withRush && sample.find(plan => !plan.express && plan.accept === withRush.accept);
+  return { day, accepted, withRush, normal, payment: rushPayment(active.brief) };
+}
+
+function rushCard() {
+  const offer = rushOffer();
+  if (!offer) return '';
+  const { day, accepted, withRush, normal, payment } = offer;
   return `<article class="studio-rush studio-callout"><h3>Срочная клиентская правка</h3>
-    <p>Смена ${day} · ${expressJob.dev} ч разработки и ${expressJob.qa} ч тестирования · выплата ${income(rushPayment(active.brief))}.</p>
+    <p>Смена ${day} · ${expressJob.dev} ч разработки и ${expressJob.qa} ч тестирования · выплата ${income(payment)}.</p>
     <p>${accepted ? 'Перед запуском смены выберите план со срочной правкой.'
       : 'Правку можно принять перед запуском смены. После этого она появится в вариантах плана.'}</p>
     ${normal ? `<p>Пример выпуска с приоритетом тестирования: ${number(normal.dev)} собр. / ${number(normal.qa)} тест. → ${number(withRush.dev)} / ${number(withRush.qa)}.</p>`
@@ -964,11 +975,10 @@ function handleAction(action, value) {
       open('investments'); return;
     case 'inbox': if (notice === 'orders') notice = ''; open('inbox'); return;
     case 'rush': {
-      const current = studio.pending ? studio.pending.active : studio.active;
-      if (!current?.progress.express || studio.ending) return;
-      const day = studio.day + Number(!!studio.pending);
-      save({ ...studio, rushDay: studio.rushDay === day ? null : day });
-      renderDialog(); return;
+      const offer = rushOffer();
+      if (!offer || (!offer.withRush && !offer.accepted)) return;
+      save({ ...studio, rushDay: offer.accepted ? null : offer.day });
+      renderOffice(); renderDialog(); return;
     }
     case 'decline-order': {
       if (view !== 'brief' || !draft) return;
