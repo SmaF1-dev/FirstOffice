@@ -1,4 +1,5 @@
 import { eventById } from './studio-events.js';
+import { flowerGrowth } from './studio-campaign.js';
 
 const groups = [
   ['Развитие студии', [
@@ -15,7 +16,10 @@ const groups = [
     ['awaits-build', 'Ещё одна правка', 'Получить от издателя дополнительное время на доработку.'],
     ['bankrupt', 'Отрицательный рост', 'Обанкротиться.'],
   ], 'hint'],
-  ['Уникальные события', [
+  ['Секретные достижения', [
+    ['water', 'Не забыть полить', 'Впервые полить цветок в офисе.'],
+    ['bloom', 'Офисный ботаник', 'Вырастить цветок до последней стадии.'],
+    ['window', 'А что там на улице?', 'Выглянуть в окно 10 раз.'],
     ['jam', '48 часов без сна', 'Победить на игровом джеме.'],
     ['grant', 'Деньги на мечту', 'Получить грант на прототип.'],
     ['museum-prize', 'Это искусство', 'Получить приз музея.'],
@@ -33,6 +37,8 @@ export const catalog = new Map(groups.flatMap(([, items]) => items.map(item => [
 
 export function studioAwards(state) {
   const ids = [];
+  if (state.flowerWaterings > 0) ids.push('water');
+  if (flowerGrowth(state).remaining === 0) ids.push('bloom');
   if (state.staff.includes('analyst')) ids.push('analyst');
   if (state.office >= 1) ids.push('workshop');
   if (state.office >= 2) ids.push('studio');
@@ -107,6 +113,12 @@ export function makeAwards(earned, persist, motion) {
     }, 4000 + 2 * fade);
   }
   return {
+    recordWindowView() {
+      if (earned.window) return;
+      earned.windowViews = (Number.isInteger(earned.windowViews) ? earned.windowViews : 0) + 1;
+      if (earned.windowViews >= 10) this.award(['window']);
+      else persist(earned);
+    },
     award(ids, defer = false) {
       for (const id of ids) {
         if (earned[id]) continue;

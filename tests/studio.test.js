@@ -723,11 +723,22 @@ test('Достижения учитывают только совершённы�
 });
 
 test('Коллекция скрывает секретные события и условия закрытых концовок', () => {
-  assert.equal(catalog.size, 20);
-  assert.match(collection({}), /Получено 0 из 20/);
+  assert.equal(catalog.size, 23);
+  assert.match(collection({}), /Получено 0 из 23/);
   assert.doesNotMatch(collection({}), /Гусь переманил|Выпустить игру самостоятельно/);
   const html = collection({ goose: 1, independent: 2 });
-  assert.match(html, /Получено 2 из 20/);
+  assert.match(html, /Получено 2 из 23/);
   assert.match(html, /Гусь переманил/);
   assert.match(html, /Выпустить игру самостоятельно/);
+});
+
+test('Секретные достижения за полив, цветение и окно скрыты до получения', () => {
+  for (const flowerWaterings of [1, 11]) assert.deepEqual(studioAwards({ ...start(), flowerWaterings }), ['water']);
+  assert.deepEqual(studioAwards({ ...start(), flowerWaterings: 12 }), ['water', 'bloom']);
+  const hidden = collection({ windowViews: 9 });
+  assert.match(hidden, /Получено 0 из 23/);
+  assert.doesNotMatch(hidden, /Не забыть полить|Офисный ботаник|А что там на улице/);
+  const html = collection({ water: 1, bloom: 2, window: 3, windowViews: 10 });
+  assert.match(html, /Получено 3 из 23/);
+  assert.match(html, /Выглянуть в окно 10 раз/);
 });

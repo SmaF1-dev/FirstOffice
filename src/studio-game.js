@@ -1207,7 +1207,10 @@ function officeActivity(kind) {
       save(next);
       renderOffice();
       announce(grew ? `Цветок вырос. Стадия ${stage + 1} из ${flowerStages}.` : 'Цветок полит.');
-    } else announce('Герой выглянул в окно.');
+    } else if (kind === 'window-view') {
+      awards.recordWindowView();
+      announce('Герой выглянул в окно.');
+    }
   }, () => announce('Подойти к этому месту сейчас не получается.'));
 }
 
