@@ -182,7 +182,27 @@ function person(scene, x, y, z, palette, pose = {}) {
   for (const side of [-1, 1]) {
     const step = side * stride;
     const hip = side * .14;
-    if (sitting) {
+    if (pose.bedPose) {
+      const { thigh, shin } = pose.bedPose;
+      const knee = [.42 * -Math.cos(thigh), .42 * Math.sin(thigh)];
+      const leg = (height, depth, angle, draw) => {
+        const part = new Mesh();
+        draw(part);
+        const turn = ([a, b, c]) => [a, b * Math.cos(angle) + c * Math.sin(angle), c * Math.cos(angle) - b * Math.sin(angle)];
+        for (const face of part.faces) {
+          const points = face.points.map(point => {
+            const [a, b, c] = turn(point);
+            return [a, height + b, depth + c];
+          });
+          mesh.faces.push({ points, normal: turn(face.normal), color: face.color, leg: true });
+        }
+      };
+      leg(0, 0, thigh, part => part.box(hip, -.44, 0, .20, .5, .20, '#414d53'));
+      leg(...knee, shin, part => {
+        part.box(hip, -.34, 0, .19, .40, .19, '#414d53');
+        part.box(hip, -.40, .045, .22, .095, .28, '#e4dfc8');
+      });
+    } else if (sitting) {
       mesh.box(hip, .75, .15, .20, .17, .50, '#414d53');
       mesh.box(hip, .12, .36, .19, .66, .18, '#414d53');
       mesh.box(hip, .04, .42, .22, .11, .27, '#e4dfc8');
@@ -191,7 +211,7 @@ function person(scene, x, y, z, palette, pose = {}) {
       mesh.box(hip, .028 + Math.max(0, step) * .10, .045 + step * .26, .22, .095, .28, '#e4dfc8');
     }
     const gesture = (talking && side > 0 ? .15 : 0) + typing * side * .055 + (side < 0 ? armLift : 0);
-    const reach = carrying ? .27 : sitting ? .21 : -.06 * step + (side < 0 ? reaching : 0);
+    const reach = carrying ? .27 + (side > 0 ? reaching : 0) : sitting ? .21 : -.06 * step + (side < 0 ? reaching : 0);
     mesh.box(side * .28, lift + sway + gesture, reach, .145, .31, .19, shirt);
     mesh.box(side * .28, lift - .04 + sway + gesture, reach + (sitting ? .16 : .07), .14, .12, .19, skin);
   }
@@ -218,16 +238,20 @@ function person(scene, x, y, z, palette, pose = {}) {
   mesh.box(0, lift + .581 + sway, .245, .075, talking ? .048 : .017, .014, '#a35f48');
   const cosine = Math.cos(facing), sine = Math.sin(facing);
   const tilt = Math.cos(pitch), lean = Math.sin(pitch);
-  const rotate = ([a, b, c]) => {
-    const forward = b * lean + c * tilt;
-    return [a * cosine + forward * sine, b * tilt - c * lean, forward * cosine - a * sine];
+  const rotate = ([a, b, c], upright) => {
+    const forward = upright ? c : b * lean + c * tilt;
+    return [a * cosine + forward * sine, upright ? b : b * tilt - c * lean, forward * cosine - a * sine];
   };
   for (const face of mesh.faces) {
+    const leg = face.leg;
     const points = face.points.map(point => {
-      const [a, b, c] = rotate([point[0] * (point[1] < lift + .37 ? bodyWidth : 1), point[1], point[2]]);
+      const height = pose.bedPose && !leg ? point[1] - lift : point[1];
+      const depth = pose.bedPose && !leg && height > .32 && point[2] < -.25
+        ? point[2] + (-.25 - point[2]) * pose.bedPose.rest : point[2];
+      const [a, b, c] = rotate([point[0] * (point[1] < lift + .37 ? bodyWidth : 1), height, depth], leg);
       return [x + a * size, y + b * size, z + c * size];
     });
-    scene.faces.push({ points, normal: rotate(face.normal), color: face.color });
+    scene.faces.push({ points, normal: rotate(face.normal, leg), color: face.color });
   }
 }
 
@@ -1143,22 +1167,62 @@ export function makeHeroPreview(canvas) {
   };
 }
 
+const bedMotionTime = 1580;
+
+function bedMotion(mesh, director, morning, time) {
+  const t = clamp(morning ? 1 - (time - 120) / bedMotionTime : time / bedMotionTime);
+  const phase = (start, end) => ease(clamp((t - start) / (end - start)));
+  const turn = phase(0, .18), sit = phase(.15, .41), feet = phase(.39, .62);
+  const swivel = phase(.59, .82), settle = phase(.7, 1);
+  const brace = Math.sin(Math.PI * phase(.18, .96));
+  const hipX = -.45 - .48 * sit - .67 * swivel;
+  const hipZ = 1.13 - .63 * turn - .61 * swivel;
+  const hipY = .845 + .085 * sit + .10 * feet + .055 * brace;
+  const quarter = Math.PI / 2;
+  person(mesh, hipX, hipY, hipZ, director, {
+    facing: quarter * turn * (1 - swivel),
+    pitch: .16 * Math.sin(Math.PI * sit) - .16 * brace - 1.41 * settle,
+    reaching: -.15 * brace, armLift: .08 * brace,
+    bedPose: { thigh: quarter * sit + .32 * Math.sin(Math.PI * feet), shin: quarter * feet, rest: settle },
+  });
+  return [hipX, hipY + 1.23, hipZ];
+}
+
+function bedroomDoor(mesh, amount) {
+  const panel = new Mesh();
+  panel.box(-.57, .025, 0, 1.14, 2.31, .08, '#9b765b');
+  for (const y of [.23, 1.29]) panel.box(-.57, y, .045, .86, .83, .025, '#b48d6b');
+  panel.box(-1.01, .95, .065, .085, .18, .05, '#78543e');
+  panel.box(-.95, 1.04, .115, .18, .046, .075, '#ddc18d');
+  const angle = amount * Math.PI * .5;
+  const rotate = ([x, y, z]) => [x * Math.cos(angle) - z * Math.sin(angle), y, x * Math.sin(angle) + z * Math.cos(angle)];
+  for (const face of panel.faces) {
+    const points = face.points.map(point => {
+      const [x, y, z] = rotate(point);
+      return [4.20 + x, y, -3.2 + z];
+    });
+    mesh.faces.push({ points, normal: rotate(face.normal), color: face.color });
+  }
+}
+
 function introBedroom(director, scene, time) {
   const morning = scene !== 'bed';
   const atDesk = scene === 'savings';
   const leaving = scene === 'depart';
   const drawer = atDesk ? ease(clamp((time - 1050) / 420)) * (1 - ease(clamp((time - 1920) / 420))) : 0;
-  const door = leaving ? ease(clamp((time - 360) / 480)) : 0;
+  const door = leaving ? ease(clamp((time - 810) / 390)) * (1 - ease(clamp((time - 1940) / 420))) : 0;
   const mesh = new Mesh();
   mesh.box(0, -.26, 0, 8.6, .26, 6.4, morning ? '#d2ab89' : '#69798a');
-  mesh.box(3.63, -.14, -3.41, 1.18, .14, .53, '#bba88f');
+  mesh.box(3.63, -.14, -3.84, 1.30, .14, 1.30, '#bba88f');
   const floorFaces = mesh.faces.length;
   const wall = morning ? '#cbd3bc' : '#4f6173';
   mesh.box(-.66, 0, -3.2, 7.28, 3.2, .14, wall);
   mesh.box(3.63, 2.39, -3.2, 1.32, .81, .14, wall);
-  mesh.box(3.63, 0, -3.71, 1.27, 2.39, .16, '#9d8c76');
-  mesh.box(3.63 - door * 1.34, .04, -3.20, 1.21, 2.29, .084, '#9b765b');
-  mesh.box(3.98 - door * 1.34, 1.02, -3.15, .12, .055, .061, '#ddc18d');
+  if (door > 0) {
+    mesh.box(3.63, 0, -4.54, 1.32, 2.39, .10, '#8e897b');
+    mesh.box(3.01, 0, -3.86, .08, 2.39, 1.32, '#a59f8b');
+  }
+  bedroomDoor(mesh, door);
   for (const x of [3.01, 4.25]) mesh.box(x, 0, -3.12, .09, 2.45, .12, '#a98d71');
   mesh.box(3.63, 2.34, -3.12, 1.33, .10, .12, '#a98d71');
   mesh.box(-4.3, 0, 0, .14, 3.2, 6.4, morning ? '#ddd4bd' : '#66788a');
@@ -1189,27 +1253,29 @@ function introBedroom(director, scene, time) {
   }
   if (atDesk) {
     const across = clamp(time / 740), approach = clamp((time - 740) / 380);
-    const x = -.63 + 3.41 * across;
+    const x = -.45 + 3.23 * across;
     const z = 1.13 - .63 * across - 1.22 * approach;
     person(mesh, x, .025, z, director, {
-      facing: time < 740 ? Math.atan2(3.41, -.63) : Math.PI,
+      facing: time < 740 ? Math.atan2(3.23, -.63) : Math.PI,
       stride: approach < 1 ? Math.sin(time / 48) * .68 : 0, reaching: hasSavings ? 0 : drawer * .37,
       carrying: hasSavings && 'savings',
     });
     return { mesh, floorFaces };
   }
   if (leaving) {
-    const across = clamp(time / 410), exit = clamp((time - 490) / 920);
-    if (exit < 1) person(mesh, 2.78 + .85 * across, .025, -.72 - 2.80 * exit, director, {
-      facing: time < 410 ? Math.PI / 2 : Math.PI,
-      stride: Math.sin(time / 48) * .64, carrying: 'savings',
+    const across = ease(clamp(time / 340));
+    const approach = ease(clamp((time - 280) / 580));
+    const exit = ease(clamp((time - 1120) / 800));
+    const walking = Math.sin(Math.PI * across) + Math.sin(Math.PI * approach) + Math.sin(Math.PI * exit);
+    if (time < 2360) person(mesh, 2.78 + .85 * across, .025, -.72 - 1.92 * approach - 1.43 * exit, director, {
+      facing: Math.PI - Math.PI / 2 * Math.sin(Math.PI * across),
+      stride: Math.sin(time / 53) * .63 * walking, carrying: 'savings',
+      reaching: .32 * Math.sin(Math.PI * clamp((time - 670) / 520)),
     });
     return { mesh, floorFaces };
   }
-  const progress = clamp(time / 950);
-  const lying = morning ? 1 - ease(progress) : ease(progress);
-  person(mesh, -.63 - .97 * lying, .04 + .83 * lying, 1.13 - .32 * lying, director, { pitch: -Math.PI / 2 * lying });
-  return { mesh, floorFaces, head: [-.63, 2.15, 1.13] };
+  const head = bedMotion(mesh, director, morning, time);
+  return { mesh, floorFaces, head };
 }
 
 const dreamCrew = [
@@ -1323,17 +1389,17 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       if (settings.introScene === 'purchase') return;
       const dreaming = ['dream', 'forum'].includes(settings.introScene);
       const { introScene, director } = settings;
-      const still = introScene === 'savings' ? 1990 : introScene === 'depart' ? 1190 : 950;
+      const still = introScene === 'savings' ? 1990 : introScene === 'depart' ? 1230 : bedMotionTime + 120;
       const moment = settings.animated ? time / settings.introTempo : still;
       const scene = dreaming ? introDream(settings.director, moment)
         : introBedroom(director, introScene, moment);
       const focus = introScene === 'savings' ? ease(clamp((moment - 740) / 620)) : 0;
       const drawer = [2.78, .95, -1.32];
       const zoom = Math.min(width / (dreaming ? 27.1 : 11.1), height / (dreaming ? 18.9 : 9.2)) * (1 + .28 * focus);
-      const lowerBedroom = introScene === 'bed' || introScene === 'wake' ? Math.min(24, height * .035) : 0;
+      const lowerBedroom = dreaming ? 0 : Math.min(48, height * .068) * (1 - focus);
       const center = [-dot(drawer, X) * zoom * focus, -height * .075 - dot(drawer, Y) * zoom * focus - lowerBedroom];
       drawMesh(scene.mesh.faces, width, height, zoom, center, ratio, scene.floorFaces);
-      if (settings.introSpeech && scene.head && moment >= 950) {
+      if (settings.introSpeech && scene.head && moment >= bedMotionTime + 120) {
         speech.textContent = settings.introSpeech;
         speech.style.left = `${width / 2 + center[0] + dot(scene.head, X) * zoom}px`;
         speech.style.top = `${height / 2 - center[1] - dot(scene.head, Y) * zoom}px`;

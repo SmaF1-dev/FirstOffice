@@ -129,7 +129,7 @@ const intro = [
   </section>` },
   { scene: 'wake', label: 'Следующее утро', duration: 3300, speech: 'Сегодня открою студию. Начну с гаража.' },
   { scene: 'savings', label: 'Накопления на студию', duration: 2600, announcement: '{name} достаёт из ящика стола конверт с деньгами.' },
-  { scene: 'depart', label: 'За ключами', duration: 1590, announcement: '{name} выходит из дома с конвертом.' },
+  { scene: 'depart', label: 'За ключами', duration: 2440, announcement: '{name} выходит из дома с конвертом.' },
   { scene: 'purchase', label: 'Покупка гаража', duration: 2650, announcement: 'Гараж куплен, ключ получен.' },
 ];
 
