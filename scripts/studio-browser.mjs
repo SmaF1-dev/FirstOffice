@@ -520,6 +520,11 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.deepEqual(recorded.paths[1].at(-1), [actual.dev, actual.qa]);
   assert.equal(await evaluate('document.querySelectorAll("#dialog .studio-legend .reference").length'), 1);
   await capture('studio-simplex-history');
+  await inDialog('control-example', 'base');
+  assert.match(await dialogText(), /К отчётам/);
+  await inDialog('control-example-back');
+  await openView('archive');
+  assert.ok(await evaluate(`!!document.querySelector('#dialog [data-studio=archive-shift][data-value="6"][aria-pressed=true]')`));
   await inDialog('close');
   await laptop();
   assert.ok(await evaluate(`!!document.querySelector('.studio-story-order [data-value="demo"]') &&
@@ -545,6 +550,13 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('choose-plan', '0-0-1');
   await inDialog('analytics');
   await openView('analytics');
+  assert.ok(await evaluate(`(() => {
+    const example = document.querySelector('#dialog .dialog-foot [data-studio="control-example"]');
+    const back = example.nextElementSibling;
+    return back.dataset.studio === 'analytics-back' && back.classList.contains('primary') &&
+      back.textContent === 'К плану смены' &&
+      example.getBoundingClientRect().right <= back.getBoundingClientRect().left;
+  })()`));
   assert.match(await dialogText(), /Эталон/);
   assert.ok(await evaluate('!document.querySelector("#dialog .studio-simplex select")'));
   assert.ok(await evaluate('document.querySelector("#dialog canvas").getBoundingClientRect().width > 0'));
@@ -575,6 +587,11 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   const values = await evaluate('[...document.querySelector("#dialog .studio-table tbody").rows].map(row => row.cells[3].textContent)');
   assert.deepEqual(values, ['3 из 6', '6 из 6', '5 из 6']);
   await capture('studio-control-example');
+  await inDialog('control-example-back');
+  assert.match(await dialogText(), /Аналитика проекта/);
+  await inDialog('analytics-back');
+  await openView('shift');
+  assert.equal(await evaluate('document.querySelector("#dialog [data-studio=run]").dataset.value'), '0-0-1');
   await inDialog('close');
   await action('motion');
   await control();

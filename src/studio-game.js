@@ -828,9 +828,11 @@ function archiveView() {
 
 function analyticsView() {
   if (analytics.example) {
-    const html = controlView(analytics.example, analytics.inspect);
+    const { strategy, from, inspect } = analytics.example;
+    const html = controlView(strategy, inspect);
     return layout('Контрольный пример', `<div class="studio-actions">${[['base', 'Исходная команда'], ['early', 'Ранний наём'], ['late', 'Поздний наём']].map(([value, name]) =>
-      button(name, 'control-example', { value, pressed: value === analytics.example })).join('')}</div>${html}`);
+      button(name, 'control-example', { value, pressed: value === strategy })).join('')}</div>${html}`,
+    primary(from === 'archive' ? 'К отчётам' : 'К аналитике', 'control-example-back'));
   }
   const brief = studio.active.brief;
   const project = projectHistory(studio).find(entry => entry.brief.id === brief.id);
@@ -838,7 +840,9 @@ function analyticsView() {
   return layout('Аналитика проекта', `<p>${projectTitle(brief.id)} · Смена ${studio.day}</p>
     ${simplexView(availableShiftPlans(brief, projectProgress(studio), calc.resources, studio.rushDay === studio.day))}
     <details class="studio-details studio-bellman-details"><summary>Дерево Беллмана</summary>
-      ${bellmanView(baseline(project), analytics.inspect)}</details>`, button('Контрольный пример', 'control-example', { value: 'base' }));
+      ${bellmanView(baseline(project), analytics.inspect)}</details>`,
+  button('Контрольный пример', 'control-example', { value: 'base' }) +
+    primary(analytics.from === 'shift' ? 'К плану смены' : 'К анализу проблем', 'analytics-back'));
 }
 
 function endingView() {
@@ -1071,12 +1075,24 @@ function handleAction(action, value) {
       archive = { id: report.id, day: report.day };
       open('archive'); return;
     }
-    case 'analytics': case 'control-example':
+    case 'analytics':
       if (!hasAnalyst(studio)) return;
-      analytics = { example: action === 'control-example' ? value : null };
+      analytics = { from: view };
       open('analytics'); return;
+    case 'analytics-back':
+      open(analytics.from); return;
+    case 'control-example':
+      if (!hasAnalyst(studio)) return;
+      if (view !== 'analytics') analytics = {};
+      analytics.example = { strategy: value, from: analytics.example?.from ?? view };
+      open('analytics'); return;
+    case 'control-example-back': {
+      const { from } = analytics.example;
+      delete analytics.example;
+      open(from); return;
+    }
     case 'tree-inspect':
-      (view === 'archive' ? archive : analytics).inspect = value;
+      (view === 'archive' ? archive : analytics.example ?? analytics).inspect = value;
       renderDialog(); return;
     case 'replay-plot': drawPlot(dialog.querySelector('[data-plot]'), settings.motion); return;
     case 'replay': showEnding(); return;
