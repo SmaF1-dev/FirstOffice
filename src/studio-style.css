@@ -613,3 +613,25 @@
 .studio-office-hud[data-level="3"] .studio-shift-count dt { font-size: .8125rem; }
 .studio-office-hud[data-level="3"] .studio-shift-count dd { font-size: 1rem; }
 .studio-office-hud[data-level="3"] .studio-shift-count dd svg { width: .9rem; height: .9rem; }
+
+/* Достижения */
+.award-icon { width: 2rem; height: 2rem; flex: none; }
+#studio-title-actions .award-icon { width: 1.4rem; height: 1.4rem; }
+.award-progress, .award-card, .award-toast { display: flex; align-items: center; gap: .85rem; }
+.award-progress progress { flex: 1; min-width: 2rem; accent-color: #236449; }
+.award-section h3 { margin: 1.2rem 0 .55rem; }
+.award-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .65rem; }
+.award-card { padding: .85rem; border-radius: 14px; border: 1px solid #d5dfd4; line-height: 1.35; }
+.award-card.locked { background: #edf1eb; color: #53655b; }
+.award-card.earned { background: #fff8df; border-color: #e7cd84; }
+.award-card p { margin: .25rem 0 0; font-size: var(--studio-note); }
+.award-toast {
+  position: fixed; z-index: 9999; bottom: 1rem; right: 1rem;
+  width: min(22rem, 100vw - 2rem); pointer-events: none;
+  padding: 1rem; border-radius: 16px; border: 2px solid #e6bf67;
+  background: #fff9e6; color: #233e32; box-shadow: 0 6px 24px #172e2333;
+  font: 400 .9375rem/1.35 Rubik, sans-serif; text-align: left;
+}
+.award-toast strong { display: block; font-size: 1.125rem; margin: .15rem 0; }
+.award-toast small { color: #765116; font-weight: 600; }
+.award-toast .award-icon { width: 2.75rem; height: 2.75rem; }

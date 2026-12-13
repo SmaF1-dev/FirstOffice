@@ -7,6 +7,7 @@ import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks,
 import { bellmanView, controlView, mountPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
 import { makeEndingPlayer, studioEnding } from './endings.js';
 import { icon } from './icons.js';
+import { cup, makeAwards, studioAwards } from './achievements.js';
 import { portrait } from './portrait.js';
 import { heroNameError, heroOptions, heroProfile, resolveHero } from './studio-hero.js';
 import { fadeThrough } from './scene-transition.js';
@@ -25,6 +26,8 @@ const preferenceKey = 'first-office-options-v1';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const settings = { motion: !reducedMotion.matches, ...read(preferenceKey) };
 const motion = () => settings.motion && !reducedMotion.matches;
+const awardKey = 'first-office-achievements-v1';
+const awards = makeAwards({ ...read(awardKey) }, value => write(awardKey, value), motion);
 let studio = restoreStudio(read(key));
 let title = true;
 let transitioning = false;
@@ -140,6 +143,7 @@ function write(name, value) {
 function save(next) {
   studio = next;
   write(key, next);
+  awards.award(studioAwards(next), !!next.ending);
 }
 
 function button(text, action, { value = '', style = 'secondary', disabled = false, pressed, accept } = {}) {
@@ -208,9 +212,9 @@ function renderTitle() {
   app.classList.toggle('no-motion', !motion());
   for (const element of Object.values(pins)) element.hidden = true;
   $('#scene').removeAttribute('tabindex');
-  $('#studio-title-actions').innerHTML = studio
-    ? primary('Продолжить', 'title-continue') + button('Новая игра', 'title-new') + motionButton()
-    : primary('Начать игру', 'title-new') + motionButton();
+  $('#studio-title-actions').innerHTML = (studio
+    ? primary('Продолжить', 'title-continue') + button('Новая игра', 'title-new')
+    : primary('Начать игру', 'title-new')) + button(cup + 'Достижения', 'achievements') + motionButton();
   office({ scenario: 'studio', director: resolveHero('lera'), state: demoScene,
     title: true, animated: motion(), duration: shiftDuration });
 }
@@ -247,6 +251,7 @@ function resumeCampaign() {
     else {
       const current = settleStudioShift(studio, Date.now());
       if (current !== studio) completeShift(current);
+      else awards.award(studioAwards(studio), !!studio.ending);
       renderOffice();
       watchShift();
     }
@@ -372,6 +377,7 @@ function open(name) {
   view = name;
   renderDialog(false);
   if (!dialog.open) dialog.showModal();
+  if (name === 'ending') awards.show();
   if (name === 'ending') dialog.querySelector('#dialog-title').focus({ preventScroll: true });
 }
 
@@ -384,6 +390,7 @@ function close() {
   furnitureDrag = undefined;
   plot?.dispose();
   plot = undefined;
+  awards.attach(document.body);
   dialog.close();
   view = '';
   if (notice === 'bench' || notice === 'rush') notice = '';
@@ -409,6 +416,7 @@ function renderDialog(keepPosition = true) {
   const focused = keepPosition ? document.activeElement?.dataset : null;
   dialog.dataset.view = 'studio-' + view;
   dialog.innerHTML = views[view]();
+  awards.attach(dialog);
   dialog.querySelector('.dialog-body').scrollTop = scroll ?? 0;
   if (focused?.studio) {
     [...dialog.querySelectorAll('button')].find(item => !item.disabled && item.dataset.studio === focused.studio &&
@@ -1160,6 +1168,7 @@ function restartView() {
 }
 
 const views = {
+  achievements: () => layout('Достижения', awards.html()),
   setup: setupView, orders: projectsView, brief: briefView, team: teamView, staff: staffCheckView,
   investments: investmentsView, shift: shiftView, report: reportView, archive: archiveView, analytics: analyticsView,
   ending: endingView, restart: restartView, desk: deskView, build: buildView, problems: problemsView, event: eventView,
@@ -1288,6 +1297,7 @@ $('#office').addEventListener('keydown', event => {
 function handleAction(action, value) {
   switch (action) {
     case 'title-new': showEditor(); return;
+    case 'achievements': open('achievements'); return;
     case 'title-continue': resumeCampaign(); return;
     case 'office-activity': officeActivity(value); return;
     case 'ending': case 'restart':
@@ -1385,6 +1395,7 @@ function handleAction(action, value) {
     case 'sail-postal':
       if (view !== 'build' || postalGame?.status !== 'sailing') return;
       postalGame = sailPostalGame(postalGame, value);
+      if (postalGame.turns === 1) awards.award(['postal']);
       postalReview = postalAnalysis(postalGame);
       renderDialog();
       if (postalReview) dialog.querySelector('.postal-review summary')?.focus({ preventScroll: true });

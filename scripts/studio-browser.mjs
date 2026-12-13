@@ -253,6 +253,12 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.ok(await evaluate('document.querySelector("#studio-title-actions").getBoundingClientRect().bottom <= innerHeight'));
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#control")).visibility'), 'hidden');
   await capture('studio-title-mobile');
+  await action('achievements');
+  await openView('achievements');
+  assert.match(await dialogText(), /Получено 0 из 20/);
+  assert.doesNotMatch(await dialogText(), /Гусь переманил/);
+  assert.equal(await evaluate('document.querySelectorAll(".award-card.locked").length'), 20);
+  await inDialog('close');
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   for (const pressed of ['false', 'true']) {
     const [x, y] = await evaluate(`(() => {
@@ -710,6 +716,11 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('close');
   assert.deepEqual(await state(), previousCampaign);
   assert.equal(await evaluate('document.activeElement.dataset.studio'), 'title-continue');
+  await action('achievements');
+  await openView('achievements');
+  assert.match(await dialogText(), /Выпустить игру самостоятельно/);
+  assert.ok(await evaluate('JSON.parse(localStorage.getItem("first-office-achievements-v1")).first'));
+  await inDialog('close');
   await action('title-new');
   await begin('lera');
   await action('motion');

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { catalog, collection, studioAwards } from '../src/achievements.js';
 import { activateEvent, controlExample, declineOrder, deferChange, flowerGrowth, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers, orderCatalog,
   projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
   staffChange, startStudioShift, waterFlower } from '../src/studio-campaign.js';
@@ -681,4 +682,30 @@ test('Разбор почтового маршрута использует ка
   assert.deepEqual(postalAnalysis(lost), { minimum: 6, excess: null, collisions: 9, detours: null });
   assert.equal(postalAnalysis(restartPostalGame(lost)), null);
   assert.deepEqual([1, 2, 5, 11, 21].map(postalMoves), ['1 ход', '2 хода', '5 ходов', '11 ходов', '21 ход']);
+});
+
+test('Достижения учитывают только совершённые действия и все финалы студии', () => {
+  const state = newStudio('lera');
+  assert.deepEqual(studioAwards({ ...state, pending: { ending: { id: 'bankrupt' } },
+    eventPending: { id: 'jam' }, deferred: [{ action: 'hire', id: 'analyst' }] }), []);
+  assert.deepEqual(studioAwards({ ...state, staff: ['analyst'], office: 2 }), ['analyst', 'workshop', 'studio']);
+  for (const id of ['independent', 'publisher', 'delayed', 'awaits-build', 'bankrupt']) {
+    assert.deepEqual(studioAwards({ ...state, ending: { id } }), [id, 'first']);
+  }
+  for (const event of studioEvents) {
+    const next = activateEvent({ ...state, staff: ['dev'], signal: { id: event.id, day: 1 } });
+    const expected = ['jackpot', 'absurd'].includes(event.group) ? [event.id] : [];
+    if (event.effect === 'end') expected.push('first');
+    assert.deepEqual(studioAwards(next), expected);
+  }
+});
+
+test('Коллекция скрывает секретные события и условия закрытых концовок', () => {
+  assert.equal(catalog.size, 20);
+  assert.match(collection({}), /Получено 0 из 20/);
+  assert.doesNotMatch(collection({}), /Гусь переманил|Выпустить игру самостоятельно/);
+  const html = collection({ goose: 1, independent: 2 });
+  assert.match(html, /Получено 2 из 20/);
+  assert.match(html, /Гусь переманил/);
+  assert.match(html, /Выпустить игру самостоятельно/);
 });
