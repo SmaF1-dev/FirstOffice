@@ -474,8 +474,8 @@ function renderHelper() {
     ? button('Продолжить обучение', 'guide-resume', { style: 'secondary' }) : '';
   const pendingNotice = notice && message;
   const arrows = cue?.index != null && !message ? `<div class="studio-guide-nav">
-      ${button(cue.officeTour ? 'Назад' : '←<span class="visually-hidden">Предыдущая подсказка</span>', 'guide-back', { disabled: cue.index === 0 })}
-      ${button(cue.officeTour ? (cue.finish ? 'Готово' : 'Дальше') : '→<span class="visually-hidden">Следующая подсказка</span>', 'guide-next', {
+      ${button(cue.officeTour ? 'Назад' : icon('arrow', 19) + '<span class="visually-hidden">Предыдущая подсказка</span>', 'guide-back', { disabled: cue.index === 0 })}
+      ${button(cue.officeTour ? (cue.finish ? 'Готово' : 'Дальше') : icon('arrow', 19) + '<span class="visually-hidden">Следующая подсказка</span>', 'guide-next', {
     disabled: !!cue.action && cue.index >= studio.guide.reached,
   })}</div>` : pendingNotice ? button('Понятно', 'guide-dismiss', { style: 'text-button' }) : '';
   helper.classList.toggle('resume-only', !!resume);
@@ -727,7 +727,7 @@ function briefHours(brief, progress, resources) {
         <tr><th scope="row">Тестирование</th><td>${number(qa.required)} ч</td><td>${number(qa.available)} ч</td></tr>
         ${shared ? `<tr><th scope="row">Общие часы</th><td></td><td>${number(shared)} ч</td></tr>` : ''}
       </tbody></table></div>
-    <p>В «Нужно» уже учтена приёмка. Из <span class="brief-hours-value">${number(qa.required)} ч</span> тестирования <span class="brief-hours-value">${number(qa.required - review)} ч</span> идут на блоки и ${number(review)} ч на приёмку.</p>
+    <p class="brief-review">В «Нужно» уже учтена приёмка. Из <strong>${number(qa.required)} ч</strong> тестирования <strong>${number(qa.required - review)} ч</strong> идут на блоки и <strong>${number(review)} ч</strong> на приёмку.</p>
     <p>Свободные часы тестирования можно заранее потратить на подготовку к приёмке, до ${number(brief.acceptance / 2)} ч.
       Финальная проверка проходит в последнюю смену. Стенд доступен ${number(resources.bench)} ч за смену.</p>
     ${shared ? '<p>Общие часы можно потратить на любую из двух работ.</p>' : ''}
@@ -792,7 +792,7 @@ function workerCard(worker) {
   const assigned = studio.assigned.includes(worker.id);
   const displayHours = Math.min(worker.hours, studio.active?.brief.hours ?? draft?.hours ?? 6);
   const action = (label, id, disabled) => button(label, 'staff-check', { value: id + '/' + worker.id, disabled });
-  return `<article data-candidate="${worker.id}"${employed ? ' class="studio-employed"' : ''}><span class="studio-meta">${worker.role} — ${worker.grade}${employed ? ' — В команде' : ''}</span><h3>${worker.name}</h3>
+  return `<article data-candidate="${worker.id}"${employed ? ' class="studio-employed"' : ''}><span class="studio-meta">${worker.role} — ${worker.grade}${employed ? '<br>В команде' : ''}</span><h3>${worker.name}</h3>
     <p class="candidate-hours">До ${worker.hours} ч за смену — ${rate(worker.wage, 'ч')}</p><p>${worker.help}</p>
     ${employed && worker.skill !== 'analysis' ? `<p class="studio-meta">${assigned ? 'На проекте' : 'В резерве'}</p>` : ''}
     <div class="studio-actions">${employed
@@ -1049,7 +1049,7 @@ function shiftView() {
       : lastShift ? `<small><b>К дедлайну</b> — Протестировано ${result.ready} из ${brief.required}${plan.accept
         ? (result.requiredMet ? ' — ТЗ будет принято' : ' — ТЗ останется несданным') : ''}${brief.payment ? ` — Оплата ${income(result.payment)}` : ''}</small>` : '';
     return button(`<strong>${shiftPlanLabel(plan)}</strong>
-      <span><b>Блоки за смену</b> — Разработать ${number(plan.dev)} — Протестировать ${number(plan.qa)}</span>
+      <span><b>Блоки за смену</b><br>Разработать ${number(plan.dev)} — Протестировать ${number(plan.qa)}</span>
       ${comparison}${plan.reviewPrep ? '<small>Подготовка к приёмке</small>' : ''}
       ${lastShift && !plan.accept ? '<small>Без приёмки — ТЗ останется несданным.</small>' : ''}${effect}`,
     'choose-plan', { value: plan.id, style: 'simple-choice', pressed: plan === selected, accept: plan.accept });

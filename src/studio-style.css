@@ -90,7 +90,7 @@
 }
 :is(.studio-ui, .studio-dialog, .studio-ending) strong { font-weight: 700; }
 .studio-ui .brand { font-size: var(--studio-card); line-height: 1.15; letter-spacing: -.025em; }
-.studio-ui .cash-pill { min-inline-size: 7rem; }
+.studio-ui .cash-pill { min-inline-size: 7rem; padding: .5rem 1rem; }
 .studio-ui .cash-pill small, .studio-ui .eyebrow {
   color: var(--studio-muted);
   font-size: var(--studio-note);
@@ -98,6 +98,7 @@
   letter-spacing: .045em;
   line-height: 1.3;
 }
+.studio-ui .cash-pill small { font-size: calc(var(--studio-note) - .125rem); }
 .studio-ui .cash-pill strong { font-size: var(--studio-card); }
 .studio-ui .metrics small { color: var(--studio-muted); font-size: var(--studio-note); }
 .studio-ui .metrics strong { font-size: var(--studio-card); line-height: 1.2; }
@@ -185,6 +186,7 @@
 .studio-expense { color: var(--studio-expense); }
 .studio-terms-money > p { margin: 8px 0; padding: 8px 10px; background: #e9f1e4; border-radius: 7px; }
 .studio-helper[hidden] { display: none; }
+.studio-guide-nav [data-studio="guide-back"] svg { transform: rotate(180deg); }
 .studio-ui > .studio-helper {
   position: absolute; z-index: 4; right: clamp(17px, 4vw, 64px); top: 85px;
   width: min(21rem, calc(100% - 2rem)); border: 1px solid #c8dcca; border-radius: 10px;
@@ -322,13 +324,8 @@
 .studio-hours dd { margin: 3px 0 0; font-size: var(--studio-action); font-weight: 600; }
 .studio-project-hours { padding: 9px 12px; margin: 10px 0; border: 1px solid #d5e4d4; border-radius: 9px; background: #f0f5eb; }
 .studio-project-hours h3 { font-size: var(--studio-card); }
-.studio-form + [data-brief-preview] .brief-hours-value {
-  display: inline-block;
-  min-width: 6ch;
-  white-space: nowrap;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
+.studio-form + [data-brief-preview] .brief-review { min-block-size: 2lh; }
+.brief-review strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .studio-form + [data-brief-preview] .studio-project-hours .studio-table { table-layout: fixed; min-width: 18rem; }
 .studio-form + [data-brief-preview] .studio-project-hours th:first-child { width: 46%; }
 .studio-project-hours .studio-table td { min-width: 4rem; font-size: var(--studio-action); font-weight: 600; }
@@ -555,7 +552,7 @@
   .studio-ui .topbar { padding-inline: .75rem; gap: .5rem; }
   .studio-ui .brand { width: auto; min-inline-size: 0; gap: .45rem; }
   .studio-ui .brand-icon { flex: 0 0 2rem; width: 2rem; height: 2rem; }
-  .studio-ui .cash-pill { min-inline-size: 0; padding: .35rem .5rem; column-gap: .4rem; }
+  .studio-ui .cash-pill { min-inline-size: 0; padding: .45rem .75rem; column-gap: .4rem; }
   .studio-ui .footer { gap: .5rem; }
   .studio-ui .footer .text-button { min-height: 2.25rem; }
   .studio-dialog .dialog-foot { justify-content: flex-start; }
