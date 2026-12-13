@@ -8,6 +8,7 @@ import { bellmanView, controlView, mountPlot, money, number, outcomeText, shiftA
 import { makeEndingPlayer, studioEnding } from './endings.js';
 import { icon } from './icons.js';
 import { cup, makeAwards, studioAwards } from './achievements.js';
+import { present } from './presentation.js';
 import { portrait } from './portrait.js';
 import { heroNameError, heroOptions, heroProfile, resolveHero } from './studio-hero.js';
 import { fadeThrough } from './scene-transition.js';
@@ -214,7 +215,8 @@ function renderTitle() {
   $('#scene').removeAttribute('tabindex');
   $('#studio-title-actions').innerHTML = (studio
     ? primary('Продолжить', 'title-continue') + button('Новая игра', 'title-new')
-    : primary('Начать игру', 'title-new')) + button(cup + 'Достижения', 'achievements') + motionButton();
+    : primary('Начать игру', 'title-new')) + button(cup + 'Достижения', 'achievements')
+    + button('Презентация', 'presentation') + motionButton();
   office({ scenario: 'studio', director: resolveHero('lera'), state: demoScene,
     title: true, animated: motion(), duration: shiftDuration });
 }
@@ -1298,6 +1300,7 @@ function handleAction(action, value) {
   switch (action) {
     case 'title-new': showEditor(); return;
     case 'achievements': open('achievements'); return;
+    case 'presentation': present(motion()); return;
     case 'title-continue': resumeCampaign(); return;
     case 'office-activity': officeActivity(value); return;
     case 'ending': case 'restart':
@@ -1594,3 +1597,4 @@ reducedMotion.addEventListener('change', () => {
   else renderOffice();
 });
 renderTitle();
+if (new URLSearchParams(location.search).has('presentation')) present(motion());
