@@ -2,7 +2,8 @@ import { activateEvent, canHire, declineOrder, deferChange, forecastStudio, hasA
   projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
   shiftDuration, signBrief, staffChange, startStudioShift } from './studio-campaign.js';
 import { bench, crewCandidates, expressJob, makeBrief, maxShiftLength, offices, projectById, studioWorker } from './studio-projects.js';
-import { advanceShift, completeBlocks, finalShiftChoices, projectHours, rushPayment, shiftPlans, shiftResources } from './studio-planning.js';
+import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, finalShiftChoices, projectHours,
+  rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 import { bellmanView, controlView, drawPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
 import { makeEndingPlayer, studioEnding } from './endings.js';
 import { icon } from './icons.js';
@@ -11,6 +12,8 @@ import { directors } from './scenarios.js';
 import { makeOffice } from './scene.js';
 import { eventById } from './studio-events.js';
 import { guideStep, guideSteps, tutorialAction, tutorialHint } from './studio-guide.js';
+import { newPostalGame, postalHeight, postalStage, postalTile, postalWidth, sailPostalGame } from './studio-postal.js';
+import { canPlaceFurniture, dragFurniture, studioFloor, studioFurniture } from './studio-layout.js';
 
 const $ = selector => document.querySelector(selector);
 const app = $('#app');
@@ -23,6 +26,9 @@ let director = studio?.director ?? 'lera';
 let view = '';
 let draft;
 let orderList = 'projects';
+let postalGame;
+let layoutDraft;
+let furnitureDrag;
 let choice;
 let timer;
 let shiftClock;
@@ -39,7 +45,7 @@ let highlighted;
 app.classList.add('simple-ui', 'studio-ui');
 dialog.classList.add('studio-dialog');
 const pins = { board: $('#board-pin'), team: $('#team-pin'), shop: $('#shop-pin'), archive: $('#archive-pin'), laptop: $('#laptop-pin') };
-for (const name of ['monitor', 'desk0', 'desk1', 'desk2', 'desk3']) {
+for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3']) {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'scene-pin';
@@ -153,6 +159,7 @@ function renderOffice() {
     phase: studio?.signal ? 'event' : '',
     index: studio?.day ?? 0, market: level === 1 ? 'garage' : 'home', upgraded: !!studio?.bench,
     equipment: studio?.bench ? { id: 'bench', ready: 0 } : null,
+    furniture: studio?.furniture?.[studio.office],
   };
   app.classList.toggle('no-motion', !settings.motion);
   app.classList.toggle('studio-intro', !!opening);
@@ -174,6 +181,7 @@ function renderOffice() {
   pin('archive', 'archive', 'Отчёты', 'history', allowReview);
   pin('monitor', 'build', 'Сборка', 'board', playing && availableBuild(Date.now()) > 0);
   pin('laptop', 'inbox', 'Заявки', 'mail', playing);
+  pin('rearrange', 'rearrange', 'Перестановка', 'home', playing);
   pins.laptop.classList.toggle('has-event', !!studio?.signal);
   for (let i = 0; i < 4; i += 1) {
     const id = 'desk' + i, worker = sceneState.deskCrew[i];
@@ -219,6 +227,7 @@ function open(name) {
 }
 
 function close() {
+  furnitureDrag = undefined;
   dialog.close();
   view = '';
   if (notice === 'bench' || notice === 'rush') notice = '';
@@ -299,7 +308,7 @@ function renderHelper() {
   if (!text && !resume) { helper.hidden = true; return; }
   if (view) {
     dialog.toggleAttribute('data-guide-tip', showTip);
-    const neighbor = dialog.querySelector(showTip ? '.dialog-head' : '.dialog-body');
+    const neighbor = dialog.querySelector('.dialog-body');
     if (neighbor.nextElementSibling !== helper) neighbor.after(helper);
   } else if (helper.parentElement !== app) app.append(helper);
   if (!showTip) return;
@@ -418,14 +427,18 @@ function hoursStrip({ scheduled }, duration) {
 
 function briefHours(brief, progress, resources) {
   const { dev, qa, shared, speedBonus } = projectHours(brief, progress, resources);
+  const review = acceptanceHoursLeft(brief, progress);
   return `<section class="studio-project-hours" aria-labelledby="brief-hours-title">
     <h3 id="brief-hours-title">${progress ? 'Осталось до дедлайна' : 'Часы на весь проект'}</h3>
+    <p>На один блок нужно ${number(brief.dev)} ч разработки и ${number(brief.qa)} ч тестирования.</p>
     <table class="studio-table"><thead><tr><th scope="col">Работа</th><th scope="col">Нужно</th><th scope="col">Есть</th></tr></thead>
       <tbody><tr><th scope="row">Разработка</th><td>${number(dev.required)} ч</td><td>${number(dev.available)} ч</td></tr>
         <tr><th scope="row">Тестирование</th><td>${number(qa.required)} ч</td><td>${number(qa.available)} ч</td></tr>
         ${shared ? `<tr><th scope="row">Общие часы</th><td></td><td>${number(shared)} ч</td></tr>` : ''}
       </tbody></table>
-    <p>В тестирование входит ${number(brief.acceptance)} ч на приёмку в последнюю смену.</p>
+    <p>В «Нужно» уже учтена приёмка. Из ${number(qa.required)} ч тестирования ${number(qa.required - review)} ч идут на блоки и ${number(review)} ч на приёмку.</p>
+    <p>Свободные часы тестирования можно заранее потратить на подготовку к приёмке, до ${number(brief.acceptance / 2)} ч.
+      Финальная проверка проходит в последнюю смену. Стенд доступен ${number(resources.bench)} ч за смену.</p>
     ${shared ? '<p>Общие часы можно потратить на любую из двух работ.</p>' : ''}
     ${speedBonus ? `<p>За счёт скорости команды за это время можно выполнить ещё ${number(speedBonus)} ч разработки.</p>` : ''}
   </section>`;
@@ -487,7 +500,7 @@ function workerCard(worker) {
   const assigned = studio.assigned.includes(worker.id);
   const displayHours = Math.min(worker.hours, studio.active?.brief.hours ?? draft?.hours ?? 6);
   const action = (label, id, disabled) => button(label, 'staff-check', { value: id + '/' + worker.id, disabled });
-  return `<article data-candidate="${worker.id}"><span class="studio-meta">${worker.role} · ${worker.grade}</span><h3>${worker.name}</h3>
+  return `<article data-candidate="${worker.id}"${employed ? ' class="studio-employed"' : ''}><span class="studio-meta">${worker.role} · ${worker.grade}${employed ? ' · В команде' : ''}</span><h3>${worker.name}</h3>
     <p class="candidate-hours">До ${worker.hours} ч за смену · ${expense(worker.wage)}/ч</p><p>${worker.help}</p>
     ${employed && worker.skill !== 'analysis' ? `<p class="studio-meta">${assigned ? 'На проекте' : 'В резерве'}</p>` : ''}
     <div class="studio-actions">${employed
@@ -498,7 +511,8 @@ function workerCard(worker) {
 }
 
 function teamView() {
-  const list = crewCandidates(studio).filter(worker => (worker.unlock ?? 0) <= studio.contracts.length);
+  const list = crewCandidates(studio).filter(worker => (worker.unlock ?? 0) <= studio.contracts.length)
+    .sort((left, right) => Number(studio.staff.includes(right.id)) - Number(studio.staff.includes(left.id)));
   const analystLocked = !list.some(worker => worker.id === 'analyst');
   const hours = studio.active?.brief.hours ?? draft?.hours ?? 6;
   const place = offices[studio.office], next = offices[studio.office + 1];
@@ -590,24 +604,81 @@ function problemsView() {
 }
 
 function availableBuild(now) {
+  const completed = (studio?.reports ?? []).reduce((total, report) =>
+    total + completeBlocks(report.dev) - completeBlocks(report.before.dev), 0);
   const pending = studio?.pending;
-  if (!pending) return completeBlocks((studio?.active?.progress ?? last())?.dev ?? 0);
+  if (!pending) return completed;
   const progress = Math.max(0, Math.min(1, 1 - (pending.endsAt - now) / shiftDuration));
   const from = completeBlocks(pending.report.before.dev);
   const to = completeBlocks(pending.report.dev);
-  return from + Math.floor((to - from) * progress);
+  return completed + Math.floor((to - from) * progress);
+}
+
+function prepareLayout() {
+  const level = studio.office + 1;
+  layoutDraft = { level, items: studioFurniture(level, studio.bench), floor: studioFloor(level), positions: { ...studio.furniture?.[studio.office] } };
+}
+
+function floorPercent([x, z]) {
+  const [left, back, right, front] = layoutDraft.floor;
+  return [(x - left) / (right - left) * 100, (z - back) / (front - back) * 100];
+}
+
+function furniturePosition(item) {
+  return layoutDraft.positions[item.id] ?? item.bounds.slice(0, 2);
+}
+
+function laptopFootprint(item) {
+  const [x, z, width, depth] = item.bounds;
+  const [tableX, tableZ, tableWidth, tableDepth] = item.collisions[0];
+  return `<span class="studio-furniture-footprint" aria-hidden="true"
+    style="left:${50 + (tableX - x) / width * 100}%;top:${50 + (tableZ - z) / depth * 100}%;width:${tableWidth / width * 100}%;height:${tableDepth / depth * 100}%"></span>`;
+}
+
+function rearrangeView() {
+  const { floor, items, selected, message } = layoutDraft;
+  const shortNames = { laptop: 'Ноутбук', plant0: 'Горшок', plant1: 'Горшок' };
+  const width = floor[2] - floor[0], depth = floor[3] - floor[1];
+  return layout(`Перестановка · ${offices[studio.office].title}`, `<p>Перетащи предмет или выбери его и нажми на свободное место.
+    У препятствия предмет остановится, а на свободное место за ним перескочит. Стрелками можно подвинуть его точнее.</p>
+    <div class="studio-floor-plan" data-floor-plan style="aspect-ratio:${width / depth}" aria-label="Вид помещения сверху">
+    ${items.map(item => {
+    const [left, top] = floorPercent(furniturePosition(item));
+    return `<button type="button" class="studio-furniture ${item.tone}" style="left:${left}%;top:${top}%;width:${item.bounds[2] / width * 100}%;height:${item.bounds[3] / depth * 100}%"
+      data-studio="select-furniture" data-value="${item.id}" aria-pressed="${selected === item.id}" title="${item.name}" aria-label="${item.name}">${item.id === 'laptop' ? laptopFootprint(item) : ''}<span>${shortNames[item.id] ?? item.name}</span></button>`;
+  }).join('')}</div><p class="studio-layout-status" aria-live="polite">${message ?? (selected ? items.find(item => item.id === selected).name : '')}</p>`,
+  button('По умолчанию', 'default-layout') + primary('Сохранить', 'save-layout'));
+}
+
+function moveFurniture(item, position, blocked = false) {
+  const { level, items, positions } = layoutDraft;
+  if (canPlaceFurniture(level, items, positions, item.id, position)) {
+    const previous = furniturePosition(item);
+    if (position.some((value, i) => value !== previous[i])) layoutDraft.positions = { ...positions, [item.id]: position };
+    layoutDraft.message = blocked ? 'Предмет остановился у препятствия.' : `${item.name} перемещён.`;
+  } else layoutDraft.message = 'Здесь предмет не помещается. Выбери свободное место.';
+  renderDialog();
+  dialog.querySelector(`[data-value="${item.id}"]`)?.focus({ preventScroll: true });
 }
 
 function buildView() {
   const count = availableBuild(Date.now());
-  const stage = Math.min(3, count);
-  return layout('Рабочая сборка', `<p>${count ? `Можно запустить готовый фрагмент. Разработано блоков: ${count}.`
-    : 'В этой сборке ещё нет готового блока. Загляните после смены.'}</p>
-    ${count ? `<div class="studio-preview" data-build-stage="${stage}" aria-label="Маршрут курьера">
-      <i class="studio-island"></i><i class="studio-island"></i>${stage >= 2 ? '<i class="studio-island"></i>' : ''}
-      <span class="studio-courier">${icon('mail', 22)}</span></div>
-      <p class="studio-build-result" aria-live="polite"></p>` : ''}`,
-  count ? primary('Доставить посылку', 'preview-build') : '');
+  if (!count) return layout('Рабочая сборка', '<p>После первого готового блока здесь появится почтовый маршрут.</p>');
+  postalGame ??= newPostalGame(count);
+  const game = postalGame;
+  const cells = Array.from({ length: postalWidth * postalHeight }, (_, index) => {
+    const tile = postalTile(game, index);
+    return `<span class="${tile.kind}${tile.destination || tile.pickup ? ' destination' : ''}">${tile.boat ? '⛵' : tile.kind === 'port' ? 'Порт'
+      : tile.kind === 'reef' ? '▪' : tile.kind === 'island' ? '✉' : tile.kind === 'delivered' ? '✓' : ''}</span>`;
+  });
+  const message = game.status === 'won' ? 'Все посылки доставлены.' : game.status === 'lost' ? 'Ходы закончились.'
+    : game.bumped ? 'Там пройти нельзя.' : game.loaded ? 'Вези посылку к выделенному острову.' : 'Вернись в порт за следующей посылкой.';
+  return layout('Рабочая сборка', `<p>Маршрут ${game.stage} · Новые блоки открывают острова и рифы по мере работы студии. Управляй стрелками на экране или клавиатуре.</p>
+    <div class="studio-postal" aria-hidden="true">${cells.join('')}</div>
+    <p class="studio-postal-status" aria-live="polite">${message} Доставлено ${game.delivered} из ${game.stage}. Осталось ходов ${game.limit - game.turns}.</p>
+    <div class="studio-postal-controls">${[['up', '↑', 'Вверх'], ['left', '←', 'Влево'], ['down', '↓', 'Вниз'], ['right', '→', 'Вправо']]
+      .map(([value, symbol, label]) => button(`${symbol}<span class="visually-hidden">${label}</span>`, 'sail-postal', { value, disabled: game.status !== 'sailing' })).join('')}</div>`,
+  button('Начать маршрут заново', 'reset-postal'));
 }
 
 function eventView() {
@@ -640,44 +711,35 @@ function shiftView() {
   const progress = projectProgress(studio);
   const resources = shiftResources(studio, brief.hours);
   const lastShift = progress.left === 1;
-  const available = shiftPlans(brief, progress, resources).filter(plan => !plan.express || studio.rushDay === studio.day);
-  const plans = lastShift ? finalShiftChoices(brief, available) : available;
+  const plans = availableShiftPlans(brief, progress, resources, studio.rushDay === studio.day);
   const selected = plans.find(plan => plan.id === choice) ?? (plans.length === 1 ? plans[0] : null);
+  const baseline = plans[0];
   const main = plans.filter(plan => !plan.express && !plan.accept);
   const modes = [
     { id: 'both', title: 'Разработка и тестирование', reason: 'Одна из работ сейчас недоступна.' },
-    { id: 'dev', title: 'Только разработка', reason: progress.dev >= target(brief) ? 'Все блоки собраны.' : 'Нет часов разработки.' },
+    { id: 'dev', title: 'Только разработка', reason: progress.dev >= target(brief) ? 'Все блоки собраны.' : 'Разработка в этой смене недоступна.' },
     { id: 'qa', title: 'Только тестирование', reason: progress.dev <= progress.qa
-      ? 'Нет собранных блоков для тестирования.' : 'Нет часов тестирования.' },
+      ? 'Нет собранных блоков для тестирования.' : 'Тестирование в этой смене недоступно.' },
   ];
-  const cards = modes.map(mode => ({ ...mode, plan: main.find(plan => plan.mode === mode.id) }));
-  cards.sort((a, b) => Number(!!b.plan) - Number(!!a.plan));
-  const extra = plans.filter(plan => plan.express || plan.accept || !plan.mode);
+  const cards = plans.map(plan => ({ plan }));
+  if (!lastShift) cards.push(...modes.filter(mode => !main.some(plan => plan.mode === mode.id)));
+  const signedBlocks = value => `${value > 0 ? '+' : ''}${number(value || 0)} бл.`;
   const planCard = ({ plan, title, reason }) => {
     if (!plan) return button(`<strong>${title}</strong><span>${reason}</span>`,
       'choose-plan', { style: 'simple-choice', disabled: true });
-    const development = plan.load.reduce((total, worker) => total + worker.dev, 0);
-    const free = { dev: 0, qa: 0, shared: 0, analysis: 0 };
-    for (const worker of plan.load) free[studioWorker(studio, worker.id).skill] += worker.free;
-    const spareHours = Object.entries({ dev: 'разработки', qa: 'тестирования', shared: 'универсала', analysis: 'аналитика' })
-      .filter(([skill]) => free[skill] > 1e-7)
-      .map(([skill, name]) => `${number(free[skill])} ч ${name}`).join(', ');
-    const mixed = plans.find(other => other.mode === 'both' && other.express === plan.express && other.accept === plan.accept);
-    const gain = plan.mode === 'dev' ? plan.dev - (mixed?.dev ?? plan.dev) : plan.qa - (mixed?.qa ?? plan.qa);
-    const benefit = gain > 1e-7
-      ? `<small>${plan.mode === 'dev' ? 'Разработка' : 'Тестирование'} +${number(gain)} бл. к смешанному плану</small>` : '';
+    const devChange = Math.round((plan.dev - baseline.dev) * 100) / 100;
+    const qaChange = Math.round((plan.qa - baseline.qa) * 100) / 100;
+    const comparison = devChange || qaChange
+      ? `<small class="studio-plan-comparison">К плану 1 · Разработка ${signedBlocks(devChange)} · Тестирование ${signedBlocks(qaChange)}</small>` : '';
     const outcome = lastShift ? advanceShift(brief, progress, plan) : null;
     const result = outcome?.result;
     const effect = outcome?.due != null ? `<small>Кассы не хватит на платёж «${outcome.obligation}».</small>`
       : lastShift ? `<small><b>К дедлайну</b> · Протестировано ${result.ready} из ${brief.required}${plan.accept
         ? (result.requiredMet ? ' · ТЗ будет принято' : ' · ТЗ останется несданным') : ''}${brief.payment ? ` · Оплата ${income(result.payment)}` : ''}</small>` : '';
-    const label = plan.accept && !plan.dev && !plan.qa && !plan.express ? 'Только приёмка' : plan.title;
-    return button(`<strong>${label[0].toUpperCase() + label.slice(1)}</strong>
+    return button(`<strong>${shiftPlanLabel(plan)}</strong>
       <span><b>Блоки за смену</b> · Разработать ${number(plan.dev)} · Протестировать ${number(plan.qa)}</span>
-      <span><b>Часы работы</b> · Разработка ${number(development)} ч · Тесты блоков ${number(plan.qa * brief.qa)} ч${plan.accept
-        ? ` · Приёмка ${number(brief.acceptance)} ч` : ''}${plan.express ? ` · Срочная правка: ${expressJob.qa} ч тестов` : ''}</span>
-      ${lastShift && !plan.accept ? '<small>Без приёмки · ТЗ останется несданным.</small>' : ''}${effect}
-      ${benefit}${spareHours ? `<small>Свободно ${spareHours}</small>` : ''}`,
+      ${comparison}${plan.reviewPrep ? '<small>Подготовка к приёмке</small>' : ''}
+      ${lastShift && !plan.accept ? '<small>Без приёмки · ТЗ останется несданным.</small>' : ''}${effect}`,
     'choose-plan', { value: plan.id, style: 'simple-choice', pressed: plan === selected, accept: plan.accept });
   };
   const grid = options => `<div class="studio-cards studio-shift-cards">${options.map(planCard).join('')}</div>`;
@@ -686,12 +748,10 @@ function shiftView() {
       Протестировано <strong>${number(progress.qa)} из ${target(brief)}</strong> блоков.</p>
     <p>За смену спишется <strong>${expense(resources.cost)}</strong> при любом плане.
       ${lastShift ? 'Для сдачи нужны все обещанные протестированные блоки и общая приёмка.' : ''}</p>
-    <h3 class="studio-shift-focus">На что пустить часы</h3>
-    <p>На один блок по этому ТЗ нужно ${number(brief.dev)} ч разработки и ${number(brief.qa)} ч тестов.
-      В карточках сравниваются выпуск в блоках и нагрузка команды в часах.</p>
-    ${lastShift ? `${plans.some(plan => !plan.accept) ? '<p>На весь объём работ и приёмку времени не хватает. Смену можно завершить без сдачи заказа.</p>' : ''}
-      ${grid(plans.map(plan => ({ plan })))}`
-      : grid([...cards, ...extra.map(plan => ({ plan }))])}`,
+    <h3 class="studio-shift-focus">Варианты работы</h3>
+    ${lastShift && plans.some(plan => !plan.accept)
+      ? '<p>На весь объём работ и приёмку времени не хватает. Смену можно завершить без сдачи заказа.</p>' : ''}
+    ${grid(cards)}`,
   button('Команда', 'team') + (hasAnalyst(studio) ? button('Аналитика', 'analytics') : '') +
     primary('Запустить смену', 'run', selected?.id, !selected));
 }
@@ -713,6 +773,8 @@ function reportBody(report) {
     </div>
     <div class="studio-callout${report.due != null || (result && !result.requiredMet) ? ' studio-risk' : ''}">
     <p>${reason}</p>
+    ${report.reviewPrep > (report.before.reviewPrep ?? 0)
+      ? `<p>На подготовку к приёмке ушло ${number(report.plan.reviewPrep)} ч. На финальную проверку осталось ${number(acceptanceHoursLeft(brief, report))} ч.</p>` : ''}
     ${report.binding.length ? `<p>Ограничили выпуск: ${report.binding.join(', ').toLowerCase()}. Свободно ${number(report.free)} ч.</p>` : ''}
     ${report.income ? `<p>Доход за срочную правку: ${income(report.income)}.</p>` : ''}
     ${result ? `<p>Оплата по ТЗ: ${income(result.payment)}${result.launchFee && report.due == null ? `. Размещение: ${expense(result.launchFee)}` : ''}.
@@ -749,7 +811,7 @@ function archiveView() {
   let content = '';
   if (report) {
     const graph = analyst ? shiftAnalysis(report) : null;
-    content = (graph?.played ? simplexView(graph.plans, archive.plan, graph.played) : '') + reportBody(report);
+    content = (graph?.played ? simplexView(graph.plans, graph.played) : '') + reportBody(report);
   } else {
     content = `<h3>${projectTitle(project.brief.id)}</h3><p>${target(project.brief)} бл. · ${project.brief.deadline} см. по ${project.brief.hours} ч</p>
       ${analyst ? bellmanView(baseline(project), archive.inspect) : '<p>Аналитик откроет дерево Беллмана и графики смен.</p>'}`;
@@ -766,7 +828,7 @@ function archiveView() {
 
 function analyticsView() {
   if (analytics.example) {
-    const html = controlView(analytics.example, analytics.plan, analytics.inspect);
+    const html = controlView(analytics.example, analytics.inspect);
     return layout('Контрольный пример', `<div class="studio-actions">${[['base', 'Исходная команда'], ['early', 'Ранний наём'], ['late', 'Поздний наём']].map(([value, name]) =>
       button(name, 'control-example', { value, pressed: value === analytics.example })).join('')}</div>${html}`);
   }
@@ -774,7 +836,7 @@ function analyticsView() {
   const project = projectHistory(studio).find(entry => entry.brief.id === brief.id);
   const calc = forecast();
   return layout('Аналитика проекта', `<p>${projectTitle(brief.id)} · Смена ${studio.day}</p>
-    ${simplexView(calc.node.branches.map(branch => branch.action), analytics.plan ?? choice)}
+    ${simplexView(availableShiftPlans(brief, projectProgress(studio), calc.resources, studio.rushDay === studio.day))}
     <details class="studio-details studio-bellman-details"><summary>Дерево Беллмана</summary>
       ${bellmanView(baseline(project), analytics.inspect)}</details>`, button('Контрольный пример', 'control-example', { value: 'base' }));
 }
@@ -795,6 +857,7 @@ const views = {
   setup: setupView, projects: projectsView, brief: briefView, team: teamView, staff: staffCheckView,
   investments: investmentsView, shift: shiftView, report: reportView, archive: archiveView, analytics: analyticsView,
   ending: endingView, restart: restartView, inbox: projectsView, desk: deskView, build: buildView, problems: problemsView, event: eventView,
+  rearrange: rearrangeView,
 };
 
 function tickShift() {
@@ -807,6 +870,7 @@ function tickShift() {
   }
   const next = settleStudioShift(studio, now);
   if (next === studio) return;
+  const newFurniture = next.office !== studio.office || next.bench !== studio.bench;
   clearInterval(shiftClock);
   const first = next.reports.length === 1;
   const arrivals = next.knownOffers.length > studio.knownOffers.length;
@@ -814,6 +878,11 @@ function tickShift() {
   if (first) notice = 'first';
   else if (arrivals) notice = 'orders';
   renderOffice();
+  if (view === 'rearrange' && newFurniture) {
+    furnitureDrag = undefined;
+    prepareLayout();
+    renderDialog();
+  }
   if (view === 'event' || view === 'inbox' || view === 'problems') renderDialog();
   announce('Смена завершена. Итоги доступны в офисе.');
 }
@@ -834,6 +903,7 @@ function restart() {
   clearInterval(shiftClock);
   save(null);
   draft = choice = undefined;
+  postalGame = undefined;
   notice = '';
   close();
   const reset = () => {
@@ -865,8 +935,19 @@ $('#office').addEventListener('click', event => {
 
 function handleAction(action, value) {
   switch (action) {
-    case 'setup': case 'projects': case 'ending': case 'restart': case 'build':
+    case 'setup': case 'projects': case 'ending': case 'restart':
       open(action); return;
+    case 'build':
+      if (postalGame?.stage !== postalStage(availableBuild(Date.now()))) postalGame = undefined;
+      open('build'); return;
+    case 'rearrange': prepareLayout(); open('rearrange'); return;
+    case 'select-furniture':
+      layoutDraft.selected = value; layoutDraft.message = undefined; renderDialog(); return;
+    case 'default-layout':
+      layoutDraft.positions = {}; layoutDraft.message = 'Восстановлена исходная расстановка.'; renderDialog(); return;
+    case 'save-layout':
+      save({ ...studio, furniture: { ...studio.furniture, [studio.office]: layoutDraft.positions } });
+      close(); renderOffice(); return;
     case 'event': if (view === 'inbox' && studio.signal) open('event'); return;
     case 'brief': if (studio.active) draft = undefined; open('brief'); return;
     case 'team':
@@ -935,16 +1016,10 @@ function handleAction(action, value) {
       return;
     case 'activate-event':
       save(activateEvent(studio)); renderOffice(); renderDialog(); return;
-    case 'preview-build': {
-      const preview = dialog.querySelector('.studio-preview');
-      if (!preview) return;
-      preview.classList.remove('deliver');
-      requestAnimationFrame(() => { preview.classList.add('deliver'); });
-      const result = dialog.querySelector('.studio-build-result');
-      result.textContent = settings.motion ? 'Курьер в пути.' : 'Посылка доставлена.';
-      preview.addEventListener('animationend', () => { result.textContent = 'Посылка доставлена.'; }, { once: true });
+    case 'sail-postal':
+      if (view === 'build' && postalGame) { postalGame = sailPostalGame(postalGame, value); renderDialog(); }
       return;
-    }
+    case 'reset-postal': postalGame = undefined; renderDialog(); return;
     case 'director': director = value; renderDialog(); return;
     case 'close': close(); return;
     case 'motion':
@@ -1025,13 +1100,85 @@ dialog.addEventListener('input', event => {
   if (updateHint) renderHelper();
 });
 
-dialog.addEventListener('change', event => {
-  if (!event.target.matches('[data-compare-plan]')) return;
-  (view === 'archive' ? archive : analytics).plan = event.target.value;
-  renderDialog();
-  dialog.querySelector('[data-compare-plan]').focus({ preventScroll: true });
-});
 dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+dialog.addEventListener('keydown', event => {
+  if (view === 'rearrange' && event.key.startsWith('Arrow')) {
+    const item = layoutDraft.items.find(entry => entry.id === event.target.dataset.value);
+    if (!item) return;
+    event.preventDefault();
+    const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    layoutDraft.selected = item.id;
+    moveFurniture(item, furniturePosition(item).map((value, i) => value + direction[i] * (event.shiftKey ? .2 : .02)));
+    return;
+  }
+  if (view !== 'build' || !event.key.startsWith('Arrow')) return;
+  event.preventDefault();
+  handleAction('sail-postal', event.key.slice(5).toLowerCase());
+});
+
+function floorPoint(event, bounds) {
+  const [left, back, right, front] = layoutDraft.floor;
+  return [left + (event.clientX - bounds.left) / bounds.width * (right - left),
+    back + (event.clientY - bounds.top) / bounds.height * (front - back)];
+}
+
+function updateFurnitureDrag(event, drag) {
+  const point = floorPoint(event, drag.bounds);
+  if (Math.hypot(point[0] - drag.start[0], point[1] - drag.start[1]) > .005) drag.moved = true;
+  const desired = point.map((value, i) => value + drag.offset[i]);
+  if (!drag.moved) return { position: desired, blocked: false };
+  const { level, items, positions } = layoutDraft;
+  const target = dragFurniture(level, items, positions, drag.item.id, drag.position, desired);
+  drag.position = target.position;
+  return target;
+}
+
+dialog.addEventListener('pointerdown', event => {
+  const floor = event.target.closest('[data-floor-plan]');
+  if (!floor || event.button !== 0 || furnitureDrag) return;
+  const marker = event.target.closest('[data-studio="select-furniture"]');
+  const item = layoutDraft.items.find(entry => entry.id === (marker?.dataset.value ?? layoutDraft.selected));
+  if (!item) return;
+  event.preventDefault();
+  const rect = floor.getBoundingClientRect();
+  const bounds = { left: rect.left + floor.clientLeft, top: rect.top + floor.clientTop,
+    width: rect.width - 2 * floor.clientLeft, height: rect.height - 2 * floor.clientTop };
+  const start = floorPoint(event, bounds);
+  const position = furniturePosition(item);
+  const offset = marker ? position.map((value, i) => value - start[i]) : [0, 0];
+  const active = marker ?? floor.querySelector(`[data-value="${item.id}"]`);
+  furnitureDrag = { id: event.pointerId, item, bounds, offset, start, position, grabbed: !!marker, marker: active };
+  floor.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+  active.setAttribute('aria-pressed', 'true');
+  layoutDraft.selected = item.id;
+  floor.setPointerCapture(event.pointerId);
+});
+
+dialog.addEventListener('pointermove', event => {
+  if (furnitureDrag?.id !== event.pointerId) return;
+  const { position, blocked } = updateFurnitureDrag(event, furnitureDrag);
+  if (!furnitureDrag.moved) return;
+  const { marker } = furnitureDrag;
+  const percent = floorPercent(position);
+  marker.style.left = `${percent[0]}%`;
+  marker.style.top = `${percent[1]}%`;
+  marker.classList.toggle('blocked', blocked);
+});
+
+dialog.addEventListener('pointerup', event => {
+  if (furnitureDrag?.id !== event.pointerId) return;
+  const drag = furnitureDrag;
+  furnitureDrag = undefined;
+  const { position, blocked } = updateFurnitureDrag(event, drag);
+  if (drag.moved || !drag.grabbed) moveFurniture(drag.item, position, blocked);
+  else { renderDialog(); dialog.querySelector(`[data-value="${drag.item.id}"]`)?.focus({ preventScroll: true }); }
+});
+
+dialog.addEventListener('pointercancel', () => {
+  if (!furnitureDrag) return;
+  furnitureDrag = undefined;
+  renderDialog();
+});
 if (studio?.phase === 'intro') playIntro();
 else {
   renderOffice();

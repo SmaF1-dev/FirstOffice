@@ -1,6 +1,7 @@
 import { bench, clientOffers, makeBrief, makeCandidates, offices, projectById, projects, studioWorker } from './studio-projects.js';
-import { advanceShift, completeBlocks, forecastProject, initialProgress, shiftPlans, shiftResources } from './studio-planning.js';
+import { advanceShift, availableShiftPlans, completeBlocks, forecastProject, initialProgress, shiftPlans, shiftResources } from './studio-planning.js';
 import { eventById, pickStudioEvent, randomFor } from './studio-events.js';
+import { findServerPosition } from './studio-layout.js';
 
 export const openingCash = 675;
 export const shiftDuration = 10_000;
@@ -10,6 +11,7 @@ export function newStudio(director, seed = 0) {
     director, phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
     active: null, reports: [], contracts: [], ending: null,
     seed, candidates: makeCandidates(seed), seats: [null, null], knownOffers: [], declinedOrders: [], draftTerms: {},
+    furniture: {},
     pending: null, reportDue: false, signal: null, seenEvents: [], cashHistory: [], deferred: [],
     guide: { step: 0, reached: 0, hidden: false, bench: false, rush: false }, rushDay: null,
   };
@@ -114,10 +116,20 @@ function entry(studio, title, amount, day = studio.day) {
   return { ...studio, cashHistory: [...(studio.cashHistory ?? []), { day, title, amount }] };
 }
 
+function installBench(studio) {
+  const positions = studio.furniture?.[studio.office];
+  if (!positions || !Object.keys(positions).length) return { ...studio, bench: true };
+  const position = findServerPosition(studio.office + 1, positions);
+  if (!position) return null;
+  return { ...studio, bench: true, furniture: { ...studio.furniture,
+    [studio.office]: { ...positions, server: position } } };
+}
+
 export function invest(studio, id) {
   if (!studio.contracts.length || studio.ending || studio.pending) return studio;
   if (id === 'bench' && !studio.bench && studio.cash >= bench.price) {
-    return entry({ ...studio, bench: true, cash: studio.cash - bench.price }, bench.title, -bench.price);
+    const installed = installBench(studio);
+    return installed ? entry({ ...installed, cash: studio.cash - bench.price }, bench.title, -bench.price) : studio;
   }
   const next = offices[studio.office + 1];
   if (id === 'office' && next && studio.cash >= next.price) {
@@ -157,7 +169,7 @@ export function projectBaseline(studio, project) {
   const first = project.shifts[0];
   const before = first?.before ?? projectProgress(studio);
   const forecast = forecastProject(project.brief, before, first?.office ?? studio);
-  return { forecast, day: first?.day ?? studio.day, reports: project.shifts };
+  return { forecast, brief: project.brief, day: first?.day ?? studio.day, reports: project.shifts };
 }
 
 export function runStudioShift(studio, planId) {
@@ -175,7 +187,7 @@ export function runStudioShift(studio, planId) {
   const report = {
     day: studio.day, id: brief.id, brief, before: progress, office, planId, plan,
     payroll: worked ? resources.people.map(({ id, name, time, wage, pay, assigned }) => ({ id, name, time, wage, pay, assigned })) : [],
-    dev: state.dev, qa: state.qa, accepted: state.accepted, ready: completeBlocks(state.qa),
+    dev: state.dev, qa: state.qa, reviewPrep: state.reviewPrep, accepted: state.accepted, ready: completeBlocks(state.qa),
     released: worked ? plan.ready : 0, cashBefore: studio.cash, cash: state.cash,
     wages: worked ? plan.wages : 0, rent: worked ? plan.rent : 0,
     income: worked ? plan.income : 0, cost: worked ? plan.cost : 0,
@@ -207,7 +219,9 @@ export function startStudioShift(studio, planId, now) {
   if (studio.reportDue || (planId.startsWith('1-') && studio.rushDay !== studio.day)) return studio;
   const next = runStudioShift(studio, planId);
   if (next === studio) return studio;
-  const report = next.reports.at(-1);
+  const actual = next.reports.at(-1);
+  const choices = availableShiftPlans(actual.brief, actual.before, shiftResources(actual.office, actual.brief.hours), studio.rushDay === studio.day);
+  const report = { ...actual, optionIds: [...new Set([...choices.map(plan => plan.id), planId])] };
   const event = studio.day % 2 === 0
     ? pickStudioEvent(randomFor((studio.seed ?? 0) ^ Math.imul(studio.day, 0x9e3779b1)), studio.seenEvents ?? [], studio) : null;
   return { ...studio, cash: studio.cash - report.cost, signal: event ? { id: event.id, day: studio.day } : null,
@@ -230,7 +244,9 @@ function applyEvent(studio, signal) {
   let next = { ...studio, eventReceipt: { id: event.id, amount: event.amount } };
   if (event.effect === 'bench') {
     if (studio.bench || studio.cash + event.amount < 0) return { ...next, eventReceipt: { id: event.id, amount: 0, missed: true } };
-    next.bench = true;
+    const installed = installBench(next);
+    if (!installed) return { ...next, eventReceipt: { id: event.id, amount: 0, missed: true } };
+    next = installed;
   }
   if (event.effect === 'leave' && studio.staff.length) {
     const id = studio.staff.at(-1);

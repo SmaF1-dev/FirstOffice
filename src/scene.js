@@ -1,3 +1,6 @@
+import { furnitureObstacles, furnitureOffset, studioDesks as desks, studioFurniture, studioSafe,
+  studioSeats as seats, studioServer } from './studio-layout.js';
+
 const X = [0.83, 0, -0.56];
 const Y = [-0.29, 0.854, -0.43];
 const Z = [0.478, 0.515, 0.709];
@@ -17,6 +20,15 @@ function color(hex, factor) {
 
 class Mesh {
   faces = [];
+
+  translate([dx, dz], draw) {
+    const start = this.faces.length;
+    const result = draw();
+    if (dx || dz) for (let i = start; i < this.faces.length; i += 1) {
+      this.faces[i].points = this.faces[i].points.map(([x, y, z]) => [x + dx, y, z + dz]);
+    }
+    return result;
+  }
 
   reveal(origin, amount, draw) {
     if (amount <= 0) return;
@@ -229,10 +241,6 @@ function workstation(mesh, x, z, variant, decorations, equipment = 1, off = fals
   });
 }
 
-const desks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90], [6.54, .50]];
-const seats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93], [6.54, 1.50]];
-const studioSafe = [2.34, -1.12, .80, .62];
-const studioServer = [3.62, -1.44, .75, .62];
 const stations = {
   board: { anchor: [1.22, 2.23, -3.12], position: [.12, -1.77], facing: Math.PI },
   team: { anchor: [-1.77, 1.45, -.69], position: [-.44, .42], facing: -Math.PI / 2 },
@@ -240,6 +248,7 @@ const stations = {
   shop: { anchor: [2.78, .85, -1.50], position: [1.79, -1.53], facing: Math.PI / 2 },
   archive: { anchor: [-1.65, 2.23, -3.12], position: [-1.65, -2.10], facing: Math.PI },
   monitor: { anchor: [-2.26, 2.02, -1.15], position: [-.58, -.58], facing: -Math.PI / 2 },
+  rearrange: { anchor: [-3.16, 1.46, 1.80] },
   ...Object.fromEntries(seats.map(([x, z], index) => ['desk' + index, {
     anchor: [x, 1.56, z + .34], position: [x - .89, z + .12], facing: Math.PI / 2,
   }])),
@@ -269,18 +278,21 @@ const crewPaths = [
   [[.12, -1.77], [.15, -.56], [.10, .40]],
   [seats[2], [2.20, 2.93], [1.07, 2.42]],
   [seats[3], [5.16, 1.50], [5.16, .84]],
-].map(path => {
+].map(pathMetrics);
+
+function pathMetrics(path) {
   const lengths = path.slice(1).map(([x, z], i) => Math.hypot(x - path[i][0], z - path[i][1]));
   return { path, lengths, distance: lengths.reduce((sum, length) => sum + length, 0) };
-});
+}
 
-export function officeObstacles(variant, level, { studioCampaign = false, bench = false } = {}) {
+export function officeObstacles(variant, level, { studioCampaign = false, bench = false, positions, ignore } = {}) {
+  if (studioCampaign) return furnitureObstacles(studioFurniture(level, bench), positions, ignore);
   const count = level >= 3 ? 4 : level >= 2 ? 3 : 2;
   return [
     ...desks.slice(0, count).map(([x, z]) => [x, z, 1.85, .98]),
     ...seats.slice(0, count).map(([x, z]) => [x, z + chairBack, .52, .09]),
     [3.43, -2.80, 1.87, .93],
-    ...(studioCampaign ? [studioSafe, ...(bench ? [studioServer] : [])] : [[2.78, -1.50, .86, .55]]),
+    [2.78, -1.50, .86, .55],
     [-4.12, 2.78, .6, .6], [4.31, -1.98, .6, .6],
     [-3.12, 1.94, .92, 2.15], [-1.75, 2.13, .86, .86],
     ...(level >= 2 ? [[5.40, -2.78, .78, .79]] : []),
@@ -289,16 +301,39 @@ export function officeObstacles(variant, level, { studioCampaign = false, bench 
   ];
 }
 
-export function studioWalkRoute(level, origin, destination, bench = false) {
+const studioWalkRight = level => 4.43 + [0, 1.5, 3.35][level - 1];
+
+function studioWalkable(level, obstacles) {
   const boardX = level === 1 ? -1.15 : -.25;
   const wallFixtures = [[-4.31, -.48, .38, 3.95], [boardX, -3.12, 3.64, .19]];
-  const obstacles = [...officeObstacles('studio', level, { studioCampaign: true, bench }),
-    ...seats.slice(0, level + 1).map(([x, z]) => [x, z, .51, .49])];
-  const right = 4.43 + [0, 1.5, 3.35][level - 1];
+  const right = studioWalkRight(level);
   const alongside = (fixtures, x, z, clearance) => fixtures.some(([a, b, width, depth]) =>
     Math.abs(x - a) < width / 2 + clearance && Math.abs(z - b) < depth / 2 + clearance);
-  const clear = ([x, z]) => x >= -4.30 && x <= right && z >= -2.94 && z <= 3.19 &&
+  return ([x, z]) => x >= -4.30 && x <= right && z >= -2.94 && z <= 3.19 &&
     !alongside(obstacles, x, z, .14) && !alongside(wallFixtures, x, z, .32);
+}
+
+function nearestStudioPosition(level, point, obstacles) {
+  const clear = studioWalkable(level, obstacles);
+  if (clear(point)) return point;
+  const right = studioWalkRight(level);
+  let nearest = point, bestDistance = Infinity;
+  for (let x = -4.30; x <= right; x += .1) {
+    for (let z = -2.94; z <= 3.19; z += .1) {
+      const distance = (x - point[0]) ** 2 + (z - point[1]) ** 2;
+      if (distance < bestDistance && clear([x, z])) {
+        nearest = [x, z];
+        bestDistance = distance;
+      }
+    }
+  }
+  return nearest;
+}
+
+export function studioWalkRoute(level, origin, destination, bench = false, positions, ignore) {
+  const obstacles = officeObstacles('studio', level, { studioCampaign: true, bench, positions, ignore });
+  const clear = studioWalkable(level, obstacles);
+  const right = studioWalkRight(level);
   const crosses = (a, b) => {
     const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .05));
     for (let i = 1; i <= steps; i += 1) if (!clear(a.map((value, axis) => value + (b[axis] - value) * i / steps))) return true;
@@ -343,10 +378,10 @@ export function studioWalkRoute(level, origin, destination, bench = false) {
   return compact;
 }
 
-export function crewPose(worker, progress, time, shift = 0) {
-  const { path, lengths, distance } = crewPaths[worker];
+export function crewPose(worker, progress, time, shift = 0, route = crewPaths[worker]) {
+  const { path, lengths, distance } = route;
   const resting = { position: path[0], sitting: worker !== 2, facing: worker === 2 ? .20 : Math.PI };
-  if (progress === null) return resting;
+  if (progress === null || !distance) return resting;
   const crew = [[0, 1, 2, 3], [0, 2, 4], [1, 2, 3, 4]][shift % 3];
   if (!crew.includes(worker) || progress <= .10 || progress >= .94) {
     return { ...resting, typing: worker === 2 ? 0 : Math.sin(time / 72 + worker * 1.2) };
@@ -526,6 +561,9 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
   };
   const wall = garage ? '#c6c8b7' : marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
   const level = Math.min(3, state?.level ?? 1);
+  const furniture = state?.deskCrew ? studioFurniture(level, state.upgraded) : [];
+  const furnitureDelta = id => furnitureOffset(furniture, id, state?.furniture);
+  const place = (id, paint) => mesh.translate(furnitureDelta(id), paint);
   const desksShown = state?.workstations ?? 4;
   const extension = [0, 1.5, 3.35][level - 1];
   const width = 9.6 + extension, offset = extension / 2;
@@ -612,17 +650,21 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
       mesh.box(2.94, .11 + i * .205, -3.21, 3.39, .186, .10, i % 2 ? '#aeb8ac' : '#b5c0b3');
     }
     mesh.box(2.94, .49, -3.14, .28, .065, .05, '#5e6f67');
-    mesh.box(3.43, .06, -2.78, 1.65, .68, .68, '#646a61');
-    mesh.box(3.43, .74, -2.78, 1.80, .12, .76, '#ac825f');
-    mesh.box(3.10, .86, -2.72, .43, .06, .12, '#465458');
-    mesh.box(3.23, .86, -2.72, .26, .07, .10, '#cf9657');
-    mesh.box(3.80, .86, -2.78, .42, .24, .33, '#617b70');
-    mesh.box(3.80, 1.1, -2.78, .18, .06, .06, '#344c46');
-    mesh.box(-1.85, .023, -1.40, 1.71, .022, .027, '#534c40');
-    mesh.box(-2.70, .026, -1.19, .035, .022, .45, '#534c40');
-    mesh.box(-2.71, .029, -.97, .35, .074, .15, '#cfab6b');
-    for (const x of [-2.81, -2.71, -2.61]) mesh.box(x, .105, -.97, .047, .012, .05, '#443e32');
-  } else mesh.reveal([3.43, 0, -2.85], appear(.16, .43), () => {
+    place('tools', () => {
+      mesh.box(3.43, .06, -2.78, 1.65, .68, .68, '#646a61');
+      mesh.box(3.43, .74, -2.78, 1.80, .12, .76, '#ac825f');
+      mesh.box(3.10, .86, -2.72, .43, .06, .12, '#465458');
+      mesh.box(3.23, .86, -2.72, .26, .07, .10, '#cf9657');
+      mesh.box(3.80, .86, -2.78, .42, .24, .33, '#617b70');
+      mesh.box(3.80, 1.1, -2.78, .18, .06, .06, '#344c46');
+    });
+    place('desk0', () => {
+      mesh.box(-1.85, .023, -1.40, 1.71, .022, .027, '#534c40');
+      mesh.box(-2.70, .026, -1.19, .035, .022, .45, '#534c40');
+      mesh.box(-2.71, .029, -.97, .35, .074, .15, '#cfab6b');
+      for (const x of [-2.81, -2.71, -2.61]) mesh.box(x, .105, -.97, .047, .012, .05, '#443e32');
+    });
+  } else place('tools', () => mesh.reveal([3.43, 0, -2.85], appear(.16, .43), () => {
     const rack = variant === 'studio' ? '#ad8059' : '#5a7774';
     mesh.box(3.43, .04, -2.91, 1.77, 2.62, .68, rack);
     for (let i = 0; i < 3; i += 1) {
@@ -636,55 +678,61 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
     mesh.box(3.43, 2.65, -2.89, 1.88, .10, .80, rack);
     plant(mesh, 3.89, 2.75, -2.86, .59);
     mesh.box(3.11, 2.75, -2.8, .53, .24, .40, '#dcc48d');
-  });
+  }));
 
   {
     const seating = variant === 'lab' ? ['#537e79', '#6b948b', '#80a69b', '#638880'] : variant === 'social' ? ['#6b7e9c', '#839bb5', '#97b0c5', '#8ba5c1'] : ['#be714d', '#d88b60', '#efa371', '#e29767'];
-    mesh.reveal([-2.20, 0, 1.80], appear(.02, .38), () => {
+    place('laptop', () => mesh.reveal([-2.20, 0, 1.80], appear(.02, .38), () => {
       mesh.box(-2.20, .026, 1.80, 2.68, .021, 2.13, '#d7c58e');
       mesh.box(-2.20, .051, 1.80, 2.53, .021, 1.98, '#ece1ab');
       for (let i = 0; i < 7; i += 1) mesh.box(-2.20, .073, 1.06 + i * .245, 2.47, .006, .06, '#e6d7a1');
+    }));
+    place('sofa', () => {
+      mesh.box(-3.11, .12, 1.94, .80, .41, 2.00, seating[0]);
+      mesh.box(-3.48, .22, 1.94, .19, .79, 2.06, seating[1]);
+      for (const z of [1.48, 2.38]) mesh.box(-3.04, .46, z, .65, .19, .82, seating[2]);
+      for (const z of [.99, 2.88]) mesh.box(-3.09, .42, z, .84, .40, .18, seating[3]);
+      mesh.box(-3.17, .67, 2.49, .29, .28, .38, '#ebc773');
     });
-    mesh.box(-3.11, .12, 1.94, .80, .41, 2.00, seating[0]);
-    mesh.box(-3.48, .22, 1.94, .19, .79, 2.06, seating[1]);
-    for (const z of [1.48, 2.38]) mesh.box(-3.04, .46, z, .65, .19, .82, seating[2]);
-    for (const z of [.99, 2.88]) mesh.box(-3.09, .42, z, .84, .40, .18, seating[3]);
-    mesh.box(-3.17, .67, 2.49, .29, .28, .38, '#ebc773');
-    mesh.reveal([-1.75, 0, 2.13], appear(.11, .4), () => {
+    place('laptop', () => mesh.reveal([-1.75, 0, 2.13], appear(.11, .4), () => {
       mesh.lathe(-1.75, .08, 2.13, [[0, .19], [.48, .12]], '#98744e', 14);
       mesh.lathe(-1.75, .53, 2.13, [[0, .43], [.095, .43]], '#ad8560', 18);
       mesh.lathe(-1.92, .63, 2.27, [[0, .07], [.13, .084]], '#f5e1bc');
-    });
+    }));
   }
-  for (const [x, z, size] of [[-4.12, 2.78, 1.34], [4.31, -1.98, 1.15]]) {
-    mesh.reveal([x, 0, z], appear(.31, .46), () => plant(mesh, x, .03, z, size));
+  for (const [i, [x, z, size]] of [[-4.12, 2.78, 1.34], [4.31, -1.98, 1.15]].entries()) {
+    place(`plant${i}`, () => mesh.reveal([x, 0, z], appear(.31, .46), () => plant(mesh, x, .03, z, size)));
   }
 
   for (const [i, [x, z]] of desks.slice(0, Math.min(2, desksShown)).entries()) {
-    mesh.reveal([x, 0, z], appear(i * .08, .37), () =>
-      workstation(mesh, x, z, variant, true, appear(.32 + i * .10, .35), off, outcome));
+    place(`desk${i}`, () => mesh.reveal([x, 0, z], appear(i * .08, .37), () =>
+      workstation(mesh, x, z, variant, true, appear(.32 + i * .10, .35), off, outcome)));
   }
-  if (!garage || state?.deskCrew) mesh.reveal([-1.70, .625, 2.05], appear(.39, .38), () => {
+  if (!garage || state?.deskCrew) place('laptop', () => mesh.reveal([-1.70, .625, 2.05], appear(.39, .38), () => {
     const pendingEvent = state?.phase === 'event';
     mesh.box(-1.70, .625, 2.05, .46, .035, .30, '#424e51');
     mesh.box(-1.70, .65, 1.92, .46, .27, .07, '#424e51');
     mesh.box(-1.70, .68, 1.96, .40, .20, .018, off ? '#383d39' : pendingEvent ? '#ff5553' : '#8bb5b0', !off);
-  });
+  }));
   if (level >= 2) {
-    mesh.box(5.40, .05, -2.78, .78, 1.08, .79, '#637f78');
-    plant(mesh, 5.40, 1.13, -2.78, .85);
+    place('cabinet', () => {
+      mesh.box(5.40, .05, -2.78, .78, 1.08, .79, '#637f78');
+      plant(mesh, 5.40, 1.13, -2.78, .85);
+    });
     mesh.box(5.12, 2.18, -3.28, 1.38, .65, .07, '#728e85');
     mesh.box(5.12, 2.22, -3.23, 1.30, .56, .035, '#e0e9d6');
     for (let i = 0; i < 4; i += 1) mesh.box(4.72 + .26 * i, 2.30, -3.20, .13, .11 + i * .07, .025, '#96ad9b');
   }
   if (level === 3) {
-    mesh.box(6.70, .025, .68, 2.76, .031, 2.56, '#b0c7bc');
+    place('studioRug', () => mesh.box(6.70, .025, .68, 2.76, .031, 2.56, '#b0c7bc'));
     mesh.box(6.79, 1.26, -3.28, 1.72, 1.6, .08, '#6d8c85');
     mesh.box(6.79, 1.31, -3.23, 1.57, 1.49, .04, '#cfe8e4');
     mesh.box(6.79, 1.31, -3.20, .055, 1.49, .04, '#6d8c85');
     if (desksShown >= 4) {
-      workstation(mesh, ...desks[3], variant, true, 1, off);
-      chair(mesh, ...seats[3]);
+      place('desk3', () => {
+        workstation(mesh, ...desks[3], variant, true, 1, off);
+        chair(mesh, ...seats[3]);
+      });
     }
     const [x, z] = poses[4].position;
     if (!poses[4].hidden) person(mesh, x, .025, z, lookAt(3, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }), poses[4]);
@@ -692,9 +740,8 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
   const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
   const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
   for (const [i, [x, z]] of seats.slice(0, Math.min(2, desksShown)).entries()) {
-    mesh.reveal([x, 0, z], appear(.19 + i * .10, .34), () => chair(mesh, x, z));
+    place(`desk${i}`, () => mesh.reveal([x, 0, z], appear(.19 + i * .10, .34), () => chair(mesh, x, z)));
   }
-  if (!prologue) contact(mesh, .12, -1.77, .39, .29);
   for (const [i, skin] of [lookAt(0, staffA), lookAt(1, staffB), director].entries()) {
     const [x, z] = poses[i].position;
     if (!poses[i].hidden) {
@@ -704,20 +751,22 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
   }
 
   if (state?.level >= 2 && desksShown >= 3) {
-    workstation(mesh, ...desks[2], variant, false, 1, off);
-    chair(mesh, ...seats[2]);
+    place('desk2', () => {
+      workstation(mesh, ...desks[2], variant, false, 1, off);
+      chair(mesh, ...seats[2]);
+    });
     const [x, z] = poses[3].position;
     if (!poses[3].hidden) person(mesh, x, .025, z, lookAt(2, staffA), poses[3]);
   } else {
-    for (const [x, z, shade] of [[3.46, 2.03, '#c89065'], [4.06, 2.39, '#d39a71']]) {
-      mesh.reveal([x, 0, z], appear(.37, .44), () => {
+    for (const [i, [x, z, shade]] of [[3.46, 2.03, '#c89065'], [4.06, 2.39, '#d39a71']].entries()) {
+      place(`box${i}`, () => mesh.reveal([x, 0, z], appear(.37, .44), () => {
         mesh.box(x, .026, z, .78, .54, .66, shade);
         mesh.box(x, .55, z, .81, .061, .7, '#deac80');
         mesh.box(x + .13, .17, z + .338, .29, .145, .01, '#ead3a5');
-      });
+      }));
     }
   }
-  if (!tokenShop && (state?.upgraded || variant !== 'studio')) {
+  if (!tokenShop && (state?.upgraded || variant !== 'studio')) place('server', () => {
     const [x, z, width, depth] = state?.deskCrew ? studioServer : [3.46, -.99, .75, .62];
     const front = z + depth / 2;
     mesh.box(x, .06, z, width, .98, depth, variant === 'lab' ? '#bfc6b5' : '#55776d');
@@ -725,7 +774,7 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
       mesh.box(x, .19 + i * .17, front + .015, .56, .11, .05, '#3e5b5c');
       mesh.box(x + .20, .22 + i * .17, front + .048, .044, .036, .019, '#d6d880', true);
     }
-  }
+  });
   if (!tokenShop && variant === 'social') {
     mesh.box(4.01, .06, -.02, .87, 1.65, .55, '#606e87');
     for (let i = 0; i < 6; i += 1) {
@@ -744,7 +793,12 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
     mesh.box(2.89, .76, -1.334, .07, .043, .023,
       state.equipment.ready <= state.index ? '#99d4a1' : '#ecbc78', true);
   }
-  let shopAnchor = state?.deskCrew ? investmentSafe(mesh) : stations.shop.anchor;
+  let shopAnchor = stations.shop.anchor;
+  if (state?.deskCrew) {
+    const [x, y, z] = place('safe', () => investmentSafe(mesh));
+    const [dx, dz] = furnitureDelta('safe');
+    shopAnchor = [x + dx, y, z + dz];
+  }
   if (tokenShop) mesh.reveal([2.78, 0, -1.53], appear(.48, .39), () => { shopAnchor = tokenServer(mesh, variant); });
   return { mesh, shopAnchor, floorFaces };
 }
@@ -969,6 +1023,9 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
   let closingFrame;
   let outcome = null;
   let projectFloor;
+  let furniture = [];
+  let crewRoutes = [];
+  const pinnedFurniture = id => ({ monitor: 'desk0', rearrange: 'sofa' })[id] ?? id;
   function draw(timestamp = performance.now()) {
     if (!settings) return;
     const time = settings.shiftEndsAt != null
@@ -1014,7 +1071,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     };
     const working = !settings.animated || started === null ? null : Math.min(1, time / settings.duration);
     const progress = outcome?.animated ? Math.min(.65, outcome.progress) : working;
-    const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
+    const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3, crewRoutes[worker]));
     if (progress === null || settings.state?.deskCrew) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
     if (prologue?.pose) poses[2] = prologue.pose;
     if (closing !== null) for (let worker = 0; worker < poses.length; worker += 1) {
@@ -1029,7 +1086,9 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       prologue?.pose ? prologue : null, closing, outcome);
     drawMesh(mesh.faces, width, height, zoom, center, ratio, floorFaces);
     for (const [id, pin] of Object.entries(pins)) {
-      const anchor = id === 'shop' ? shopAnchor : settings.state?.deskCrew && id === 'team' ? [-.1, 2.74, -3.12] : stations[id].anchor;
+      const base = settings.state?.deskCrew && id === 'team' ? [-.1, 2.74, -3.12] : stations[id].anchor;
+      const [dx, dz] = furnitureOffset(furniture, pinnedFurniture(id), settings.state?.furniture);
+      const anchor = id === 'shop' ? shopAnchor : [base[0] + dx, base[1], base[2] + dz];
       const point = settings.state?.market === 'garage' && ['board', 'archive', 'team'].includes(id)
         ? [anchor[0] - .9, anchor[1], anchor[2]] : anchor;
       pin.style.left = `${width / 2 + center[0] + dot(point, X) * zoom}px`;
@@ -1070,8 +1129,32 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     frame = requestAnimationFrame(animate);
   }
   new ResizeObserver(() => draw()).observe(canvas);
+  function alignDirector(state) {
+    const previous = director ?? { position: stations[location].position, facing: stations[location].facing };
+    const position = nearestStudioPosition(state.level, previous.position, furnitureObstacles(furniture, state.furniture));
+    if (position === previous.position && !canvas.hasAttribute('data-walking')) return;
+    stopDirector();
+    canvas.removeAttribute('data-walking');
+    director = { position, facing: previous.facing };
+  }
   const refresh = update => {
     if (settings?.introScene !== update.introScene) started = null;
+    const state = update.state;
+    if (state?.furniture !== settings?.state?.furniture || state?.level !== settings?.state?.level ||
+      state?.upgraded !== settings?.state?.upgraded || !!state?.deskCrew !== !!settings?.state?.deskCrew) {
+      furniture = state?.deskCrew ? studioFurniture(state.level, state.upgraded) : [];
+      crewRoutes = [];
+      if (state?.deskCrew && !update.introScene) alignDirector(state);
+      if (state?.deskCrew && state.furniture && Object.keys(state.furniture).length) {
+        [0, 1, 3, 4].slice(0, state.level + 1).forEach((worker, seat) => {
+          const id = `desk${seat}`;
+          const offset = furnitureOffset(furniture, id, state.furniture);
+          const start = seats[seat].map((value, i) => value + offset[i]);
+          const target = crewPaths[worker].path.at(-1);
+          crewRoutes[worker] = pathMetrics(studioWalkRoute(state.level, start, target, state.upgraded, state.furniture, id));
+        });
+      }
+    }
     settings = update;
     cancelAnimationFrame(frame);
     if (!settings.animated) {
@@ -1125,6 +1208,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     stopDirector();
     openWindow = false;
     location = where;
+    if (settings?.state?.deskCrew && !settings.introScene) alignDirector(settings.state);
     draw();
   };
   refresh.walk = (destination, motion, arrive = () => {}) => {
@@ -1132,7 +1216,9 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     const station = typeof destination === 'string' ? stations[destination] : null;
     const from = director?.position ?? stationPosition(location);
     const facing = director?.facing ?? stations[location].facing;
-    const route = studioWalkRoute(settings.state.level, from, station?.position ?? destination, !!settings.state.equipment);
+    const offset = station ? furnitureOffset(furniture, pinnedFurniture(destination), settings.state.furniture) : null;
+    const target = station ? station.position.map((value, i) => value + offset[i]) : destination;
+    const route = studioWalkRoute(settings.state.level, from, target, !!settings.state.equipment, settings.state.furniture);
     const segments = route.slice(1).map(([x, z], i) => {
       const [a, b] = route[i];
       return { from: [a, b], dx: x - a, dz: z - b, length: Math.hypot(x - a, z - b) };

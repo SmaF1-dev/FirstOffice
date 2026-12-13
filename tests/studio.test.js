@@ -3,11 +3,14 @@ import test from 'node:test';
 import { activateEvent, controlExample, declineOrder, deferChange, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers,
   projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
   staffChange, startStudioShift } from '../src/studio-campaign.js';
-import { shiftAnalysis } from '../src/studio-analysis.js';
+import { bellmanView, shiftAnalysis, simplexView } from '../src/studio-analysis.js';
 import { pickStudioEvent, randomFor, studioEvents } from '../src/studio-events.js';
 import { officeObstacles, studioWalkRoute } from '../src/scene.js';
-import { finalShiftChoices, forecastProject, initialProgress, projectHours, shiftPlans, shiftResources } from '../src/studio-planning.js';
+import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgress, projectHours, shiftPlans,
+  shiftResources } from '../src/studio-planning.js';
 import { clientOffers, makeBrief } from '../src/studio-projects.js';
+import { canPlaceFurniture, dragFurniture, studioFurniture, studioSafe, studioServer } from '../src/studio-layout.js';
+import { newPostalGame, sailPostalGame } from '../src/studio-postal.js';
 
 const start = () => ({ ...newStudio('misha'), phase: 'office' });
 const hire = (studio, id) => staffChange(studio, 'hire', id);
@@ -73,6 +76,32 @@ test('Бюджет часов учитывает срок, остаток бло
   assert.equal(projectHours(brief, remaining, shiftResources(senior, brief.hours)).speedBonus, 8);
 });
 
+test('Ярмарка на 6 блоков за 4 смены по 3 часа сдаётся с подготовкой к приёмке', () => {
+  let studio = signBrief(pair(), 'fair', { required: 6, deadline: 4, hours: 3 });
+  const { brief } = studio.active;
+  const resources = shiftResources(studio, brief.hours);
+  assert.deepEqual(projectHours(brief, null, resources).qa, { required: 7, available: 8 });
+  assert.equal(shiftPlans(brief, studio.active.progress, { ...resources, bench: 1.5 })[0].reviewPrep, 0);
+  assert.equal(forecastStudio(studio).result.requiredMet, true);
+
+  for (const [index, reviewPrep] of [0.5, 0, 0, 0].entries()) {
+    const plan = shiftPlans(brief, studio.active.progress, resources)
+      .find(plan => plan.mode === 'both' && plan.accept === (index === 3));
+    assert.deepEqual([plan.dev, plan.qa, plan.reviewPrep], [1.5, 1.5, reviewPrep]);
+    assert.equal(plan.model.reviewHours, index === 3 ? 0.5 : 0);
+    assert.equal(plan.load.find(worker => worker.id === 'qa').qa, 1.5 + plan.model.reviewHours + reviewPrep);
+    const pending = startStudioShift({ ...studio, reportDue: false }, plan.id, 1000);
+    studio = settleStudioShift(restoreStudio(JSON.parse(JSON.stringify(pending))), 1000 + shiftDuration);
+    if (studio.active) {
+      assert.equal(studio.active.progress.reviewPrep, 0.5);
+      assert.equal(projectHours(brief, studio.active.progress, resources).qa.required, 6.5 - (index + 1) * 1.5);
+    }
+  }
+  assert.equal(studio.contracts[0].result.ready, 6);
+  assert.equal(studio.contracts[0].result.payment, 1080);
+  assert.equal(studio.cash, 1363);
+});
+
 test('С готовыми блоками можно пустить часы на обе работы или на одну', () => {
   const signed = signBrief(pair(), 'fair', { required: 6, deadline: 4 });
   const second = runStudioShift(signed, recommend(signed).id);
@@ -94,6 +123,15 @@ test('Общие часы дают выигрыш обоим приоритет�
   assert.equal(plans.length, 3);
   assert.ok(development.dev > mix.dev && development.qa < mix.qa);
   assert.ok(testing.qa > mix.qa && testing.dev < mix.dev);
+  const numbered = availableShiftPlans(brief, opening, resources, false);
+  assert.deepEqual(numbered.map(({ number, mode }) => [number, mode]), [[1, 'both'], [2, 'dev'], [3, 'qa']]);
+  const html = simplexView(numbered);
+  const graph = JSON.parse(html.match(/data-plot='([^']+)'/)[1]);
+  assert.deepEqual(graph.paths, [[[0, 0], [testing.dev, testing.qa]],
+    [[0, 0], [mix.dev, 0], [mix.dev, mix.qa]], [[0, 0], [development.dev, 0]]]);
+  const pairPlans = availableShiftPlans(brief, opening, shiftResources(pair(), 6), false);
+  const pairGraph = JSON.parse(simplexView(pairPlans).match(/data-plot='([^']+)'/)[1]);
+  assert.deepEqual(pairGraph.paths[0], [[0, 0], [2, 2], [3, 2]]);
   for (const plan of plans) {
     const shared = plan.load.find(worker => worker.id === 'generalist');
     assert.ok(shared.dev + shared.qa <= 4 + 1e-7);
@@ -401,13 +439,82 @@ test('Маршруты в новом офисе обходят мебель и �
 });
 
 test('Сейф и сервер стоят в разных местах и остаются раздельными на экране', () => {
-  const legacy = officeObstacles('studio', 1);
-  const garage = officeObstacles('studio', 1, { studioCampaign: true });
-  const equipped = officeObstacles('studio', 1, { studioCampaign: true, bench: true });
-  const newFurniture = (before, after) => after.filter(item => !before.some(other => item.every((value, i) => value === other[i])));
-  const [safe] = newFurniture(legacy, garage);
-  const [server] = newFurniture(garage, equipped);
+  const [safe, server] = [studioSafe, studioServer];
   assert.ok(safe[0] + safe[2] / 2 < server[0] - server[2] / 2);
   const projectedX = ([x, z, width, depth], edge) => .83 * (x + edge * width / 2) - .56 * (z - edge * depth / 2);
   assert.ok(projectedX(safe, 1) < projectedX(server, -1));
+  const space = studioFurniture(1, false);
+  const occupied = server.slice(0, 2);
+  assert.ok(canPlaceFurniture(1, space, {}, 'safe', occupied));
+  assert.ok(!canPlaceFurniture(1, space, {}, 'safe', [-3.12, 1.94]));
+  const studio = { ...start(), contracts: [{ id: 'fair' }], furniture: { 0: { safe: occupied } } };
+  const installed = invest(studio, 'bench');
+  assert.ok(installed.bench);
+  assert.deepEqual(installed.furniture[0].safe, occupied);
+  assert.ok(canPlaceFurniture(1, studioFurniture(1, true), installed.furniture[0], 'server', installed.furniture[0].server));
+});
+
+test('Стол можно поставить у соседнего стола и перенести через мебель на свободное место', () => {
+  const items = studioFurniture(3, false);
+  const layout = { desk0: [-3.55, 2.25], desk2: [-2.42, -.55], desk3: [.5, 2.24], laptop: [1.94, -.02] };
+  const free = [-.45, -.55], touching = [-.57, -.55], farSide = [5.85, -.55];
+  assert.ok(canPlaceFurniture(3, items, layout, 'desk1', free));
+  assert.ok(canPlaceFurniture(3, items, layout, 'desk1', touching));
+  assert.ok(!canPlaceFurniture(3, items, layout, 'desk1', [-.58, -.55]));
+
+  const stopped = dragFurniture(3, items, layout, 'desk1', farSide, [2.60, -.55]);
+  assert.ok(stopped.blocked);
+  assert.ok(stopped.position[0] > 2.60 && stopped.position[0] < farSide[0]);
+  assert.ok(canPlaceFurniture(3, items, layout, 'desk1', stopped.position));
+  assert.deepEqual(dragFurniture(3, items, layout, 'desk1', stopped.position, free), { position: free, blocked: false });
+
+  const edge = dragFurniture(3, items, layout, 'desk1', free, layout.desk2);
+  assert.ok(edge.blocked);
+  assert.ok(Math.abs(edge.position[0] - touching[0]) < 1e-6);
+  assert.ok(canPlaceFurniture(3, items, layout, 'desk1', edge.position));
+});
+
+test('Стол останавливается у дивана по краю видимой карточки', () => {
+  const items = studioFurniture(3, false);
+  const layout = { sofa: [-3.92, .02], desk0: [-3.54, 2.31] };
+  const aboveSofa = [-3.15, -2.25], overlap = [-3.15, -1.59];
+  assert.ok(!canPlaceFurniture(3, items, layout, 'desk2', overlap));
+  const edge = dragFurniture(3, items, layout, 'desk2', aboveSofa, overlap);
+  assert.ok(edge.blocked && canPlaceFurniture(3, items, layout, 'desk2', edge.position));
+  assert.ok(Math.abs(edge.position[1] + 2.13) < .02);
+  const restored = dragFurniture(3, items, layout, 'desk2', overlap, [-3.25, -1.59]);
+  assert.ok(restored.blocked && canPlaceFurniture(3, items, layout, 'desk2', restored.position));
+});
+
+test('Островная почта открывает новые доставки и рифы после разработки блоков', () => {
+  const first = Array.from({ length: 6 }).reduce(game => sailPostalGame(game, 'right'), newPostalGame(1));
+  assert.equal(first.status, 'won');
+  const second = Array.from({ length: 3 }).reduce(game => sailPostalGame(game, 'right'), newPostalGame(2));
+  assert.equal(second.destinations.length, 2);
+  assert.deepEqual(second.position, [3, 3]);
+  assert.equal(second.turns, 3);
+  assert.equal(second.bumped, true);
+  const delivered = ['up', 'right', 'right', 'right', 'right', 'down']
+    .reduce(sailPostalGame, second);
+  assert.equal(delivered.delivered, 1);
+  assert.equal(delivered.loaded, false);
+  assert.equal(delivered.status, 'sailing');
+});
+
+test('Отчёт показывает записанный ход и его развилку к другим вариантам', () => {
+  const studio = signBrief(pair(), 'fair', { required: 6 });
+  const choices = shiftPlans(studio.active.brief, studio.active.progress, shiftResources(studio, studio.active.brief.hours));
+  const choice = choices.find(plan => plan.id !== recommend(studio).id && plan.qa === 0);
+  const next = settleStudioShift(startStudioShift(studio, choice.id, 0), shiftDuration);
+  const report = next.reports[0];
+  const { plans, played } = shiftAnalysis(report);
+  assert.deepEqual(plans.map(plan => plan.id).sort(), report.optionIds.toSorted());
+  assert.equal(played.id, choice.id);
+  const graph = simplexView(plans, played);
+  assert.match(graph, /Сыгранный план/);
+  assert.equal((graph.match(/class="reference"/g) ?? []).length, 1);
+  assert.doesNotMatch(graph, /<select/);
+  const tree = bellmanView(projectBaseline(next, projectHistory(next)[0]), 'played:1');
+  assert.match(tree, /data-value="played:1" aria-pressed="true"/);
+  assert.match(tree, /Прогноз к сроку/);
 });

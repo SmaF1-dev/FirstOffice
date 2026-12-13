@@ -1,5 +1,6 @@
 import { controlExample } from './studio-campaign.js';
-import { bestBranch, planGraph, shiftPlans, shiftResources } from './studio-planning.js';
+import { availableShiftPlans, bestBranch, compareProjectResults, forecastProject, numberShiftPlans, planGraph,
+  shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 
 const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 export const number = value => format.format(value);
@@ -20,7 +21,8 @@ function details(title, body) {
 
 function planDetails(plan) {
   const { model, load } = plan;
-  return `<p>На срочную правку и приёмку зарезервировано ${model.fixedDev} ч разработки и ${model.fixedQA} ч тестирования.</p>
+  return `<p>На срочную правку и приёмку зарезервировано ${number(model.fixedDev)} ч разработки и ${number(model.fixedQA)} ч тестирования.</p>
+    ${plan.reviewPrep ? `<p>На подготовку к приёмке выделено ${number(plan.reviewPrep)} ч.</p>` : ''}
     ${table(['Сотрудник', 'Разработка, ч', 'Тестирование, ч', 'Анализ, ч', 'Свободно, ч'],
       load.map(row => [row.name, number(row.dev), number(row.qa), number(row.analysis), number(row.free)]))}
     <p>Границы выбранного плана: ${plan.binding.join(', ').toLowerCase() || 'нет активного ограничения'}.</p>
@@ -30,13 +32,27 @@ function planDetails(plan) {
 
 export function shiftAnalysis(report) {
   const resources = shiftResources(report.office, report.brief.hours);
-  const plans = shiftPlans(report.brief, report.before, resources, report.planId);
-  const played = report.plan ?? plans.find(plan => plan.id === report.planId);
-  if (played && !plans.some(plan => plan.id === played.id)) plans.push(played);
-  return { plans, played };
+  const generated = shiftPlans(report.brief, report.before, resources, report.planId);
+  const played = report.plan ?? generated.find(plan => plan.id === report.planId);
+  const alternatives = generated.filter(plan => plan.id !== played?.id &&
+    (report.optionIds ? report.optionIds.includes(plan.id) : (!plan.express || !!played?.express)));
+  const plans = numberShiftPlans(played ? [played, ...alternatives] : alternatives);
+  return { plans, played: plans.find(plan => plan.id === played?.id) };
 }
 
-export function bellmanView({ forecast, day, reports = [] }, inspect) {
+function bellmanReason(best, choice) {
+  if (!choice) return '';
+  if (!best.broke && choice.broke) return 'На другом пути не хватает денег до сдачи.';
+  if (best.complete && !choice.complete) return 'Этот путь позволяет выполнить ТЗ полностью.';
+  if (best.requiredMet && !choice.requiredMet) return 'Этот путь позволяет сдать обязательную часть и получить оплату.';
+  if (best.requiredMet && best.cash > choice.cash) return 'Оба пути позволяют сдать ТЗ. После этого пути в кассе останется больше денег.';
+  if (!best.requiredMet && best.accepted && !choice.accepted) return 'Этот путь оставляет время на приёмку.';
+  if (!best.requiredMet && best.ready > choice.ready) return 'К сроку этот путь даёт больше протестированных блоков.';
+  if (best.cash > choice.cash) return 'После этого пути в кассе останется больше денег.';
+  return 'При этих условиях пути дают одинаковый результат к сроку.';
+}
+
+export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
   const width = 168, height = 94, stepX = 196, stepY = 108, top = 26;
   const cards = [], lines = [];
   const x = column => column * stepX;
@@ -52,8 +68,11 @@ export function bellmanView({ forecast, day, reports = [] }, inspect) {
     }
     return card;
   }
-  const root = add(0, reports.length ? .5 : 0, 'start', 'Условия на старте', forecast.node.state, null, '');
+  const root = add(0, 0, 'start', 'Условия на старте', forecast.node.state, null, '');
   const known = new Map([['', root]]);
+  const optimal = [];
+  const played = new Map();
+  const close = (a, b) => Math.abs(a - b) < 1e-7;
   let node = forecast.node, parent = root, path = [];
   for (const [index, branch] of forecast.route.entries()) {
     path = [...path, node.branches.indexOf(branch)];
@@ -61,32 +80,68 @@ export function bellmanView({ forecast, day, reports = [] }, inspect) {
     parent = add(index + 1, 0, 'optimal', branch.action.title, node.state, parent, path.join('/'),
       !node.state.left ? outcomeText(branch.value) : '');
     known.set(path.join('/'), parent);
+    optimal.push({ branch, card: parent });
   }
   parent = root;
+  let sharesPath = true;
   for (const [index, report] of reports.entries()) {
+    const expected = optimal[index];
+    if (sharesPath && expected?.branch.action.id === report.planId) {
+      const state = expected.card.state;
+      if (close(state.dev, report.dev) && close(state.qa, report.qa) && close(state.cash, report.cash) &&
+        state.accepted === report.accepted && close(state.reviewPrep ?? 0, report.reviewPrep ?? 0)) {
+        parent = expected.card;
+        continue;
+      }
+    }
+    sharesPath = false;
     const title = report.plan?.title ?? shiftAnalysis(report).played?.title ?? 'Выбранный план';
     const state = { dev: report.dev, qa: report.qa, cash: report.cash };
     const status = report.due != null ? 'Кассовый разрыв' : report.result ? outcomeText(report.result) : '';
-    parent = add(index + 1, 1, 'played', title, state, parent, null, status);
+    const key = `played:${report.day}`;
+    played.set(key, { report, parent });
+    parent = add(index + 1, 1, 'played', title, state, parent, key, status);
   }
-  node = forecast.node;
-  parent = root;
-  let prefix = [];
-  for (const index of selected ? selected.split('/').map(Number) : []) {
-    const branch = node.branches[index];
-    if (!branch?.action) break;
-    prefix.push(index);
-    const key = prefix.join('/');
-    parent = known.get(key) ?? add(prefix.length, 2, 'alternative', branch.action.title, branch.child.state, parent, key);
-    node = branch.child;
-  }
-  let row = 2;
-  for (const [index, branch] of node.branches.entries()) {
-    if (!branch.action) continue;
-    const key = [...prefix, index].join('/');
-    if (known.has(key)) continue;
-    add(prefix.length + 1, row++, 'alternative', branch.action.title, branch.child.state, parent, key,
-      !branch.child.state.left ? outcomeText(branch.value) : '');
+  let decision;
+  const [type, playedDay, option] = selected.split(':');
+  if (type === 'played' && played.has(`played:${playedDay}`)) {
+    const { report, parent: playedParent } = played.get(`played:${playedDay}`);
+    const choices = forecastProject(report.brief, report.before, report.office, report.planId).node;
+    const available = choices.branches.filter(({ action }) => action &&
+      (report.optionIds ? report.optionIds.includes(action.id) : action.id === report.planId || !action.express || report.plan?.express));
+    const best = available.find(branch => branch.value === choices.value) ??
+      available.reduce((winner, branch) => !winner || compareProjectResults(branch.value, winner.value) > 0 ? branch : winner, null);
+    const actualChoice = available.find(branch => branch.action.id === report.planId);
+    const selectedChoice = available[Number(option)] ?? actualChoice;
+    let row = 2;
+    available.forEach((branch, index) => {
+      if (branch === actualChoice) return;
+      add(playedParent.column + 1, row++, 'alternative', branch.action.title, branch.child.state, playedParent,
+        `played:${playedDay}:${index}`, !branch.child.state.left ? outcomeText(branch.value) : '');
+    });
+    if (best && selectedChoice) decision = { best, choice: selectedChoice, report };
+  } else {
+    node = forecast.node;
+    parent = root;
+    const prefix = [];
+    for (const index of selected ? selected.split('/').map(Number) : []) {
+      const branch = node.branches[index];
+      if (!branch?.action) break;
+      const best = bestBranch(node);
+      if (best?.action) decision = { best, choice: branch, other: node.branches.find(item => item.action && item !== best) };
+      prefix.push(index);
+      const key = prefix.join('/');
+      parent = known.get(key) ?? add(prefix.length, 2, 'alternative', branch.action.title, branch.child.state, parent, key);
+      node = branch.child;
+    }
+    let row = 2;
+    for (const [index, branch] of node.branches.entries()) {
+      if (!branch.action) continue;
+      const key = [...prefix, index].join('/');
+      if (known.has(key)) continue;
+      add(prefix.length + 1, row++, 'alternative', branch.action.title, branch.child.state, parent, key,
+        !branch.child.state.left ? outcomeText(branch.value) : '');
+    }
   }
   const columns = Math.max(...cards.map(card => card.column));
   const fullWidth = x(columns) + width + 4;
@@ -97,13 +152,22 @@ export function bellmanView({ forecast, day, reports = [] }, inspect) {
     const body = `<strong>${title}</strong><span>Собрано ${number(state.dev)} · Тесты ${number(state.qa)}</span>
       <span>Касса ${money(state.cash)}${status ? ` · ${status}` : ''}</span>`;
     const style = `class="studio-tree-node ${kind}" style="left:${x(column)}px;top:${y(row)}px"`;
-    return key === null ? `<article ${style}>${body}</article>`
-      : `<button type="button" ${style} data-studio="tree-inspect" data-value="${key}" aria-pressed="${key === selected}">${body}</button>`;
+    return `<button type="button" ${style} data-studio="tree-inspect" data-value="${key}" aria-pressed="${key === selected}">${body}</button>`;
   }).join('');
+  const summary = branch => `${outcomeText(branch.value)} · ${number(branch.value.ready)} из ${brief.required} блоков · ${money(branch.value.cash)}`;
+  const comparison = decision?.choice !== decision?.best ? decision?.choice : decision?.other;
+  const explanation = decision ? `<div class="studio-tree-decision">
+    <strong>Прогноз к сроку, если дальше выбирать по расчёту</strong>
+    <p><strong>Ход по расчёту «${decision.best.action.title}»</strong> · ${summary(decision.best)}</p>
+    ${comparison ? `<p><strong>Ход «${comparison.action.title}»</strong> · ${summary(comparison)}</p>
+      <p>${bellmanReason(decision.best.value, comparison.value)}</p>` : ''}
+    ${decision.report ? `<button type="button" class="text-button" data-studio="report-analysis" data-value="${decision.report.day}">Посмотреть Симплекс этой смены</button>` : ''}
+  </div>` : '';
   return `<section class="studio-bellman" aria-label="Дерево Беллмана">
     <div class="studio-tree-legend"><span>Оптимальный путь по условиям первой смены</span>
-      ${reports.length ? '<span>Фактические смены игрока</span>' : ''}</div>
-    <p>Выберите узел, чтобы увидеть его альтернативы.</p>
+      ${reports.length && !sharesPath ? '<span>Фактические смены игрока</span>' : ''}</div>
+    <p>Беллман смотрит на все оставшиеся смены. Он проверяет, хватит ли денег до срока, можно ли сдать ТЗ и сколько денег останется после оплаты. Перед запуском смены сравнивай, какой выбор приблизит сдачу и сколько времени останется на тестирование и приёмку.</p>
+    ${explanation || `<p>${reports.length && sharesPath ? 'Пока твои смены совпадают с расчётом. ' : ''}Нажми на узел, чтобы сравнить варианты и их итог к сроку.</p>`}
     <div class="studio-tree-scroll" data-tree tabindex="0" aria-label="Дерево смен слева направо">
       <div class="studio-tree-layout" style="width:${fullWidth}px;height:${fullHeight}px">
         <svg width="${fullWidth}" height="${fullHeight}" aria-hidden="true">${lines.join('')}</svg>
@@ -112,56 +176,78 @@ export function bellmanView({ forecast, day, reports = [] }, inspect) {
     </div></section>`;
 }
 
-export function simplexView(plans, selectedPlan, played) {
-  const viewed = plans.find(action => action.id === selectedPlan);
-  const plan = played ?? viewed ?? plans[0];
-  const reference = plans.filter(action => action.express === plan.express && action.accept === plan.accept)
-    .reduce((best, candidate) => candidate.qa > best.qa ? candidate : best, plan);
-  const alternative = played && viewed && viewed.id !== played.id ? viewed : null;
-  const moves = played ? plans.filter(action => action.id !== played.id) : plans;
-  const chart = { area: planGraph(plan), paths: [reference.trace, plan.trace] };
-  if (alternative) {
-    chart.paths.push(alternative.trace);
-    if (alternative.accept !== plan.accept || alternative.express !== plan.express) chart.outline = planGraph(alternative);
+const plotColors = ['#217367', '#aa581b', '#6953a4', '#2569a4', '#9d3e6e', '#796419',
+  '#474082', '#973f37', '#2a798f', '#635340', '#7b448d', '#406525'];
+const planRulesMatch = (a, b) => a.express === b.express && a.accept === b.accept;
+
+function productionPath({ dev, qa, model }, area) {
+  const end = [dev, qa];
+  if (!dev || !qa) return dev || qa ? [[0, 0], end] : [[0, 0]];
+  const upperLimits = model.limits.filter(({ a }) => a[1] > 0);
+  const height = x => Math.min(...upperLimits.map(({ a, max }) => (max - a[0] * x) / a[1]));
+  const epsilon = 1e-7;
+  const corners = [...new Set(area.map(([x]) => x).filter(x => x > epsilon && x < dev - epsilon))].sort((a, b) => a - b);
+  const upper = [0, ...corners, dev].map(x => [x, height(x)]);
+  if (Math.abs(upper.at(-1)[1] - qa) > epsilon ||
+    upper.some(([, y], i) => i > 0 && y < upper[i - 1][1] - epsilon)) return [[0, 0], [dev, 0], end];
+  const path = [[0, 0]];
+  for (const [x, y] of upper.slice(0, -1)) {
+    const point = [x, Math.min(qa, Math.max(path.at(-1)[1], y))];
+    if (point[0] !== path.at(-1)[0] || point[1] !== path.at(-1)[1]) path.push(point);
   }
-  const result = item => `собрать ${number(item.dev)}, протестировать ${number(item.qa)}`;
+  return [...path, end];
+}
+
+export function simplexView(plans, played) {
+  if (!plans.length) return '';
+  const plan = played ?? plans[0];
+  const reference = plans.filter(action => planRulesMatch(action, plan))
+    .reduce((best, candidate) => candidate.qa > best.qa || (candidate.qa === best.qa && candidate.dev > best.dev) ? candidate : best, plan);
+  const series = [reference, ...(played && played !== reference ? [played] : []),
+    ...plans.filter(action => action !== reference && action !== played)];
+  const area = planGraph(reference);
+  const chart = { area, paths: series.map(action => productionPath(action, planRulesMatch(action, reference) ? area : planGraph(action))) };
   return `<section class="studio-simplex" aria-label="Симплекс">
       <div class="studio-chart-head"><h3>Симплекс</h3><button class="text-button" type="button" data-studio="replay-plot">Повторить анимацию</button></div>
-      ${moves.length ? `<label class="studio-chart-select">${played ? 'Сравнить с' : 'План игрока'} <select data-compare-plan>
-        ${played ? '<option value="">Выберите альтернативу</option>' : ''}
-        ${moves.map(action => `<option value="${action.id}"${action === (played ? alternative : plan) ? ' selected' : ''}>${action.title}</option>`).join('')}
-      </select></label>` : ''}
       <figure class="studio-plot">
         <canvas width="650" height="265" data-plot='${JSON.stringify(chart)}' role="img"
-          aria-label="Допустимая область и траектории эталонного плана и плана игрока"></canvas>
-        <figcaption class="studio-legend">
-          <span><i></i><strong>Эталон</strong> · ${result(reference)}</span>
-          <span><i></i><strong>${played ? 'Сыгранный план' : 'План игрока'}</strong> · ${result(plan)}</span>
-          ${alternative ? `<span><i></i><strong>Альтернатива</strong> · ${result(alternative)}</span>` : ''}
+          aria-label="Допустимая область и линии доступных планов смены"></canvas>
+        <figcaption class="studio-plot-notes">
+          <ul class="studio-legend">
+            ${series.map((action, index) => `<li${action === reference ? ' class="reference"' : ''}>
+              <i style="--plan-color:${plotColors[index]}" aria-hidden="true"></i>
+              <div><strong>${shiftPlanLabel(action)}</strong>
+                ${action === reference ? ' · Эталон' : ''}${action === played ? ' · Сыгранный план' : ''}
+                <small>Собрать ${number(action.dev)} · Протестировать ${number(action.qa)}</small></div>
+            </li>`).join('')}
+          </ul>
+          <p>Вправо растёт число разработанных блоков, вверх число протестированных.</p>
+          <p>Зелёная область показывает возможный выпуск по условиям эталонного плана. Эталон отдаёт приоритет тестированию.</p>
+          <p>Если собранные блоки ждут проверки, попробуй больше тестирования. Если проверять пока нечего, сравни планы по выпуску разработки.</p>
         </figcaption>
       </figure>
-      <p>Внутри области хватает часов. Эталон тестирует максимум блоков при тех же условиях смены.</p>
     </section>
-    ${details('Часы и загрузка', planDetails(alternative ?? plan))}`;
+    ${details('Часы и ограничения расчёта', planDetails(played ?? reference))}`;
 }
 
 const strategies = [['base', 'Оставить команду'], ['early', 'Нанять сразу'], ['late', 'Нанять после первой смены']];
 
-export function controlView(strategy, selectedPlan, inspect) {
+export function controlView(strategy, inspect) {
   const examples = strategies.map(([id, title]) => ({ id, title, ...controlExample(id) }));
   const selected = examples.find(example => example.id === strategy);
   const forecast = selected.next ?? selected;
-  const shift = branch => number(branch.action.qa) + (branch.action.accept ? ' и приёмка' : '');
+  const shift = ({ action }) => number(action.qa) + (action.accept ? ` и приёмка ${number(action.model.reviewHours)} ч`
+    : action.reviewPrep ? ` и подготовка ${number(action.reviewPrep)} ч` : '');
   const html = `<p>Нужно сдать 6 блоков за две смены. Исходная команда даёт 6 ч разработки и 2 ч тестирования за смену.
-    Один блок требует 2 ч разработки и 1 ч тестирования. В последнюю смену ещё 1 ч уходит на приёмку.
+    Один блок требует 2 ч разработки и 1 ч тестирования. На приёмку нужен ещё 1 ч, из него полчаса можно заложить на подготовку заранее.
     Дополнительный тестировщик даёт 2 ч за смену.</p>
     ${table(['Решение', 'Смена 1', 'Смена 2', 'Готово', 'Касса'], examples.map(example => [
       example.title, ...example.route.map(shift), `${example.result.ready} из 6`, money(example.result.cash),
     ]))}
     ${strategy === 'late' ? '<p>Смену 1 считаем со старым составом. Ниже прогноз из состояния после найма.</p>' : ''}
-    ${simplexView(forecast.node.branches.map(branch => branch.action), selectedPlan)}
+    ${simplexView(availableShiftPlans(selected.brief, forecast.node.state, forecast.resources, false))}
     <details class="studio-details studio-bellman-details"><summary>Дерево Беллмана</summary>
-      ${bellmanView({ forecast, day: strategy === 'late' ? 2 : 1 }, inspect)}</details>`;
+      ${bellmanView({ forecast, brief: selected.brief, day: strategy === 'late' ? 2 : 1 }, inspect)}</details>`;
   return html;
 }
 
@@ -170,10 +256,10 @@ const chartFrames = new WeakMap();
 export function drawPlot(canvas, animated) {
   if (!canvas) return;
   cancelAnimationFrame(chartFrames.get(canvas));
-  const { area, paths, outline = [] } = JSON.parse(canvas.dataset.plot);
+  const { area, paths } = JSON.parse(canvas.dataset.plot);
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
-  const points = [...area, ...outline, ...paths.flat()];
+  const points = [...area, ...paths.flat()];
   const [maxX, maxY] = [0, 1].map(axis => Math.max(1, Math.ceil(Math.max(...points.map(point => point[axis])))));
   const left = 44, right = width - 18, top = 14, bottom = height - 52;
   const toCanvas = ([x, y]) => [left + x / maxX * (right - left), bottom - y / maxY * (bottom - top)];
@@ -205,29 +291,21 @@ export function drawPlot(canvas, animated) {
     ctx.fill();
     ctx.strokeStyle = '#609475';
     ctx.stroke();
-    if (outline.length) {
-      path(outline);
-      ctx.closePath();
-      ctx.strokeStyle = '#6953a4';
-      ctx.setLineDash([3, 5]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
     for (const [index, points] of paths.entries()) {
       const edge = (points.length - 1) * progress;
       const first = points[Math.floor(edge)];
       const next = points[Math.ceil(edge)];
       const fraction = edge - Math.floor(edge);
       const point = first.map((value, axis) => value + (next[axis] - value) * fraction);
-      const color = ['#217367', '#aa581b', '#6953a4'][index];
+      const color = plotColors[index];
       path([...points.slice(0, Math.floor(edge) + 1), point]);
       ctx.strokeStyle = color;
-      ctx.lineWidth = [6, 4, 2][index];
-      if (index === 2) ctx.setLineDash([6, 4]);
+      ctx.lineWidth = index === 0 ? 5 : 2.5;
+      if (index > 0) ctx.setLineDash(index % 2 ? [10, 7] : [3, 5]);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(...toCanvas(point), [8, 6, 3.5][index], 0, 2 * Math.PI);
+      ctx.arc(...toCanvas(point), index === 0 ? 6 : 4, 0, 2 * Math.PI);
       ctx.fillStyle = color;
       ctx.fill();
     }

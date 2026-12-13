@@ -5,6 +5,7 @@ const epsilon = 1e-7;
 const clean = value => Math.round(value * 1e9) / 1e9;
 export const completeBlocks = value => Math.floor(value + epsilon);
 export const rushPayment = brief => brief.expressPayment ?? 225;
+export const acceptanceHoursLeft = (brief, progress) => clean(brief.acceptance - (progress?.reviewPrep ?? 0));
 const targetOf = brief => brief.required + Number(brief.extra);
 const planModes = [
   { weights: [1, 8] },
@@ -33,7 +34,7 @@ export function shiftResources(studio, hours) {
 }
 
 export const initialProgress = (brief, cash) => ({
-  left: brief.deadline, dev: 0, qa: 0, cash, accepted: false, express: brief.express, broke: false,
+  left: brief.deadline, dev: 0, qa: 0, cash, accepted: false, reviewPrep: 0, express: brief.express, broke: false,
 });
 
 export function projectHours(brief, progress, resources) {
@@ -41,7 +42,7 @@ export function projectHours(brief, progress, resources) {
   const { scheduled } = resources;
   return {
     dev: { required: clean(Math.max(0, targetOf(brief) - (progress?.dev ?? 0)) * brief.dev), available: scheduled.dev * shifts },
-    qa: { required: clean(Math.max(0, targetOf(brief) - (progress?.qa ?? 0)) * brief.qa + brief.acceptance), available: scheduled.qa * shifts },
+    qa: { required: clean(Math.max(0, targetOf(brief) - (progress?.qa ?? 0)) * brief.qa + acceptanceHoursLeft(brief, progress)), available: scheduled.qa * shifts },
     shared: scheduled.shared * shifts,
     speedBonus: clean((resources.dev - scheduled.dev) * shifts),
   };
@@ -50,7 +51,8 @@ export function projectHours(brief, progress, resources) {
 function modelFor(brief, progress, resources, accept, express) {
   const { dev, qa } = brief;
   const fixedDev = express ? expressJob.dev : 0;
-  const fixedQA = (express ? expressJob.qa : 0) + (accept ? brief.acceptance : 0);
+  const reviewHours = accept ? acceptanceHoursLeft(brief, progress) : 0;
+  const fixedQA = (express ? expressJob.qa : 0) + reviewHours;
   const limit = (title, a, max) => ({ title, a, max: clean(max) });
   const limits = [
     limit('Часы разработки', [dev, 0], resources.dev + resources.shared - fixedDev),
@@ -64,7 +66,16 @@ function modelFor(brief, progress, resources, accept, express) {
     limit('Тестирование от нуля', [0, -1], 0),
   ];
   if (limits.some(row => row.max < -epsilon)) return null;
-  return { limits, fixedDev, fixedQA };
+  return { limits, fixedDev, fixedQA, reviewHours };
+}
+
+function prepareReview(brief, progress, resources, devHours, qaHours) {
+  return clean(Math.max(0, Math.min(
+    brief.acceptance / 2 - (progress.reviewPrep ?? 0),
+    resources.qa + resources.shared - qaHours,
+    resources.dev + resources.qa + resources.shared - devHours - qaHours,
+    resources.bench - qaHours,
+  )));
 }
 
 function allocateHours(resources, demandDev, demandQA) {
@@ -137,12 +148,15 @@ export function shiftPlans(brief, progress, resources, recordedPlanId) {
         if (accept && completeBlocks(tested) < 1) continue;
         const title = express ? (dev || qa ? 'Срочная правка: ' + focus.toLowerCase() : 'Срочная правка') : focus;
         const binding = model.limits.slice(0, -2).filter(({ a, max }) => Math.abs(max - a[0] * dev - a[1] * qa) <= 2 * epsilon);
+        const devHours = dev * brief.dev + model.fixedDev;
+        const qaHours = qa * brief.qa + model.fixedQA;
+        const reviewPrep = progress.left > 1 && mode !== 'dev' ? prepareReview(brief, progress, resources, devHours, qaHours) : 0;
         plans.push({
           id: prefix + index, mode, title: title + (accept ? ' и приёмка' : ''),
           dev, qa, ready: completeBlocks(tested) - completeBlocks(progress.qa), developed: clean(developed), tested: clean(tested),
           accept, express, income: express ? rushPayment(brief) : 0, cost: resources.cost, wages: resources.wages, rent: resources.rent,
-          binding: binding.map(row => row.title), model, trace,
-          load: allocateHours(resources, dev * brief.dev + model.fixedDev, qa * brief.qa + model.fixedQA),
+          binding: binding.map(row => row.title), model, trace, reviewPrep,
+          load: allocateHours(resources, devHours, qaHours + reviewPrep),
         });
       }
     }
@@ -156,6 +170,24 @@ export function finalShiftChoices(brief, plans) {
   return choices.filter(plan => !choices.some(other => other.accept === plan.accept && other.express === plan.express &&
     other.dev >= plan.dev - epsilon && other.qa >= plan.qa - epsilon &&
     (other.dev > plan.dev + epsilon || other.qa > plan.qa + epsilon)));
+}
+
+const modeOrder = { both: 0, dev: 1, qa: 2 };
+
+export function numberShiftPlans(plans) {
+  return plans.toSorted((a, b) => Number(a.express) - Number(b.express) || Number(b.accept) - Number(a.accept) ||
+    (modeOrder[a.mode] ?? 3) - (modeOrder[b.mode] ?? 3))
+    .map((plan, index) => ({ ...plan, number: index + 1 }));
+}
+
+export function shiftPlanLabel(plan) {
+  const title = plan.accept && !plan.dev && !plan.qa && !plan.express ? 'Только приёмка' : plan.title;
+  return `План ${plan.number} · ${title}`;
+}
+
+export function availableShiftPlans(brief, progress, resources, rushAccepted) {
+  const plans = shiftPlans(brief, progress, resources).filter(plan => !plan.express || rushAccepted);
+  return numberShiftPlans(progress.left === 1 ? finalShiftChoices(brief, plans) : plans);
 }
 
 export function settlement(brief, progress) {
@@ -175,7 +207,8 @@ export function advanceShift(brief, progress, plan) {
   const state = {
     left: progress.left - 1, dev: plan.developed, qa: plan.tested,
     cash: progress.cash - plan.cost + plan.income,
-    accepted: plan.accept, express: progress.express - Number(plan.express), broke: false,
+    accepted: plan.accept, reviewPrep: clean((progress.reviewPrep ?? 0) + (plan.reviewPrep ?? 0)),
+    express: progress.express - Number(plan.express), broke: false,
   };
   if (state.left) return { state };
   const result = settlement(brief, state);
@@ -187,7 +220,7 @@ export function advanceShift(brief, progress, plan) {
   return { state, result };
 }
 
-function compareResults(a, b) {
+export function compareProjectResults(a, b) {
   return Number(!a.broke) - Number(!b.broke)
     || Number(a.complete) - Number(b.complete)
     || Number(a.requiredMet) - Number(b.requiredMet)
@@ -204,13 +237,13 @@ export function forecastProject(brief, start, studio, recordedPlanId) {
   const node = bellman(start, start.left,
     state => {
       if (state.broke) return [null];
-      const key = [state.left, state.dev, state.qa, state.express].join('/');
+      const key = [state.left, state.dev, state.qa, state.reviewPrep, state.express].join('/');
       if (!cache.has(key)) cache.set(key, shiftPlans(brief, state, resources, state === start ? recordedPlanId : undefined));
       return cache.get(key);
     },
     (state, plan) => plan ? advanceShift(brief, state, plan) : { state },
-    state => [state.left, state.dev, state.qa, state.cash, state.accepted, state.express, state.broke].join('/'),
-    state => ({ ...settlement(brief, state), accepted: state.accepted }), compareResults);
+    state => [state.left, state.dev, state.qa, state.reviewPrep, state.cash, state.accepted, state.express, state.broke].join('/'),
+    state => ({ ...settlement(brief, state), accepted: state.accepted }), compareProjectResults);
   const route = [];
   for (let step = bestBranch(node); step?.action; step = bestBranch(step.child)) route.push(step);
   return { node, route, resources, result: node.value };
