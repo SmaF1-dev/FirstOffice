@@ -247,8 +247,9 @@ try {
       await capture(id + (await evaluate('innerWidth') < 600 ? '-mobile' : '-scene'));
       await clickAt('[data-ending-next]');
     }
-    assert.equal(await evaluate(`${screen}.open`), false);
+    await until(() => evaluate(`!${screen}.open`), 'сцена закрылась');
     await openDialog();
+    assert.ok(await evaluate('document.querySelector("#dialog").contains(document.activeElement)'));
   }
   await send('Page.enable');
   await send('Runtime.enable');

@@ -1,4 +1,4 @@
-import { activateEvent, canHire, declineOrder, deferChange, forecastStudio, hasAnalyst, inboxOffers, newStudio, offers, openingCash,
+import { activateEvent, canHire, declineOrder, deferChange, forecastStudio, hasAnalyst, newStudio, openingCash, orderCatalog,
   projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
   shiftDuration, signBrief, staffChange, startStudioShift } from './studio-campaign.js';
 import { bench, crewCandidates, expressJob, makeBrief, maxShiftLength, offices, projectById, studioWorker } from './studio-projects.js';
@@ -8,11 +8,12 @@ import { bellmanView, controlView, drawPlot, money, number, outcomeText, shiftAn
 import { makeEndingPlayer, studioEnding } from './endings.js';
 import { icon } from './icons.js';
 import { portrait } from './portrait.js';
-import { directors } from './scenarios.js';
-import { makeOffice } from './scene.js';
+import { heroNameError, heroOptions, heroProfile, resolveHero } from './studio-hero.js';
+import { fadeThrough } from './scene-transition.js';
+import { makeHeroPreview, makeOffice, officeActivityPoint } from './scene.js';
 import { eventById } from './studio-events.js';
 import { guideStep, guideSteps, tutorialAction, tutorialHint } from './studio-guide.js';
-import { newPostalGame, postalHeight, postalStage, postalTile, postalWidth, sailPostalGame } from './studio-postal.js';
+import { newPostalGame, postalAnalysis, postalHeight, postalMoves, postalStage, postalTile, postalWidth, restartPostalGame, sailPostalGame } from './studio-postal.js';
 import { canPlaceFurniture, dragFurniture, studioFloor, studioFurniture } from './studio-layout.js';
 
 const $ = selector => document.querySelector(selector);
@@ -20,13 +21,22 @@ const app = $('#app');
 const dialog = $('#dialog');
 const key = 'first-office-studio-v1';
 const preferenceKey = 'first-office-options-v1';
-const settings = { motion: !matchMedia('(prefers-reduced-motion: reduce)').matches, ...read(preferenceKey) };
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const settings = { motion: !reducedMotion.matches, ...read(preferenceKey) };
+const motion = () => settings.motion && !reducedMotion.matches;
 let studio = restoreStudio(read(key));
-let director = studio?.director ?? 'lera';
+let title = true;
+let transitioning = false;
+let heroDraft;
+let purchaseReady = false;
+let paintHero;
+let shownSignal;
+let eventToastTimer;
 let view = '';
 let draft;
-let orderList = 'projects';
+let orderOrigin;
 let postalGame;
+let postalReview;
 let layoutDraft;
 let furnitureDrag;
 let choice;
@@ -45,7 +55,7 @@ let highlighted;
 app.classList.add('simple-ui', 'studio-ui');
 dialog.classList.add('studio-dialog');
 const pins = { board: $('#board-pin'), team: $('#team-pin'), shop: $('#shop-pin'), archive: $('#archive-pin'), laptop: $('#laptop-pin') };
-for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3']) {
+for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3', 'window-view', 'flower']) {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'scene-pin';
@@ -54,13 +64,26 @@ for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3'])
   $('#office').append(element);
   pins[name] = element;
 }
+const eventToast = document.createElement('div');
+eventToast.className = 'studio-event-toast';
+eventToast.hidden = true;
+eventToast.setAttribute('aria-hidden', 'true');
+eventToast.innerHTML = `<strong>${icon('mail', 19)} Новое событие</strong><small>Откройте «Заказы» до следующей смены</small>`;
+$('#office').append(eventToast);
+pins['event-toast'] = eventToast;
 const helper = document.createElement('aside');
 helper.className = 'studio-helper';
 helper.setAttribute('aria-label', 'ИИ-помощник');
 app.append(helper);
 const office = makeOffice($('#scene'), pins, $('#office-speech'));
 const playEnding = makeEndingPlayer(office);
-const person = () => directors.find(item => item.id === director);
+const person = () => resolveHero(studio?.director, studio?.profile);
+const demoStudio = newStudio('lera', 16);
+const demoScene = {
+  level: offices.length, workstations: offices.at(-1).seats,
+  deskCrew: ['dev', 'qa', 'generalist', 'senior'].map(id => studioWorker(demoStudio, id)),
+  market: 'home', upgraded: true, equipment: { id: 'bench', ready: 0 },
+};
 const projectTitle = id => projectById[id].title;
 const target = brief => brief.required + Number(brief.extra);
 const last = () => studio?.reports.at(-1);
@@ -68,6 +91,7 @@ const announce = message => { $('#announcement').textContent = message; };
 const income = value => `<span class="studio-income">${money(value)}</span>`;
 const expense = value => `<span class="studio-expense">${money(value)}</span>`;
 const changeCash = value => `<span class="${value < 0 ? 'studio-expense' : value > 0 ? 'studio-income' : ''}">${signed(value)}</span>`;
+const escapeText = text => text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const introTempo = 2;
 const purchaseArt = new Image(1536, 1024);
 purchaseArt.alt = 'Перед дверью гаража хозяин передаёт ключ в обмен на конверт с накоплениями.';
@@ -81,9 +105,9 @@ const intro = [
     <article><span aria-hidden="true">А</span><div><h3>Аэро</h3><p>Всю неделю пересылаю друзьям. Буду следить за следующей игрой студии.</p></div></article>
   </section>` },
   { scene: 'wake', label: 'Следующее утро', duration: 3300, speech: 'Сегодня открою студию. Начну с гаража.' },
-  { scene: 'savings', label: 'Накопления на студию', duration: 2600, announcement: 'Герой достаёт из ящика стола конверт с деньгами.' },
-  { scene: 'depart', label: 'За ключами', duration: 1590, announcement: 'Герой выходит из дома с конвертом.' },
-  { scene: 'purchase', label: 'Покупка гаража', duration: 2650, announcement: 'Герой покупает гараж и получает ключ.' },
+  { scene: 'savings', label: 'Накопления на студию', duration: 2600, announcement: '{name} достаёт из ящика стола конверт с деньгами.' },
+  { scene: 'depart', label: 'За ключами', duration: 1590, announcement: '{name} выходит из дома с конвертом.' },
+  { scene: 'purchase', label: 'Покупка гаража', duration: 2650, announcement: 'Гараж куплен, ключ получен.' },
 ];
 
 function read(name) {
@@ -104,6 +128,8 @@ function button(text, action, { value = '', style = 'secondary', disabled = fals
     ${pressed === undefined ? '' : `aria-pressed="${pressed}"`}>${text}</button>`;
 }
 
+const textGroup = (...parts) => `<span class="studio-text-group">${parts.filter(Boolean).map(part => `<span>${part}</span>`).join(' ')}</span>`;
+
 const primary = (text, action, value, disabled) => button(text, action, { value, disabled, style: 'primary' });
 const toolbar = (text, action, pressed) => button(text, action, { pressed, style: 'text-button' });
 
@@ -115,13 +141,14 @@ function pin(id, action, title, symbol, visible) {
 }
 
 function nextAction() {
-  if (!studio) return ['Открыть студию', 'setup'];
-  if (studio.phase === 'intro') return [intro[introStep].scene === 'purchase' ? 'В гараж' : 'Пропустить вступление', 'skip-intro'];
+
+  if (studio.phase === 'intro') return !motion() && intro[introStep].scene !== 'purchase'
+    ? ['Дальше', 'intro-next'] : [intro[introStep].scene === 'purchase' ? 'В гараж' : 'Пропустить вступление', 'skip-intro'];
   if (studio.pending) return ['Смена идёт', 'shift-status'];
   if (studio.reportDue) return ['Итоги смены', 'shift-result'];
   if (studio.ending) return ['Итог кампании', 'ending'];
   if (studio.active) return ['План смены', 'shift'];
-  return ['Заказы', 'projects'];
+  return ['Заказы', 'orders'];
 }
 
 function updateShiftDisplay(now) {
@@ -143,13 +170,76 @@ function updateShiftDisplay(now) {
   $('#shift-tested').textContent = counter(report.before.qa, report.qa);
 }
 
+function motionButton() {
+  return toolbar(motion() ? 'Анимация вкл.' : 'Анимация выкл.', 'motion', motion());
+}
+
+function renderTitle() {
+  dismissEventToast();
+  app.toggleAttribute('data-studio-title', true);
+  app.classList.toggle('no-motion', !motion());
+  for (const element of Object.values(pins)) element.hidden = true;
+  $('#scene').removeAttribute('tabindex');
+  $('#studio-title-actions').innerHTML = studio
+    ? primary('Продолжить', 'title-continue') + button('Новая игра', 'title-new') + motionButton()
+    : primary('Начать игру', 'title-new') + motionButton();
+  office({ scenario: 'studio', director: resolveHero('lera'), state: demoScene,
+    title: true, animated: motion(), duration: shiftDuration });
+}
+
+function transitionFromTitle(swap, finish) {
+  if (transitioning) return;
+  transitioning = true;
+  app.inert = true;
+  app.classList.toggle('studio-title-leaving', motion());
+  fadeThrough($('#studio-cover'), motion(), swap, () => {
+    app.classList.remove('studio-title-leaving');
+    app.inert = false;
+    transitioning = false;
+    finish();
+  }, 560);
+}
+
+function showEditor() {
+  heroDraft = heroProfile('lera');
+  transitionFromTitle(() => {
+    open('setup');
+    paintHero = makeHeroPreview($('#hero-preview'));
+    paintHero(resolveHero('lera', heroDraft));
+  }, () => $('#hero-name')?.focus({ preventScroll: true }));
+}
+
+function resumeCampaign() {
+  if (!studio) return;
+  transitionFromTitle(() => {
+    title = false;
+    app.removeAttribute('data-studio-title');
+    $('#studio-title-actions').replaceChildren();
+    if (studio.phase === 'intro') playIntro();
+    else {
+      const current = settleStudioShift(studio, Date.now());
+      if (current !== studio) completeShift(current);
+      renderOffice();
+      watchShift();
+    }
+  }, () => {
+    if (studio.ending && !studio.reportDue) open('ending');
+    else focusOffice();
+  });
+}
+
+function focusOffice() {
+  ($('#control button:enabled') ?? $('#laptop-pin:not([hidden])'))?.focus({ preventScroll: true });
+}
+
 function renderOffice() {
+  if (title) { renderTitle(); return; }
   const opening = studio?.phase === 'intro' ? intro[introStep] : null;
   const running = !!studio?.pending;
   const playing = studio?.phase === 'office';
   const currentOffice = offices[studio?.office ?? 0];
   const active = studio?.active;
-  const allowReview = (!!last() || !!active) && !opening;
+  const allowReview = (!!last() || !!active) && !opening && !running;
   const progress = active ? `Дедлайн: смена ${studio.day + active.progress.left - 1}` : '';
   const level = (studio?.office ?? 0) + 1;
   const staffCount = studio?.staff.length ?? 0;
@@ -161,11 +251,11 @@ function renderOffice() {
     equipment: studio?.bench ? { id: 'bench', ready: 0 } : null,
     furniture: studio?.furniture?.[studio.office],
   };
-  app.classList.toggle('no-motion', !settings.motion);
+  app.classList.toggle('no-motion', !motion());
   app.classList.toggle('studio-intro', !!opening);
   app.classList.toggle('studio-shift-hud', running || !!studio?.reportDue);
   app.dataset.introScene = opening?.scene ?? '';
-  dialog.classList.toggle('no-motion', !settings.motion);
+  dialog.classList.toggle('no-motion', !motion());
   $('#office').dataset.level = level;
   $('#office').dataset.staff = staffCount;
   $('#office').classList.toggle('closed', studio?.ending?.id === 'bankrupt');
@@ -174,60 +264,83 @@ function renderOffice() {
       <div class="cash-pill">${icon('cash', 18)}<span><small>КАССА</small><strong>${money(studio?.cash ?? openingCash)}</strong></span></div></div>`;
   $('#workspace-heading').innerHTML = opening ? `<h1>${opening.label}</h1>`
     : `<p class="eyebrow"><span></span>Игровая студия</p><h1>Островная почта</h1>
-    <p class="workspace-period">${active ? projectTitle(active.brief.id) : currentOffice.title}${studio ? ` · Смена ${studio.day}` : ''}</p>`;
+    <p class="workspace-period">${textGroup(active ? projectTitle(active.brief.id) : currentOffice.title, `Смена ${studio.day}`)}</p>`;
   const rush = playing ? rushOffer() : null;
   const hasRush = !!rush?.withRush && !rush.accepted;
-  const boardLabel = hasRush ? 'Анализ проблем<small>Срочная правка</small>' : active || last() ? 'Анализ проблем' : 'Заказы';
-  pin('board', active || last() ? 'problems' : 'projects', boardLabel, 'board', playing);
+  const canImprove = playing && !!studio.contracts.length && (!running || !studio.bench || level < offices.length);
+  const boardLabel = hasRush ? 'Анализ проблем <small>Срочная правка</small>' : 'Анализ проблем';
+  pin('board', 'problems', boardLabel, 'board', playing && (running ? hasRush || !!rush?.accepted : !!active || !!last()));
   pins.board.classList.toggle('has-rush', hasRush);
-  pin('team', 'team', 'Команда', 'team', playing);
-  pin('shop', 'investments', 'Вложения', 'cash', playing && !!studio.contracts.length);
+  pin('team', 'team', 'Команда', 'team', playing && (!running || studio.staff.length > 0 || crewCandidates(studio).some(worker => canHire(studio, worker.id))));
+  pin('shop', 'investments', 'Улучшения офиса', 'office', canImprove);
   pin('archive', 'archive', 'Отчёты', 'history', allowReview);
-  pin('monitor', 'build', 'Сборка', 'board', playing && availableBuild(Date.now()) > 0);
-  pin('laptop', 'inbox', 'Заявки', 'mail', playing);
-  pin('rearrange', 'rearrange', 'Перестановка', 'home', playing);
-  pins.laptop.classList.toggle('has-event', !!studio?.signal);
+  pin('monitor', 'build', 'Игра', 'game', playing && availableBuild(Date.now()) > 0);
+  pin('laptop', 'orders', 'Заказы', 'mail', playing);
+  pin('rearrange', 'rearrange', 'Перестановка', 'home', playing && !running);
+  pins.laptop.classList.toggle('has-event', !!studio.signal);
+  if (!studio.signal && !eventToast.hidden) dismissEventToast();
+  if (studio.signal) {
+    pins.laptop.querySelector('i').innerHTML = icon('flag', 15);
+    pins.laptop.setAttribute('aria-label', 'Заказы. Новое событие');
+  } else pins.laptop.removeAttribute('aria-label');
+  const watered = studio.wateredShift === studio.day;
+  pin('window-view', 'office-activity', 'Выглянуть в окно', 'window',
+    running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'window-view'));
+  pin('flower', 'office-activity', watered ? 'Полито' : 'Полить цветок', 'plant',
+    running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'flower'));
+  const canvas = $('#scene');
+  if (playing) {
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-label', 'Офис студии. Стрелки перемещают героя');
+  } else canvas.removeAttribute('tabindex');
+  pins['window-view'].dataset.value = 'window-view';
+  pins.flower.dataset.value = 'flower';
+  pins.flower.disabled = watered;
+
   for (let i = 0; i < 4; i += 1) {
     const id = 'desk' + i, worker = sceneState.deskCrew[i];
-    pin(id, 'desk', worker ? `${worker.name}<small>${worker.role}</small>` : `Стол ${i + 1} · свободно`, 'team',
-      playing && i < currentOffice.seats);
+    pin(id, 'desk', worker ? `${worker.name} <small>${worker.role}</small>` : `Стол ${i + 1} <small>Свободно</small>`, 'team',
+      playing && i < currentOffice.seats && (!running || !!worker));
     pins[id].dataset.value = i;
   }
   $('#office-caption').innerHTML = opening ? '' :
-    `<span>${currentOffice.title} · занято ${studio?.seats.filter(Boolean).length ?? 0} из ${currentOffice.seats}</span>`;
+    `${textGroup(currentOffice.title, `Занято ${studio.seats.filter(Boolean).length} из ${currentOffice.seats}`)}<span class="studio-hero-name">${escapeText(person().name)}</span>`;
   $('#metrics').innerHTML = active ? `<article><span class="metric-icon sage">${icon('flag', 17)}</span><div><small>${progress}</small>
     <strong>${completeBlocks(active.progress.qa)} из ${target(active.brief)} готово</strong></div></article>` : '';
   const caption = $('#office-outcome');
   caption.innerHTML = opening?.caption ?? '';
+  app.toggleAttribute('data-purchase-ready', purchaseReady);
   if (opening?.scene === 'purchase') {
     caption.innerHTML = `<figure class="studio-purchase"><figcaption><strong>Гараж куплен.</strong> На запуск студии осталось ${money(studio.cash)}.</figcaption></figure>`;
-    caption.querySelector('figure').prepend(purchaseArt);
+    if (purchaseReady) caption.querySelector('figure').prepend(purchaseArt);
   }
   $('#control').innerHTML = running || studio?.reportDue
     ? `${primary(...nextAction(), '', running)}${running ? `<div class="studio-clock"><progress id="shift-meter" max="${shiftDuration}"></progress><span id="shift-time"></span></div>` : ''}
       <dl class="studio-shift-count"><div><dt>Блоков разработано</dt><dd id="shift-developed"></dd></div>
       <div><dt>Блоков протестировано</dt><dd id="shift-tested"></dd></div></dl>`
-    : primary(...nextAction());
+    : (!opening && nextAction()[1] === 'orders' ? '' : primary(...nextAction())) + (opening && !motion() && opening.scene !== 'purchase' ? button('Пропустить вступление', 'skip-intro') : '');
   $('#footer').innerHTML = `${studio ? toolbar('Начать заново', 'restart') : ''}
-    ${toolbar(settings.motion ? 'Анимация вкл.' : 'Анимация выкл.', 'motion', settings.motion)}`;
+    ${motionButton()}`;
   office({ scenario: 'studio', director: person(), state: sceneState, introScene: opening?.scene, introSpeech: opening?.speech, introTempo,
     shiftEndsAt: studio?.pending?.endsAt,
-    animated: (running || (!!opening && opening.scene !== 'purchase')) && settings.motion, duration: shiftDuration });
+    animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
   updateShiftDisplay(Date.now());
   renderHelper();
 }
 
 function layout(title, body, foot = '') {
-  return `<header class="dialog-head"><h2 id="dialog-title">${title}</h2>
+  return `<header class="dialog-head"><h2 id="dialog-title" tabindex="-1">${title}</h2>
     ${button(icon('close', 22) + '<span class="visually-hidden">Закрыть</span>', 'close', { style: 'icon-button' })}</header>
     <div class="dialog-body">${body}</div>${foot ? `<footer class="dialog-foot">${foot}</footer>` : ''}`;
 }
 
 function open(name) {
+  if (name !== 'setup') office.cancelWalk();
   if (!dialog.open) returningFocus = document.activeElement;
   view = name;
   renderDialog(false);
   if (!dialog.open) dialog.showModal();
+  if (name === 'ending') dialog.querySelector('#dialog-title').focus({ preventScroll: true });
 }
 
 function close() {
@@ -236,14 +349,20 @@ function close() {
   view = '';
   if (notice === 'bench' || notice === 'rush') notice = '';
   renderHelper();
-  if (returningFocus?.isConnected) returningFocus.focus({ preventScroll: true });
-  else $('#control button').focus({ preventScroll: true });
+  if (title) {
+    const target = returningFocus?.isConnected && returningFocus.closest('#studio-title')
+      ? returningFocus : $('#studio-title-actions button');
+    target?.focus({ preventScroll: true });
+  } else if (returningFocus?.isConnected && returningFocus !== document.body && !returningFocus.disabled &&
+    returningFocus.checkVisibility({ visibilityProperty: true })) returningFocus.focus({ preventScroll: true });
+  else focusOffice();
 }
 
 function renderDialog(keepPosition = true) {
   const scroll = keepPosition ? dialog.querySelector('.dialog-body')?.scrollTop : 0;
   const treeScroll = keepPosition ? dialog.querySelector('[data-tree]')?.scrollLeft : 0;
   const treeOpen = keepPosition && dialog.querySelector('.studio-bellman-details')?.open;
+  const reviewOpen = keepPosition && dialog.querySelector('.postal-review')?.open;
   const focused = keepPosition ? document.activeElement?.dataset : null;
   dialog.dataset.view = 'studio-' + view;
   dialog.innerHTML = views[view]();
@@ -255,11 +374,12 @@ function renderDialog(keepPosition = true) {
   const tree = dialog.querySelector('[data-tree]');
   const treeDetails = dialog.querySelector('.studio-bellman-details');
   if (treeDetails && treeOpen) treeDetails.open = true;
+  if (reviewOpen && dialog.querySelector('.postal-review')) dialog.querySelector('.postal-review').open = true;
   if (tree) tree.scrollLeft = treeScroll ?? 0;
   const replay = dialog.querySelector('[data-studio="replay-plot"]');
   if (replay) {
-    replay.hidden = !settings.motion;
-    drawPlot(dialog.querySelector('[data-plot]'), settings.motion);
+    replay.hidden = !motion();
+    drawPlot(dialog.querySelector('[data-plot]'), motion());
   }
   renderHelper();
 }
@@ -271,7 +391,7 @@ const currentHint = () => tutorialHint(studio, view, {
 });
 
 function renderHelper() {
-  const active = studio?.phase === 'office';
+  const active = !title && studio?.phase === 'office';
   highlighted?.removeAttribute('data-guide-focus');
   highlighted = null;
   dialog.removeAttribute('data-guide-tip');
@@ -284,8 +404,8 @@ function renderHelper() {
     bench: ['.studio-bench', 'Стенд даёт ещё 4 часа работы оборудования. Поможет, если тестировщики ждут свободный стенд.'],
     rush: ['.studio-rush', 'Правка даёт деньги и занимает часы команды. Проверь влияние на смену перед запуском.'],
     first: ['#board-pin', 'На доске видна разница между собранными и проверенными блоками. Посмотри, что задерживает выпуск.'],
-    orders: ['#laptop-pin', 'У ноутбука есть новые заявки. Открой любую, чтобы примерить условия.'],
-    event: ['#laptop-pin', 'В «Заявках» появилось случайное событие. Ты сам решаешь, активировать ли его.'],
+    orders: ['#laptop-pin', 'У ноутбука есть новые заказы. Открой любой, чтобы примерить условия.'],
+    event: ['#laptop-pin', 'В «Заказах» появилось случайное событие. Ты сам решаешь, активировать ли его.'],
   };
   const noticeHere = (notice === 'bench' && view === 'investments') || (notice === 'rush' && view === 'problems') ||
     (['first', 'orders'].includes(notice) && !view);
@@ -341,58 +461,152 @@ function resumeGuide() {
 }
 
 function playIntro() {
-  introStep = 0;
-  if (!purchaseArt.src) purchaseArt.src = new URL('../assets/garage-purchase.png', import.meta.url).href;
-  function show() {
-    const opening = intro[introStep];
-    renderOffice();
-    announce(opening.announcement ?? opening.speech ?? (opening.scene === 'forum' ? 'На форуме игроки обсуждают «Островную почту».' : opening.label));
-    $('#control button').focus({ preventScroll: true });
-    timer = setTimeout(() => {
-      introStep += 1;
-      if (introStep < intro.length) show();
-      else finishIntro();
-    }, opening.duration * introTempo);
+  introStep = Math.min(intro.length - 1, Math.max(0, Math.trunc(Number(studio.introStep) || 0)));
+  if (!purchaseArt.src) {
+    purchaseArt.src = new URL('../assets/garage-purchase.png', import.meta.url).href;
+    void purchaseArt.decode().then(() => {
+      purchaseReady = true;
+      if (!title && studio?.phase === 'intro' && intro[introStep].scene === 'purchase') {
+        const focused = document.activeElement?.closest('#control');
+        renderOffice();
+        if (focused && !transitioning) focusOffice();
+      }
+    }, () => {});
   }
-  show();
+  renderIntro();
+}
+
+function renderIntro() {
+  clearTimeout(timer);
+  const opening = intro[introStep];
+  renderOffice();
+  announce(opening.announcement?.replace('{name}', () => person().name) ?? opening.speech ?? (opening.scene === 'forum' ? 'На форуме игроки обсуждают «Островную почту».' : opening.label));
+  if (!transitioning) $('#control button').focus({ preventScroll: true });
+  if (motion()) timer = setTimeout(advanceIntro, opening.duration * introTempo);
+}
+
+function advanceIntro() {
+  if (title || studio?.phase !== 'intro') return;
+  if (introStep + 1 >= intro.length) return finishIntro();
+  introStep += 1;
+  save({ ...studio, introStep });
+  renderIntro();
 }
 
 function finishIntro() {
-  if (studio?.phase !== 'intro') return;
+  if (title || studio?.phase !== 'intro') return;
   clearTimeout(timer);
-  save({ ...studio, phase: 'office' });
+  const { introStep: previousStep, ...campaign } = studio;
+  save({ ...campaign, phase: 'office' });
   office.closingShot(false);
   office.position('board');
   renderOffice();
   announce('Гараж открыт. Откройте первый заказ и подберите команду.');
-  $('#control button').focus({ preventScroll: true });
+  focusOffice();
 }
 
 function setupView() {
-  return layout('Кто возглавит студию?', `<p>В гараже есть компьютер, ${money(openingCash)} и предложение от оргкомитета ярмарки.</p>
-    <div class="simple-persons">${directors.map(item => button(portrait(item) + `<span class="director-label">${item.name}</span>`,
-    'director', { value: item.id, style: 'director', pressed: item.id === director })).join('')}</div>`, primary('Начать', 'start'));
+  const options = Object.entries(heroOptions).map(([field, entries]) => {
+    const label = { gender: 'Пол', hairstyle: 'Причёска', hair: 'Цвет волос', skin: 'Оттенок кожи', shirt: 'Цвет одежды' }[field];
+    return `<fieldset class="hero-options"><legend>${label}</legend><div>${Object.entries(entries).map(([value, name]) =>
+      `<label class="hero-option"><input type="radio" name="${field}" value="${value}" data-hero="${field}"${heroDraft[field] === value ? ' checked' : ''}>
+        <span>${value.startsWith('#') ? `<i style="--swatch:${value}"></i>` : ''}${name}</span></label>`).join('')}</div></fieldset>`;
+  }).join('');
+  return layout('Создайте героя', `<form id="hero-form" class="hero-editor" novalidate>
+    <canvas id="hero-preview" class="hero-preview" width="270" height="300" aria-label="Трёхмерный вид героя">${portrait(resolveHero('lera', heroDraft))}</canvas>
+    <div class="hero-fields">
+      ${studio ? '<p class="studio-callout">Начало новой игры заменит текущую кампанию.</p>' : ''}
+      <label for="hero-name">Имя</label>
+      <input id="hero-name" name="name" autocomplete="off" aria-describedby="hero-name-error" value="${escapeText(heroDraft.name)}">
+      <small id="hero-name-error" aria-live="polite"></small>
+      ${options}
+    </div></form>`,
+  button('К титулу', 'close') + `<button type="submit" form="hero-form" class="primary">${studio ? 'Заменить кампанию и начать' : 'Начать игру'}</button>`);
+}
+
+function startCampaign() {
+  if (transitioning || view !== 'setup' || !heroDraft) return;
+  const error = heroNameError(heroDraft.name);
+  if (error) {
+    $('#hero-name').setAttribute('aria-invalid', 'true');
+    $('#hero-name-error').textContent = error;
+    $('#hero-name').focus();
+    return;
+  }
+  const profile = heroDraft;
+  heroDraft = undefined;
+  close();
+  transitionFromTitle(() => {
+    clearInterval(shiftClock);
+    orderOrigin = undefined;
+    draft = choice = postalGame = postalReview = shownSignal = undefined;
+    notice = '';
+    title = false;
+    app.removeAttribute('data-studio-title');
+    $('#studio-title-actions').replaceChildren();
+    save(newStudio(profile.gender === 'male' ? 'misha' : 'lera', crypto.getRandomValues(new Uint32Array(1))[0], profile));
+    office.position('board');
+    playIntro();
+  }, () => $('#control button')?.focus({ preventScroll: true }));
+}
+
+dialog.addEventListener('submit', event => {
+  if (event.target.id !== 'hero-form') return;
+  event.preventDefault();
+  startCampaign();
+});
+
+dialog.addEventListener('input', event => {
+  if (view !== 'setup') return;
+  const input = event.target;
+  if (input.id === 'hero-name') {
+    heroDraft.name = input.value;
+    input.removeAttribute('aria-invalid');
+    $('#hero-name-error').textContent = '';
+    return;
+  }
+  const field = input.dataset.hero;
+  if (!field) return;
+  heroDraft[field] = input.value;
+  paintHero?.(resolveHero('lera', heroDraft));
+});
+
+function orderCards() {
+  return [...dialog.querySelectorAll('[data-studio="select-project"]')];
+}
+
+function openOrders(restore = false) {
+  if (notice === 'orders') notice = '';
+  if (!restore) orderOrigin = undefined;
+  open('orders');
+  if (!restore || !orderOrigin) return;
+  const cards = orderCards();
+  const target = cards.find(card => card.dataset.value === orderOrigin.id) ??
+    cards[Math.min(orderOrigin.index, cards.length - 1)] ?? dialog.querySelector('#dialog-title');
+  dialog.querySelector('.dialog-body').scrollTop = orderOrigin.scroll;
+  target.focus({ preventScroll: true });
+  const body = target.closest('.dialog-body');
+  if (body && (target.getBoundingClientRect().top < body.getBoundingClientRect().top ||
+    target.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom)) target.scrollIntoView({ block: 'nearest' });
 }
 
 function projectsView() {
-  const current = offers(studio);
-  const laptop = view === 'inbox';
-  const proposals = inboxOffers(studio);
-  const demo = current.find(project => project.id === 'demo');
-  const choices = laptop ? [...proposals, ...(demo ? [demo] : [])] : current;
-  const event = laptop && studio.signal ? `<article class="studio-laptop-event">
+  const choices = orderCatalog(studio);
+  const event = studio.signal ? `<article class="studio-laptop-event">
     ${button(icon('flag', 17) + ' Случайное событие', 'event')}
     <p>Доступно до начала следующей смены.</p></article>` : '';
-  return layout(laptop ? 'Заявки' : 'Заказы', `${event}
-    ${choices.length ? '' : '<p>Сейчас нет заказов.</p>'}
-    <div class="studio-cards">${choices.map(project => {
-    const client = proposals.some(item => item.id === project.id);
+  return layout('Заказы', `${event}
+    ${choices.length ? '' : '<p>Сейчас нет доступных заказов.</p>'}
+    ${choices.some(order => !order.canSign) && (studio.active || studio.pending)
+      ? '<p>Другие предложения можно посмотреть. Подпись станет доступна после расчёта по текущему заказу.</p>' : ''}
+    <div class="studio-cards">${choices.map(({ project, canDecline }) => {
     const story = project.id === 'demo';
     const brief = makeBrief(project.id, studio.draftTerms[project.id]);
-    return `<article${story ? ' class="studio-story-order"' : ''}><span class="studio-meta">${story ? 'Сюжет · Своя игра' : project.client} · До ${project.maxDeadline} смен</span>
+    return `<article${story ? ' class="studio-story-order"' : ''}>
+      ${textGroup(project.client, project.type, `До ${project.maxDeadline} смен`)}
       <h3>${project.title}</h3><p>${project.brief}</p>
       ${story ? '<p>Демо открывает путь к релизу. До него можно выполнить другие заказы.</p>' : ''}
-      ${client ? `<p>Оплата при сдаче ${income(brief.payment)}.</p>` : ''}
+      ${canDecline ? `<p>Оплата при сдаче ${income(brief.payment)}.</p>` : ''}
       ${button('Ознакомиться', 'select-project', { value: project.id })}</article>`;
   }).join('')}</div>`);
 }
@@ -415,7 +629,7 @@ function rushCard() {
   if (!offer) return '';
   const { day, accepted, withRush, normal, payment } = offer;
   return `<article class="studio-rush studio-callout"><h3>Срочная клиентская правка</h3>
-    <p>Смена ${day} · ${expressJob.dev} ч разработки и ${expressJob.qa} ч тестирования · выплата ${income(payment)}.</p>
+    <p>Смена ${day} — ${expressJob.dev} ч разработки и ${expressJob.qa} ч тестирования — выплата ${income(payment)}.</p>
     <p>${accepted ? 'Перед запуском смены выберите план со срочной правкой.'
       : 'Правку можно принять перед запуском смены. После этого она появится в вариантах плана.'}</p>
     ${normal ? `<p>Пример выпуска с приоритетом тестирования: ${number(normal.dev)} собр. / ${number(normal.qa)} тест. → ${number(withRush.dev)} / ${number(withRush.qa)}.</p>`
@@ -462,7 +676,7 @@ function orderCosts(resources, shifts, launchFee) {
     <p>Зарплата ${expense(wages)} и аренда ${expense(rent)} за смену.${launchFee ? ` Размещение после приёмки ${expense(launchFee)}.` : ''}</p>
     <div class="tableau-scroll"><table class="studio-table"><thead><tr>
       <th scope="col">Сотрудник</th><th scope="col">Часы оплаты</th><th scope="col">Ставка</th><th scope="col">За смену</th>
-      </tr></thead><tbody>${people.map(worker => `<tr><th scope="row">${worker.name}${worker.assigned ? '' : ' · резерв'}</th>
+      </tr></thead><tbody>${people.map(worker => `<tr><th scope="row">${worker.name}${worker.assigned ? '' : ' — резерв'}</th>
       <td>${number(worker.time)}</td><td>${expense(worker.wage)}/ч</td><td>${expense(worker.pay)}</td></tr>`).join('')}
       </tbody></table></div><p>Оплата начисляется за длительность смены в пределах личного лимита сотрудника. Резерв тоже оплачивается.</p>
     </details>`;
@@ -472,38 +686,39 @@ function briefPreview(brief, active) {
   const project = projectById[brief.id];
   const resources = shiftResources(studio, brief.hours);
   const shifts = active?.progress.left ?? brief.deadline;
-  return `${active || project.scope.length === 1 ? `<p>${project.feature} · ${target(brief)} бл. · До конца смены ${studio.day + shifts - 1} · ${brief.hours} ч/смена</p>` : ''}
+  return `${active || project.scope.length === 1 ? `<p>${project.feature} — ${target(brief)} бл. — До конца смены ${studio.day + shifts - 1} — ${brief.hours} ч/смена</p>` : ''}
     ${active && brief.extra ? `<p>Дополнительно: «${project.extra}».</p>` : ''}
     ${briefHours(brief, active?.progress, resources)}
     <div class="studio-terms-money">
       ${orderCosts(resources, shifts, brief.launchFee)}
-      <p><strong>Оплата всего ТЗ: ${income(brief.payment + (brief.bonus ?? 0))}</strong> · После приёмки</p>
+      <p><strong>Оплата всего ТЗ: ${income(brief.payment + (brief.bonus ?? 0))}</strong> — После приёмки</p>
       ${brief.advance ? `<p>Аванс при утверждении: ${income(brief.advance)}.</p>` : ''}
     </div>`;
 }
 
 function briefView() {
   const active = draft ? null : studio.active;
-  const brief = draft ?? active.brief;
+  const brief = draft ?? active?.brief ?? last()?.brief;
   const project = projectById[brief.id];
-  const canSign = !active && offers(studio).some(order => order.id === brief.id);
-  const inspecting = !active && inboxOffers(studio).some(order => order.id === brief.id);
+  const item = draft && orderCatalog(studio).find(({ project: order }) => order.id === brief.id);
+  const canSign = item?.canSign;
+  const canDecline = item?.canDecline;
   const slider = (label, field, min, max) => `<div class="studio-range" data-guide-term="${field}">
     <label for="terms-${field}">${label}</label><output for="terms-${field}">${brief[field]}</output>
     <input id="terms-${field}" type="range" min="${min}" max="${max}" step="1" value="${brief[field]}" data-brief-term="${field}">
     <small>${min}</small><small>${max}</small></div>`;
-  return layout(project.title, `<p class="studio-meta">${project.type} · ${project.client}</p><p>${project.brief}</p>
-    ${inspecting ? `<p>Осмотр заявки · В кассе <strong>${money(studio.cash)}</strong>.</p>` : ''}
-    ${active ? '<p>ТЗ утверждено.</p>' : `<div class="studio-form">
+  return layout(project.title, `${textGroup(project.type, project.client)}<p>${project.brief}</p>
+    ${canDecline ? `<p>В кассе <strong>${money(studio.cash)}</strong>.</p>` : ''}
+    ${!draft ? '<p>ТЗ утверждено.</p>' : `<div class="studio-form">
       ${project.scope.length > 1 ? slider('Блоки', 'required', project.scope[0], project.scope.at(-1)) : ''}
       ${slider('Смены', 'deadline', 1, project.maxDeadline)}
       ${slider('Длительность смены', 'hours', 1, maxShiftLength)}</div>`}
     <div data-brief-preview>${briefPreview(brief, active)}</div>
-    ${!active && !canSign ? '<p>Подписать это ТЗ можно после расчёта по текущему заказу.</p>' : ''}`,
-  (inspecting ? button('К списку', orderList) + button('Отказаться от заказа', 'decline-order') : '') +
-  (!active && !canSign ? '' : button('К команде', 'team')) +
+    ${draft && !canSign ? '<p>Подписать это ТЗ можно после расчёта по текущему заказу.</p>' : ''}`,
+  (!active ? button('К заказам', 'orders') : '') + (canDecline ? button('Отказаться от заказа', 'decline-order') : '') +
+  (active || canSign ? button('К команде', 'team') : '') +
   (active ? primary('К плану смены', 'shift', '', !!studio.pending)
-    : primary(inspecting ? 'Принять заказ' : 'Утвердить ТЗ', 'sign', '', !canSign)));
+    : draft ? primary(canDecline ? 'Принять заказ' : 'Утвердить ТЗ', 'sign', '', !canSign) : ''));
 }
 
 function workerCard(worker) {
@@ -511,8 +726,8 @@ function workerCard(worker) {
   const assigned = studio.assigned.includes(worker.id);
   const displayHours = Math.min(worker.hours, studio.active?.brief.hours ?? draft?.hours ?? 6);
   const action = (label, id, disabled) => button(label, 'staff-check', { value: id + '/' + worker.id, disabled });
-  return `<article data-candidate="${worker.id}"${employed ? ' class="studio-employed"' : ''}><span class="studio-meta">${worker.role} · ${worker.grade}${employed ? ' · В команде' : ''}</span><h3>${worker.name}</h3>
-    <p class="candidate-hours">До ${worker.hours} ч за смену · ${expense(worker.wage)}/ч</p><p>${worker.help}</p>
+  return `<article data-candidate="${worker.id}"${employed ? ' class="studio-employed"' : ''}><span class="studio-meta">${worker.role} — ${worker.grade}${employed ? ' — В команде' : ''}</span><h3>${worker.name}</h3>
+    <p class="candidate-hours">До ${worker.hours} ч за смену — ${expense(worker.wage)}/ч</p><p>${worker.help}</p>
     ${employed && worker.skill !== 'analysis' ? `<p class="studio-meta">${assigned ? 'На проекте' : 'В резерве'}</p>` : ''}
     <div class="studio-actions">${employed
       ? action('Уволить', 'fire') + (worker.skill === 'analysis' ? '' : action(assigned ? 'В резерв' : 'На проект', 'assign'))
@@ -527,7 +742,7 @@ function teamView() {
   const analystLocked = !list.some(worker => worker.id === 'analyst');
   const hours = studio.active?.brief.hours ?? draft?.hours ?? 6;
   const place = offices[studio.office], next = offices[studio.office + 1];
-  return layout('Команда', `<p><strong>${place.title} · занято ${studio.seats.filter(Boolean).length} из ${place.seats}</strong>.
+  return layout('Команда', `<p><strong>${textGroup(place.title, `Занято ${studio.seats.filter(Boolean).length} из ${place.seats}`)}</strong>.
     Нанято ${studio.staff.length} из ${place.seats}.
     ${!studio.staff.length ? 'Откройте карточку кандидата. Перед наймом увидите, сколько часов он принесёт и сколько будет стоить смена.'
     : 'Сотрудники в резерве получают зарплату. Назначение определяет, чьи часы доступны проекту.'}</p>
@@ -537,7 +752,7 @@ function teamView() {
     ${analystLocked ? '<p><strong>Аналитик.</strong> Доступен для найма после двух закрытых заказов. Покажет график симплекса и дерево Беллмана в отчётах.</p>' : ''}
     ${studio.staff.length ? hoursStrip(shiftResources(studio, hours), hours) : ''}
     <div class="studio-cards">${list.map(workerCard).join('')}</div>`,
-  studio.active || draft ? primary('К ТЗ', 'brief') : primary('К заказам', 'projects'));
+  studio.active || draft ? primary('К ТЗ', 'brief') : primary('К заказам', 'orders'));
 }
 
 function staffCheckView() {
@@ -553,7 +768,7 @@ function staffCheckView() {
     return `<div><small>${title}</small><strong>${format(old)} → <span class="${color}">${format(updated)}</span></strong></div>`;
   };
   const title = { hire: 'Подтвердить наём?', fire: 'Уволить сотрудника?', assign: 'Изменить назначение?' }[action];
-  return layout(title, `<p>${worker.name} · ${worker.role}. ${worker.help}</p>
+  return layout(title, `<p>${worker.name} — ${worker.role}. ${worker.help}</p>
     <div class="studio-facts">${row('Зарплата за смену', before.wages, after.wages, true)}
       ${row('Разработка', before.scheduled.dev, after.scheduled.dev)}${row('Тестирование', before.scheduled.qa, after.scheduled.qa)}
       ${row('Общие часы универсала', before.scheduled.shared, after.scheduled.shared)}
@@ -572,8 +787,8 @@ function investmentsView() {
     ? 'Отменить запланированную покупку' : label;
   const equipment = studio.bench ? '<p>Стенд установлен.</p>' : `<p>Даёт ещё ${bench.qa} ч работы оборудования за смену.
     Тесты блоков и общая приёмка занимают время стенда. Чтобы использовать дополнительные часы, нужен свободный тестировщик или универсал.</p>
-    ${button(investmentLabel('Купить за ' + expense(bench.price), 'bench'), 'invest', { value: 'bench', disabled: !studio.pending && studio.cash < bench.price })}`;
-  return layout('Вложения', `<div class="studio-cards">
+    ${button(investmentLabel('Купить стенд за ' + expense(bench.price), 'bench'), 'invest', { value: 'bench', disabled: !studio.pending && studio.cash < bench.price })}`;
+  return layout('Улучшения офиса', `<div class="studio-cards">
     <article class="studio-bench"><h3>${bench.title}</h3>${equipment}
       ${active ? `<p>${constrained ? 'Стенд ограничивает тестирование текущего заказа.' : 'Текущему заказу хватает часов стенда для этой смены.'}</p>` : ''}</article>
     ${next ? `<article><h3>${next.title}</h3><p>Рабочих мест: ${next.seats}. Стенд на ${next.qa} ч тестирования.
@@ -584,7 +799,7 @@ function investmentsView() {
 
 function deskView() {
   const worker = studioWorker(studio, studio.seats[deskIndex]);
-  const occupant = worker ? `<div class="studio-callout"><strong>${worker.name} · ${worker.role}</strong>
+  const occupant = worker ? `<div class="studio-callout"><strong>${worker.name} — ${worker.role}</strong>
       <p>${worker.help} До ${worker.hours} ч за смену, ставка ${expense(worker.wage)}/ч.</p></div>`
     : '<p>Место свободно. При найме сотрудник займёт свободный стол.</p>';
   return layout('Стол ' + (deskIndex + 1), occupant + (studio.staff.length ? `<h3>Кто будет сидеть здесь</h3>
@@ -603,12 +818,12 @@ function problemsView() {
   const reason = limiting?.includes('Стенд для тестирования') ? 'Стенд был занят до предела. Дополнительное оборудование увеличит пропускную способность.'
     : limiting?.includes('Общие часы команды') ? 'Общие часы ушли и на разработку, и на тестирование. Сравните приоритеты следующей смены.'
       : 'Проверено меньше блоков, чем собрано. Проверьте запас часов тестирования в следующем плане.';
-  return layout('Анализ проблем', `${progress ? `<p>${studio.pending ? 'На начало смены: ' : ''}Разработано <strong>${completeBlocks(progress.dev)}</strong> · Протестировано <strong>${completeBlocks(progress.qa)}</strong></p>` : ''}
+  return layout('Анализ проблем', `${progress ? `<p>${studio.pending ? 'На начало смены: ' : ''}Разработано <strong>${completeBlocks(progress.dev)}</strong> — Протестировано <strong>${completeBlocks(progress.qa)}</strong></p>` : ''}
     <div class="studio-callout">${queue ? `<strong>В очереди на тестирование ${queue} бл.</strong><p>${reason}</p>`
     : '<p>Готовые блоки не ждут тестирования.</p>'}</div>
     ${studio.pending ? '<p>Следующий план будет доступен после завершения смены и просмотра итогов.</p>' : ''}
     ${rushCard()}`,
-  (active ? button('ТЗ', 'brief') : button('Заказы', 'projects')) +
+  (active ? button('ТЗ', 'brief') : button('Заказы', 'orders')) +
   (active && !studio.pending && !studio.reportDue ? primary('К плану смены', 'shift') : '') +
   (studio.reportDue ? primary('К итогам смены', 'shift-result') : '') +
   (hasAnalyst(studio) && active && !studio.pending ? button('Аналитика', 'analytics') : ''));
@@ -650,7 +865,7 @@ function rearrangeView() {
   const { floor, items, selected, message } = layoutDraft;
   const shortNames = { laptop: 'Ноутбук', plant0: 'Горшок', plant1: 'Горшок' };
   const width = floor[2] - floor[0], depth = floor[3] - floor[1];
-  return layout(`Перестановка · ${offices[studio.office].title}`, `<p>Перетащи предмет или выбери его и нажми на свободное место.
+  return layout(`Перестановка — ${offices[studio.office].title}`, `<p>Перетащи предмет или выбери его и нажми на свободное место.
     У препятствия предмет остановится, а на свободное место за ним перескочит. Стрелками можно подвинуть его точнее.</p>
     <div class="studio-floor-plan" data-floor-plan style="aspect-ratio:${width / depth}" aria-label="Вид помещения сверху">
     ${items.map(item => {
@@ -672,9 +887,21 @@ function moveFurniture(item, position, blocked = false) {
   dialog.querySelector(`[data-value="${item.id}"]`)?.focus({ preventScroll: true });
 }
 
+function postalReviewView(game, review) {
+  const { minimum, excess, collisions, detours } = review;
+  const advice = collisions ? `Проверяйте границу поля и рифы. На столкновения ушло ${postalMoves(collisions)}.` : '';
+  const result = game.status === 'lost'
+    ? `<p>Доставлено ${game.delivered} из ${game.stage}. Кратчайший путь для всей карты занимает ${postalMoves(minimum)}.</p>
+      <p>${advice || 'Планируйте путь в порт после каждой доставки, кроме последней.'}</p>`
+    : `<p>Вы прошли маршрут за ${postalMoves(game.turns)}. Кратчайший путь занимает ${postalMoves(minimum)}.</p>
+      <p>${excess ? `Можно сэкономить ${postalMoves(excess)}. ${advice} ${detours ? `На обходы ушло ещё ${postalMoves(detours)}. Ищите более прямой путь между портом и островом.` : ''}`
+    : 'Вы прошли кратчайшим путём.'}</p>`;
+  return `<details class="studio-details postal-review"><summary>Разбор маршрута</summary>${result}</details>`;
+}
+
 function buildView() {
   const count = availableBuild(Date.now());
-  if (!count) return layout('Рабочая сборка', '<p>После первого готового блока здесь появится почтовый маршрут.</p>');
+  if (!count) return layout('Игра «Островная почта»', '<p>Игра откроется, когда команда закончит первый блок.</p>');
   postalGame ??= newPostalGame(count);
   const game = postalGame;
   const cells = Array.from({ length: postalWidth * postalHeight }, (_, index) => {
@@ -684,18 +911,20 @@ function buildView() {
   });
   const message = game.status === 'won' ? 'Все посылки доставлены.' : game.status === 'lost' ? 'Ходы закончились.'
     : game.bumped ? 'Там пройти нельзя.' : game.loaded ? 'Вези посылку к выделенному острову.' : 'Вернись в порт за следующей посылкой.';
-  return layout('Рабочая сборка', `<p>Маршрут ${game.stage} · Новые блоки открывают острова и рифы по мере работы студии. Управляй стрелками на экране или клавиатуре.</p>
+  return layout('Игра «Островная почта»', `<p>Сыграйте в текущую версию. Новые блоки открывают острова и рифы.</p><p>Маршрут ${game.stage}. Управляйте стрелками на экране или клавиатуре.</p>
     <div class="studio-postal" aria-hidden="true">${cells.join('')}</div>
     <p class="studio-postal-status" aria-live="polite">${message} Доставлено ${game.delivered} из ${game.stage}. Осталось ходов ${game.limit - game.turns}.</p>
     <div class="studio-postal-controls">${[['up', '↑', 'Вверх'], ['left', '←', 'Влево'], ['down', '↓', 'Вниз'], ['right', '→', 'Вправо']]
-      .map(([value, symbol, label]) => button(`${symbol}<span class="visually-hidden">${label}</span>`, 'sail-postal', { value, disabled: game.status !== 'sailing' })).join('')}</div>`,
-  button('Начать маршрут заново', 'reset-postal'));
+      .map(([value, symbol, label]) => button(`${symbol}<span class="visually-hidden">${label}</span>`, 'sail-postal', { value, disabled: game.status !== 'sailing' })).join('')}</div>
+    ${postalReview ? postalReviewView(game, postalReview) : ''}`,
+  button('Начать маршрут заново', 'reset-postal') +
+    (postalStage(count) > game.stage ? button(`Открыть маршрут ${postalStage(count)}`, 'postal-next') : ''));
 }
 
 function eventView() {
   const event = studio.signal && eventById[studio.signal.id];
   const receipt = studio.eventReceipt;
-  const known = receipt && eventById[receipt.id];
+  const known = !event && receipt && eventById[receipt.id];
   const effect = (amount, type) => amount > 0 ? `<p>Награда ${income(amount)}.</p>`
     : amount < 0 ? `<p>${type === 'bench' ? 'Стоимость стенда' : 'Списание'} ${expense(-amount)}.</p>`
       : !type ? '<p>Касса не изменится.</p>' : '';
@@ -707,14 +936,14 @@ function eventView() {
     ${receipt.worker ? `<p>Место освободил сотрудник ${receipt.worker}.</p>` : ''}
     ${!receipt.missed ? effect(receipt.amount, known.effect) : ''}
     ${receipt.missed ? '<p>Сделку провести не удалось.</p>' : ''}`,
-  studio.ending ? primary('Итог кампании', 'ending') : '');
+  studio.ending ? primary('Итог кампании', 'ending') : button('К заказам', 'orders'));
   if (!event) return layout('Случайное событие', '<p>Это событие уже недоступно.</p>');
   const danger = event.group === 'absurd';
   return layout('Активировать случайное событие?', `<p>${
     danger ? 'Событие может изменить состав команды или ход кампании.'
       : event.effect === 'bench' ? event.detail : 'Событие может изменить кассу студии.'}</p>
     ${studio.pending ? '<p>Эффект применится после смены.</p>' : ''}`,
-  button('Отмена', 'inbox') + primary(event.effect === 'bench' ? 'Купить стенд' : 'Активировать', 'activate-event'));
+  button('Отмена', 'orders') + primary(event.effect === 'bench' ? 'Купить стенд' : 'Активировать', 'activate-event'));
 }
 
 function shiftView() {
@@ -741,21 +970,21 @@ function shiftView() {
     const devChange = Math.round((plan.dev - baseline.dev) * 100) / 100;
     const qaChange = Math.round((plan.qa - baseline.qa) * 100) / 100;
     const comparison = devChange || qaChange
-      ? `<small class="studio-plan-comparison">К плану 1 · Разработка ${signedBlocks(devChange)} · Тестирование ${signedBlocks(qaChange)}</small>` : '';
+      ? `<small class="studio-plan-comparison">К плану 1 — Разработка ${signedBlocks(devChange)} — Тестирование ${signedBlocks(qaChange)}</small>` : '';
     const outcome = lastShift ? advanceShift(brief, progress, plan) : null;
     const result = outcome?.result;
     const effect = outcome?.due != null ? `<small>Кассы не хватит на платёж «${outcome.obligation}».</small>`
-      : lastShift ? `<small><b>К дедлайну</b> · Протестировано ${result.ready} из ${brief.required}${plan.accept
-        ? (result.requiredMet ? ' · ТЗ будет принято' : ' · ТЗ останется несданным') : ''}${brief.payment ? ` · Оплата ${income(result.payment)}` : ''}</small>` : '';
+      : lastShift ? `<small><b>К дедлайну</b> — Протестировано ${result.ready} из ${brief.required}${plan.accept
+        ? (result.requiredMet ? ' — ТЗ будет принято' : ' — ТЗ останется несданным') : ''}${brief.payment ? ` — Оплата ${income(result.payment)}` : ''}</small>` : '';
     return button(`<strong>${shiftPlanLabel(plan)}</strong>
-      <span><b>Блоки за смену</b> · Разработать ${number(plan.dev)} · Протестировать ${number(plan.qa)}</span>
+      <span><b>Блоки за смену</b> — Разработать ${number(plan.dev)} — Протестировать ${number(plan.qa)}</span>
       ${comparison}${plan.reviewPrep ? '<small>Подготовка к приёмке</small>' : ''}
-      ${lastShift && !plan.accept ? '<small>Без приёмки · ТЗ останется несданным.</small>' : ''}${effect}`,
+      ${lastShift && !plan.accept ? '<small>Без приёмки — ТЗ останется несданным.</small>' : ''}${effect}`,
     'choose-plan', { value: plan.id, style: 'simple-choice', pressed: plan === selected, accept: plan.accept });
   };
   const grid = options => `<div class="studio-cards studio-shift-cards">${options.map(planCard).join('')}</div>`;
-  return layout('План смены', `<p>${projectTitle(brief.id)} · Осталось смен: ${progress.left}.<br>
-      Разработано <strong>${number(progress.dev)} из ${target(brief)}</strong> блоков ·
+  return layout('План смены', `<p>${projectTitle(brief.id)} — Осталось смен: ${progress.left}.<br>
+      Разработано <strong>${number(progress.dev)} из ${target(brief)}</strong> блоков —
       Протестировано <strong>${number(progress.qa)} из ${target(brief)}</strong> блоков.</p>
     <p>За смену спишется <strong>${expense(resources.cost)}</strong> при любом плане.
       ${lastShift ? 'Для сдачи нужны все обещанные протестированные блоки и общая приёмка.' : ''}</p>
@@ -776,7 +1005,7 @@ function reportBody(report) {
       'До дедлайна можно было пересмотреть состав команды. Для следующего заказа попробуйте меньший объём или больший срок.'}`
     : report.dev > report.qa ? `В очереди на тестирование ${number(report.dev - report.qa)} блока. Сверьте запас часов тестирования.`
       : 'Тестирование успевает за разработкой.';
-  return `<p>${projectTitle(report.id)} · Смена ${report.day}</p><div class="studio-facts">
+  return `<p>${projectTitle(report.id)} — Смена ${report.day}</p><div class="studio-facts">
     <div><small>Разработано блоков</small><strong>${completeBlocks(report.dev)} из ${target(brief)}</strong></div>
     <div><small>Протестировано блоков</small><strong>${completeBlocks(report.qa)} из ${target(brief)}</strong></div>
     <div><small>Расход за смену</small><strong>${expense(report.cost)}</strong></div>
@@ -816,7 +1045,7 @@ function archiveView() {
   const projects = history.map(entry => button(projectTitle(entry.brief.id), 'archive-project', {
     value: entry.brief.id, pressed: entry === project,
   }));
-  const shifts = project.shifts.map(entry => button(`Смена ${entry.day} · ${changeCash(entry.cash - entry.cashBefore)}`, 'archive-shift', {
+  const shifts = project.shifts.map(entry => button(`Смена ${entry.day} — ${changeCash(entry.cash - entry.cashBefore)}`, 'archive-shift', {
     value: entry.day, pressed: entry === report,
   }));
   let content = '';
@@ -824,7 +1053,7 @@ function archiveView() {
     const graph = analyst ? shiftAnalysis(report) : null;
     content = (graph?.played ? simplexView(graph.plans, graph.played) : '') + reportBody(report);
   } else {
-    content = `<h3>${projectTitle(project.brief.id)}</h3><p>${target(project.brief)} бл. · ${project.brief.deadline} см. по ${project.brief.hours} ч</p>
+    content = `<h3>${projectTitle(project.brief.id)}</h3><p>${target(project.brief)} бл. — ${project.brief.deadline} см. по ${project.brief.hours} ч</p>
       ${analyst ? bellmanView(baseline(project), archive.inspect) : '<p>Аналитик откроет дерево Беллмана и графики смен.</p>'}`;
   }
   return layout('Отчёты', `<div class="studio-archive">
@@ -832,7 +1061,7 @@ function archiveView() {
     <section><h3>Смены выбранного ТЗ</h3><div>${shifts.join('') || '<p>Смен пока нет.</p>'}</div></section>
     </div><details class="studio-details"><summary>История кассы</summary>
     ${studio.cashHistory.slice().reverse().map(entry =>
-    `<p>Смена ${entry.day} · ${entry.title} · ${changeCash(entry.amount)}</p>`).join('') || '<p>Записей пока нет.</p>'}
+    `<p>Смена ${entry.day} — ${entry.title} — ${changeCash(entry.amount)}</p>`).join('') || '<p>Записей пока нет.</p>'}
     </details><div class="studio-archive-detail">${content}</div>`,
   analyst ? button('Контрольный пример', 'control-example', { value: 'base' }) : '');
 }
@@ -848,7 +1077,7 @@ function analyticsView() {
   const brief = studio.active.brief;
   const project = projectHistory(studio).find(entry => entry.brief.id === brief.id);
   const calc = forecast();
-  return layout('Аналитика проекта', `<p>${projectTitle(brief.id)} · Смена ${studio.day}</p>
+  return layout('Аналитика проекта', `<p>${projectTitle(brief.id)} — Смена ${studio.day}</p>
     ${simplexView(availableShiftPlans(brief, projectProgress(studio), calc.resources, studio.rushDay === studio.day))}
     <details class="studio-details studio-bellman-details"><summary>Дерево Беллмана</summary>
       ${bellmanView(baseline(project), analytics.inspect)}</details>`,
@@ -869,11 +1098,49 @@ function restartView() {
 }
 
 const views = {
-  setup: setupView, projects: projectsView, brief: briefView, team: teamView, staff: staffCheckView,
+  setup: setupView, orders: projectsView, brief: briefView, team: teamView, staff: staffCheckView,
   investments: investmentsView, shift: shiftView, report: reportView, archive: archiveView, analytics: analyticsView,
-  ending: endingView, restart: restartView, inbox: projectsView, desk: deskView, build: buildView, problems: problemsView, event: eventView,
+  ending: endingView, restart: restartView, desk: deskView, build: buildView, problems: problemsView, event: eventView,
   rearrange: rearrangeView,
 };
+
+function dismissEventToast() {
+  clearTimeout(eventToastTimer);
+  eventToast.hidden = true;
+}
+
+function notifyEvent() {
+  dismissEventToast();
+  if (!studio.signal) return;
+  const { id, day } = studio.signal;
+  const signalKey = `${studio.seed}/${day}/${id}`;
+  if (shownSignal === signalKey) return;
+  shownSignal = signalKey;
+  eventToast.hidden = false;
+  eventToastTimer = setTimeout(dismissEventToast, 2050);
+  announce('Новое событие. Откройте «Заказы» до следующей смены.');
+}
+
+function officeActivity(kind) {
+  const pending = studio.pending;
+  if (!pending || Date.now() >= pending.endsAt || (kind === 'flower' && studio.wateredShift === studio.day)) return;
+  office.interact(kind, motion(), () => {
+    if (studio.pending !== pending || Date.now() >= pending.endsAt) return;
+    if (kind === 'flower') {
+      save({ ...studio, wateredShift: studio.day });
+      renderOffice();
+      announce('Цветок полит.');
+    } else announce('Герой выглянул в окно.');
+  }, () => announce('Подойти к этому месту сейчас не получается.'));
+}
+
+function completeShift(next) {
+  const first = next.reports.length === 1;
+  const arrivals = next.knownOffers.length > studio.knownOffers.length;
+  save(tutorialAction(next, next.active?.brief.id === 'fair' && next.active.progress.left === 1 ? 'last-shift' : ''));
+  if (first) notice = 'first';
+  else if (arrivals) notice = 'orders';
+}
 
 function tickShift() {
   if (!studio?.pending) return;
@@ -881,24 +1148,23 @@ function tickShift() {
   updateShiftDisplay(now);
   if (pins.monitor.hidden && availableBuild(now) > 0) {
     pins.monitor.hidden = false;
+    office.invalidate();
     if (view === 'build') renderDialog();
+    if (!view) renderHelper();
   }
   const next = settleStudioShift(studio, now);
   if (next === studio) return;
+  office.cancelWalk();
   const newFurniture = next.office !== studio.office || next.bench !== studio.bench;
   clearInterval(shiftClock);
-  const first = next.reports.length === 1;
-  const arrivals = next.knownOffers.length > studio.knownOffers.length;
-  save(tutorialAction(next, next.active?.brief.id === 'fair' && next.active.progress.left === 1 ? 'last-shift' : ''));
-  if (first) notice = 'first';
-  else if (arrivals) notice = 'orders';
+  completeShift(next);
   renderOffice();
   if (view === 'rearrange' && newFurniture) {
     furnitureDrag = undefined;
     prepareLayout();
     renderDialog();
   }
-  if (view === 'event' || view === 'inbox' || view === 'problems') renderDialog();
+  if (['event', 'orders', 'problems', 'build', 'brief'].includes(view)) renderDialog();
   announce('Смена завершена. Итоги доступны в офисе.');
 }
 
@@ -911,24 +1177,21 @@ function watchShift() {
 
 function showEnding() {
   close();
-  playEnding(studioEnding(studio.ending, money), settings.motion, () => open('ending'));
+  playEnding(studioEnding(studio.ending, money), motion(), () => { renderOffice(); open('ending'); });
 }
 
 function restart() {
-  clearInterval(shiftClock);
-  save(null);
-  draft = choice = undefined;
-  postalGame = undefined;
-  notice = '';
   close();
+  clearInterval(shiftClock);
   const reset = () => {
     app.inert = false;
     $('#office').classList.remove('restarting');
     office.position('board');
-    renderOffice();
-    open('setup');
+    title = true;
+    renderTitle();
+    showEditor();
   };
-  if (!settings.motion) return reset();
+  if (!motion()) return reset();
   app.inert = true;
   $('#office').classList.add('restarting');
   office.jumpOut(reset);
@@ -936,24 +1199,34 @@ function restart() {
 
 document.addEventListener('click', event => {
   const trigger = event.target.closest('button[data-studio]');
-  if (!trigger || trigger.disabled || app.inert) return;
+  if (!trigger || trigger.hidden || trigger.disabled || app.inert || transitioning) return;
   const { studio: action, value } = trigger.dataset;
   const station = Object.keys(pins).find(id => pins[id] === trigger);
-  if (station && ['desk', 'build', 'inbox', 'problems'].includes(action) && studio?.phase === 'office') {
-    office.walk(station, settings.motion, () => handleAction(action, value));
+  if (station && ['desk', 'build', 'orders', 'problems'].includes(action) && studio?.phase === 'office') {
+    office.walk(station, motion(), () => handleAction(action, value));
   } else handleAction(action, value);
 });
 
 $('#office').addEventListener('click', event => {
-  if (event.target.matches('#scene') && studio?.phase === 'office' && !app.inert) office.walkClick(event, settings.motion);
+  if (!title && event.target.matches('#scene') && studio?.phase === 'office' && !app.inert) office.walkClick(event, motion());
+});
+
+$('#office').addEventListener('keydown', event => {
+  if (title || studio?.phase !== 'office' || !event.target.matches('#scene')) return;
+  const offset = { ArrowLeft: [-.45, .2], ArrowRight: [.45, -.2], ArrowUp: [-.16, -.45], ArrowDown: [.16, .45] }[event.key];
+  if (!offset) return;
+  event.preventDefault();
+  office.step(offset, motion());
 });
 
 function handleAction(action, value) {
   switch (action) {
-    case 'setup': case 'projects': case 'ending': case 'restart':
+    case 'title-new': showEditor(); return;
+    case 'title-continue': resumeCampaign(); return;
+    case 'office-activity': officeActivity(value); return;
+    case 'ending': case 'restart':
       open(action); return;
     case 'build':
-      if (postalGame?.stage !== postalStage(availableBuild(Date.now()))) postalGame = undefined;
       open('build'); return;
     case 'rearrange': prepareLayout(); open('rearrange'); return;
     case 'select-furniture':
@@ -963,7 +1236,7 @@ function handleAction(action, value) {
     case 'save-layout':
       save({ ...studio, furniture: { ...studio.furniture, [studio.office]: layoutDraft.positions } });
       close(); renderOffice(); return;
-    case 'event': if (view === 'inbox' && studio.signal) open('event'); return;
+    case 'event': if (view === 'orders' && studio.signal) open('event'); return;
     case 'brief': if (studio.active) draft = undefined; open('brief'); return;
     case 'team':
       if (!draft && !studio.active && studio.guide.reached >= 1 && !studio.contracts.length) {
@@ -973,7 +1246,7 @@ function handleAction(action, value) {
     case 'investments':
       if (!studio.guide.bench) { save({ ...studio, guide: { ...studio.guide, bench: true } }); notice = 'bench'; }
       open('investments'); return;
-    case 'inbox': if (notice === 'orders') notice = ''; open('inbox'); return;
+    case 'orders': openOrders(view === 'brief' || view === 'event'); return;
     case 'rush': {
       const offer = rushOffer();
       if (!offer || (!offer.withRush && !offer.accepted)) return;
@@ -987,7 +1260,7 @@ function handleAction(action, value) {
       save(next);
       draft = undefined;
       renderOffice();
-      open(orderList);
+      openOrders(true);
       return;
     }
     case 'guide-toggle':
@@ -1011,7 +1284,7 @@ function handleAction(action, value) {
       }
       const control = helper.querySelector(`[data-studio="${action}"]:enabled`) ?? helper.querySelector('[data-studio="guide-toggle"]');
       if (!helper.hidden && control) control.focus({ preventScroll: true });
-      else $('#control button').focus({ preventScroll: true });
+      else focusOffice();
       return;
     }
     case 'guide-resume':
@@ -1029,20 +1302,39 @@ function handleAction(action, value) {
       if (view === 'desk') { save(seatWorker(studio, deskIndex, value)); renderOffice(); renderDialog(); }
       return;
     case 'activate-event':
+      if (view !== 'event' || !studio.signal) return;
       save(activateEvent(studio)); renderOffice(); renderDialog(); return;
     case 'sail-postal':
-      if (view === 'build' && postalGame) { postalGame = sailPostalGame(postalGame, value); renderDialog(); }
+      if (view !== 'build' || postalGame?.status !== 'sailing') return;
+      postalGame = sailPostalGame(postalGame, value);
+      postalReview = postalAnalysis(postalGame);
+      renderDialog();
+      if (postalReview) dialog.querySelector('.postal-review summary')?.focus({ preventScroll: true });
       return;
-    case 'reset-postal': postalGame = undefined; renderDialog(); return;
-    case 'director': director = value; renderDialog(); return;
+    case 'reset-postal': case 'postal-next':
+      if (view !== 'build' || !postalGame) return;
+      postalGame = action === 'reset-postal' ? restartPostalGame(postalGame) : undefined;
+      postalReview = undefined;
+      dialog.querySelector('.postal-review')?.removeAttribute('open');
+      renderDialog();
+      return;
     case 'close': close(); return;
     case 'motion':
-      settings.motion = !settings.motion; write(preferenceKey, settings); renderOffice(); return;
-    case 'start': save(newStudio(director, crypto.getRandomValues(new Uint32Array(1))[0])); close(); playIntro(); return;
+      settings.motion = !settings.motion; write(preferenceKey, settings);
+      if (!motion()) office.cancelWalk();
+      if (!title && studio?.phase === 'intro') renderIntro();
+      else {
+        const onTitle = title;
+        renderOffice();
+        $(onTitle ? '#studio-title [data-studio="motion"]' : '#footer [data-studio="motion"]')?.focus({ preventScroll: true });
+      }
+      return;
+    case 'intro-next': advanceIntro(); return;
     case 'skip-intro': finishIntro(); return;
     case 'select-project':
-      if (![...offers(studio), ...inboxOffers(studio)].some(project => project.id === value)) return;
-      orderList = view === 'inbox' ? 'inbox' : 'projects';
+      if (view !== 'orders' || !orderCatalog(studio).some(({ project }) => project.id === value)) return;
+      orderOrigin = { id: value, index: orderCards().findIndex(card => card.dataset.value === value),
+        scroll: dialog.querySelector('.dialog-body').scrollTop };
       draft = makeBrief(value, studio.draftTerms[value]); save(tutorialAction(studio, 'order')); open('brief'); return;
     case 'sign': {
       if (!draft) return;
@@ -1068,14 +1360,16 @@ function handleAction(action, value) {
     case 'run': {
       const next = startStudioShift(studio, value, Date.now());
       if (next === studio) return;
-      save(next); close(); renderOffice(); watchShift();
+      save(next);
+      if (next.pending.ending) playEnding.preload(studioEnding(next.pending.ending, money));
+      close(); notifyEvent(); renderOffice(); watchShift();
       return;
     }
     case 'shift-result':
       if (!studio.reportDue) return;
-      save({ ...studio, reportDue: false }); renderOffice();
+      save({ ...studio, reportDue: false });
       if (studio.ending) showEnding();
-      else open('report');
+      else { renderOffice(); open('report'); }
       return;
     case 'archive': archive = {}; open('archive'); return;
     case 'archive-project': archive = { id: value }; renderDialog(false); return;
@@ -1104,7 +1398,7 @@ function handleAction(action, value) {
     case 'tree-inspect':
       (view === 'archive' ? archive : analytics.example ?? analytics).inspect = value;
       renderDialog(); return;
-    case 'replay-plot': drawPlot(dialog.querySelector('[data-plot]'), settings.motion); return;
+    case 'replay-plot': drawPlot(dialog.querySelector('[data-plot]'), motion()); return;
     case 'replay': showEnding(); return;
     case 'reset': restart(); return;
   }
@@ -1137,7 +1431,7 @@ dialog.addEventListener('keydown', event => {
     moveFurniture(item, furniturePosition(item).map((value, i) => value + direction[i] * (event.shiftKey ? .2 : .02)));
     return;
   }
-  if (view !== 'build' || !event.key.startsWith('Arrow')) return;
+  if (view !== 'build' || postalGame?.status !== 'sailing' || !event.key.startsWith('Arrow')) return;
   event.preventDefault();
   handleAction('sail-postal', event.key.slice(5).toLowerCase());
 });
@@ -1205,8 +1499,9 @@ dialog.addEventListener('pointercancel', () => {
   furnitureDrag = undefined;
   renderDialog();
 });
-if (studio?.phase === 'intro') playIntro();
-else {
-  renderOffice();
-  watchShift();
-}
+reducedMotion.addEventListener('change', () => {
+  if (!motion()) office.cancelWalk();
+  if (!title && studio?.phase === 'intro') renderIntro();
+  else renderOffice();
+});
+renderTitle();

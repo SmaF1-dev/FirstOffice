@@ -1,4 +1,6 @@
 const paths = {
+  window: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 13h16"/>',
+  plant: '<path d="M12 15v-4m0 1C6 12 4 9 5 5c5 0 8 2 7 7Zm0-2c0-4 3-6 7-6 0 4-2 7-7 7Zm-5 5h10l-1 6H8z"/>',
   office: '<path d="M3 21h18M5 21V9l9-5v17m0-12 5 3v9M8 11v1m3-3v1m-3 5v1m3-3v1m6 1v1"/>',
   home: '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
   board: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8M7 12l3-3 3 2 4-4"/>',

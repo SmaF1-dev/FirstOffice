@@ -149,17 +149,17 @@ export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
   const labels = Array.from({ length: columns }, (_, index) =>
     `<span class="studio-tree-day" style="left:${x(index + 1)}px">Смена ${day + index}</span>`).join('');
   const content = cards.map(({ column, row, kind, title, state, path: key, status }) => {
-    const body = `<strong>${title}</strong><span>Собрано ${number(state.dev)} · Тесты ${number(state.qa)}</span>
-      <span>Касса ${money(state.cash)}${status ? ` · ${status}` : ''}</span>`;
+    const body = `<strong>${title}</strong><span>Собрано ${number(state.dev)}</span><span>Тесты ${number(state.qa)}</span>
+      <span>Касса ${money(state.cash)}${status ? ` — ${status}` : ''}</span>`;
     const style = `class="studio-tree-node ${kind}" style="left:${x(column)}px;top:${y(row)}px"`;
     return `<button type="button" ${style} data-studio="tree-inspect" data-value="${key}" aria-pressed="${key === selected}">${body}</button>`;
   }).join('');
-  const summary = branch => `${outcomeText(branch.value)} · ${number(branch.value.ready)} из ${brief.required} блоков · ${money(branch.value.cash)}`;
+  const summary = branch => `${outcomeText(branch.value)} — ${number(branch.value.ready)} из ${brief.required} блоков — ${money(branch.value.cash)}`;
   const comparison = decision?.choice !== decision?.best ? decision?.choice : decision?.other;
   const explanation = decision ? `<div class="studio-tree-decision">
     <strong>Прогноз к сроку, если дальше выбирать по расчёту</strong>
-    <p><strong>Ход по расчёту «${decision.best.action.title}»</strong> · ${summary(decision.best)}</p>
-    ${comparison ? `<p><strong>Ход «${comparison.action.title}»</strong> · ${summary(comparison)}</p>
+    <p><strong>Ход по расчёту «${decision.best.action.title}»</strong> — ${summary(decision.best)}</p>
+    ${comparison ? `<p><strong>Ход «${comparison.action.title}»</strong> — ${summary(comparison)}</p>
       <p>${bellmanReason(decision.best.value, comparison.value)}</p>` : ''}
     ${decision.report ? `<button type="button" class="text-button" data-studio="report-analysis" data-value="${decision.report.day}">Посмотреть Симплекс этой смены</button>` : ''}
   </div>` : '';
@@ -217,8 +217,8 @@ export function simplexView(plans, played) {
             ${series.map((action, index) => `<li${action === reference ? ' class="reference"' : ''}>
               <i style="--plan-color:${plotColors[index]}" aria-hidden="true"></i>
               <div><strong>${shiftPlanLabel(action)}</strong>
-                ${action === reference ? ' · Эталон' : ''}${action === played ? ' · Сыгранный план' : ''}
-                <small>Собрать ${number(action.dev)} · Протестировать ${number(action.qa)}</small></div>
+                ${action === reference ? ' — Эталон' : ''}${action === played ? ' — Сыгранный план' : ''}
+                <small>Собрать ${number(action.dev)}, протестировать ${number(action.qa)}</small></div>
             </li>`).join('')}
           </ul>
           <p>Вправо растёт число разработанных блоков, вверх число протестированных.</p>

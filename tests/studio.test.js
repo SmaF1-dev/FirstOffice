@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activateEvent, controlExample, declineOrder, deferChange, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers,
+import { activateEvent, controlExample, declineOrder, deferChange, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers, orderCatalog,
   projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
   staffChange, startStudioShift } from '../src/studio-campaign.js';
 import { bellmanView, shiftAnalysis, simplexView } from '../src/studio-analysis.js';
 import { pickStudioEvent, randomFor, studioEvents } from '../src/studio-events.js';
-import { officeObstacles, studioWalkRoute } from '../src/scene.js';
+import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene, studioWalkRoute } from '../src/scene.js';
+import { heroNameError, resolveHero } from '../src/studio-hero.js';
 import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgress, projectHours, shiftPlans,
   shiftResources } from '../src/studio-planning.js';
 import { clientOffers, makeBrief } from '../src/studio-projects.js';
 import { canPlaceFurniture, dragFurniture, studioFurniture, studioSafe, studioServer } from '../src/studio-layout.js';
-import { newPostalGame, sailPostalGame } from '../src/studio-postal.js';
+import { newPostalGame, postalAnalysis, postalMoves, restartPostalGame, sailPostalGame, shortestPostalRoute } from '../src/studio-postal.js';
 
 const start = () => ({ ...newStudio('misha'), phase: 'office' });
 const hire = (studio, id) => staffChange(studio, 'hire', id);
@@ -525,4 +526,129 @@ test('Отчёт показывает записанный ход и его ра
   const tree = bellmanView(projectBaseline(next, projectHistory(next)[0]), 'played:1');
   assert.match(tree, /data-value="played:1" aria-pressed="true"/);
   assert.match(tree, /Прогноз к сроку/);
+});
+
+test('Профиль героя восстанавливает повреждённое поле и сохраняет старые кампании', () => {
+  const appearance = { name: '  Лёва <К>-Север  ', gender: 'male', hairstyle: 'bob', hair: '#a35437', skin: '#915e46', shirt: '#56749d' };
+  const saved = newStudio('misha', 16, appearance);
+  const old = { ...pair(), day: 4, cash: 541, reports: [], office: 1 };
+  for (const [director, name, hairstyle] of [['misha', 'Миша', 'short'], ['lera', 'Лера', 'bun']]) {
+    const restored = restoreStudio({ ...old, director });
+    assert.equal(restored.cash, 541);
+    assert.deepEqual(restored.staff, ['dev', 'qa']);
+    assert.equal(restored.day, 4);
+    assert.equal(resolveHero(restored.director, restored.profile).name, name);
+    assert.equal(resolveHero(restored.director, restored.profile).hairstyle, hairstyle);
+  }
+  const restored = restoreStudio({ ...saved, profile: { ...saved.profile, hair: 'red; invalid' } });
+  assert.deepEqual(restored.profile, { ...appearance, name: 'Лёва <К>-Север', hair: resolveHero('misha').hair });
+  assert.ok(heroNameError(' '.repeat(21)));
+  assert.ok(heroNameError('я'.repeat(21)));
+  assert.equal(heroNameError('я'.repeat(20)), '');
+});
+
+test('Единый список заказов различает просмотр и подпись и сохраняет отказы', () => {
+  const ids = list => list.map(({ project }) => project.id);
+  let studio = pair();
+  assert.deepEqual(ids(orderCatalog(studio)), ['fair']);
+  studio = signBrief(studio, 'fair');
+  assert.deepEqual(orderCatalog({ ...studio, signal: { id: 'shelf', day: 2 } }), []);
+  studio = finish(studio);
+  assert.deepEqual(ids(orderCatalog(studio)), ['museum', 'festival']);
+  const working = signBrief(studio, 'museum');
+  const before = JSON.stringify(working);
+  const proposal = orderCatalog(working).find(({ project }) => project.id === 'festival');
+  assert.equal(proposal.canSign, false);
+  assert.equal(proposal.canDecline, true);
+  assert.equal(signBrief(working, 'festival'), working);
+  assert.equal(JSON.stringify(working), before);
+  studio = restoreStudio(declineOrder(working, 'festival'));
+  assert.ok(!ids(orderCatalog(studio)).includes('festival'));
+  studio = { ...studio, contracts: [...studio.contracts, { id: 'rail' }, { id: 'radio' }] };
+  const demo = orderCatalog(studio).find(({ project }) => project.id === 'demo');
+  assert.equal(demo.canSign, false);
+  assert.equal(demo.canDecline, false);
+  studio = { ...studio, active: null, contracts: [...studio.contracts, { id: 'demo' }] };
+  assert.deepEqual(ids(orderCatalog(studio)), ['independent', 'publisher']);
+});
+
+test('Пауза для титула не продлевает смену, активированное событие применяется один раз', () => {
+  let studio = finish(signBrief(pair(), 'fair'));
+  studio = signBrief({ ...studio, day: 4, seed: 5 }, 'museum');
+  const working = startStudioShift(studio, recommend(studio).id, 1100);
+  assert.ok(working.signal && working.pending);
+  const queued = activateEvent(working);
+  assert.equal(activateEvent(queued), queued);
+  assert.equal(settleStudioShift(queued, 1100 + shiftDuration - 1), queued);
+  const settled = settleStudioShift(restoreStudio(queued), 1100 + shiftDuration * 2);
+  assert.equal(settled.day, studio.day + 1);
+  assert.equal(settled.reports.length, studio.reports.length + 1);
+  assert.equal(settled.eventReceipt.id, working.signal.id);
+  assert.equal(settleStudioShift(settled, 40000), settled);
+});
+
+test('Три сценария смены учитывают свободные места и текущую расстановку', () => {
+  const crew = ['dev', null, 'qa', 'generalist'].map(id => id ? { id } : null);
+  const state = { level: 3, upgraded: true, deskCrew: crew,
+    furniture: { desk0: [-1.57, -.56], desk2: [3.80, 2.48] } };
+  const scenes = [1, 2, 3, 4].map(day => studioCrewScene(day, state));
+  assert.deepEqual(scenes.map(({ scenario }) => scenario), ['meeting', 'monitor', 'board', 'meeting']);
+  for (const { crew: cast } of scenes) {
+    assert.deepEqual(cast.map(member => member.worker), [0, 1, 3, 4]);
+    assert.ok(cast[0].route.distance > 0);
+    assert.equal(cast[1].route.distance, 0);
+    assert.equal(cast[1].occupied, false);
+    assert.deepEqual(cast[0].route.path[0], cast[0].position);
+    assert.ok(cast[0].route.path[0][0] > -1.7);
+  }
+  assert.ok(scenes[1].crew[2].guest);
+  assert.notDeepEqual(scenes[0].crew[0].route.path.at(-1), scenes[2].crew[0].route.path.at(-1));
+  assert.ok(studioCrewScene(2, { level: 1, deskCrew: [{ id: 'qa' }, null] }).crew[0].route.distance > 0);
+});
+
+test('Окно и горшок доступны разными маршрутами во всех офисах', () => {
+  for (const level of [1, 2, 3]) {
+    const origin = stationPosition('board');
+    const window = stationPosition('window-view'), flower = stationPosition('flower');
+    assert.notDeepEqual(window, flower);
+    assert.deepEqual(studioWalkRoute(level, origin, window, true).at(-1), window);
+    assert.deepEqual(studioWalkRoute(level, origin, flower, true).at(-1), flower);
+  }
+});
+
+test('Мебель между окном и героем блокирует осмотр даже при свободной точке подхода', () => {
+  const window = stationPosition('window-view');
+  const flower = stationPosition('flower');
+  for (const level of [1, 2, 3]) {
+    const obstruction = [-4.17, window[1]];
+    const movedAside = [-4.17, -1.35];
+    assert.ok(canPlaceFurniture(level, studioFurniture(level, true), {}, 'plant0', obstruction));
+    const blocked = { plant0: obstruction };
+    assert.deepEqual(studioWalkRoute(level, stationPosition('board'), window, true, blocked).at(-1), window);
+    assert.equal(officeActivityPoint(level, true, blocked, 'window-view'), null);
+    assert.deepEqual(officeActivityPoint(level, true, blocked, 'flower'), flower);
+    assert.deepEqual(officeActivityPoint(level, true, { plant0: movedAside }, 'window-view'), window);
+  }
+});
+
+test('Разбор почтового маршрута использует карту, столкновения и последний допустимый ход', () => {
+  const blocks = [1, 2, 4, 7, 10, 14, 19, 25];
+  assert.deepEqual(blocks.map(count => shortestPostalRoute(newPostalGame(count))), [6, 24, 39, 49, 60, 70, 84, 95]);
+  const first = newPostalGame(1);
+  const sail = (game, moves) => moves.reduce(sailPostalGame, game);
+  const direct = sail({ ...first, limit: 6 }, Array(6).fill('right'));
+  assert.equal(direct.status, 'won');
+  assert.deepEqual(postalAnalysis(direct), { minimum: 6, excess: 0, collisions: 0, detours: 0 });
+  const slower = sail(first, ['left', ...Array(7).fill('right')]);
+  assert.deepEqual(postalAnalysis(slower), { minimum: 6, excess: 2, collisions: 0, detours: 2 });
+  const boundary = sail(first, ['left', 'left', ...Array(7).fill('right')]);
+  assert.deepEqual(postalAnalysis(boundary), { minimum: 6, excess: 3, collisions: 1, detours: 2 });
+  const reef = sail(newPostalGame(2), ['right', 'right', 'right']);
+  assert.ok(reef.bumped);
+  assert.equal(reef.collisions, 1);
+  const lost = sail(first, Array(10).fill('left'));
+  assert.equal(lost.status, 'lost');
+  assert.deepEqual(postalAnalysis(lost), { minimum: 6, excess: null, collisions: 9, detours: null });
+  assert.equal(postalAnalysis(restartPostalGame(lost)), null);
+  assert.deepEqual([1, 2, 5, 11, 21].map(postalMoves), ['1 ход', '2 хода', '5 ходов', '11 ходов', '21 ход']);
 });

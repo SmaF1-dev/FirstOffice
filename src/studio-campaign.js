@@ -1,3 +1,4 @@
+import { heroProfile, resolveHero } from './studio-hero.js';
 import { bench, clientOffers, makeBrief, makeCandidates, offices, projectById, projects, studioWorker } from './studio-projects.js';
 import { advanceShift, availableShiftPlans, completeBlocks, forecastProject, initialProgress, shiftPlans, shiftResources } from './studio-planning.js';
 import { eventById, pickStudioEvent, randomFor } from './studio-events.js';
@@ -6,9 +7,9 @@ import { findServerPosition } from './studio-layout.js';
 export const openingCash = 675;
 export const shiftDuration = 10_000;
 
-export function newStudio(director, seed = 0) {
+export function newStudio(director, seed = 0, profile) {
   return {
-    director, phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
+    director: resolveHero(director).id, ...(profile ? { profile: heroProfile(director, profile) } : {}), phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
     active: null, reports: [], contracts: [], ending: null,
     seed, candidates: makeCandidates(seed), seats: [null, null], knownOffers: [], declinedOrders: [], draftTerms: {},
     furniture: {},
@@ -41,6 +42,8 @@ function assignSeats(staff, capacity, previous = []) {
 export function restoreStudio(saved) {
   if (!saved) return saved;
   const state = { ...newStudio(saved.director, saved.seed ?? 0), ...saved };
+  state.director = resolveHero(state.director).id;
+  if (saved.profile != null) state.profile = heroProfile(state.director, saved.profile);
   delete state.deskItems;
   delete state.queue;
   state.seats = assignSeats(state.staff, offices[state.office].seats, saved.seats);
@@ -77,6 +80,16 @@ export function offers(studio) {
   const clients = inboxOffers(revealed);
   const noClientOrdersLeft = !clients.length && revealed.knownOffers?.length === clientOffers.length;
   return studio.contracts.length >= 3 || noClientOrdersLeft ? [...clients, projectById.demo] : clients;
+}
+
+export function orderCatalog(studio) {
+  const signable = offers(studio);
+  const clients = inboxOffers(studio);
+  const knownClientsExhausted = !clients.length && studio.knownOffers?.length === clientOffers.length;
+  const demo = canViewClientOrders(studio) && (studio.contracts.length >= 3 || knownClientsExhausted)
+    ? [projectById.demo] : [];
+  const all = new Map([...clients, ...signable, ...demo].map(project => [project.id, project]));
+  return [...all.values()].map(project => ({ project, canSign: signable.includes(project), canDecline: clients.includes(project) }));
 }
 
 export const hasAnalyst = studio => studio.staff.includes('analyst');

@@ -13,7 +13,13 @@
     <link rel="stylesheet" href="./src/studio-style.css">
   </head>
   <body>
-    <div id="app">
+    <div id="app" data-studio-title>
+      <section id="studio-title" aria-labelledby="studio-title-heading">
+        <h1 id="studio-title-heading">Первый офис</h1>
+        <p>Соберите команду и выпустите свою игру</p>
+        <div id="studio-title-actions"></div>
+      </section>
+      <div id="studio-cover" hidden></div>
       <header class="topbar" id="topbar"></header>
       <main class="dashboard">
         <section class="workspace" aria-label="Рабочее пространство">

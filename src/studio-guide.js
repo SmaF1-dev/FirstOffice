@@ -1,5 +1,5 @@
 export const guideSteps = [
-  { selector: '#board-pin', title: 'Первый заказ', text: 'Открой заказы на доске и выбери игру для ярмарки.', action: 'order' },
+  { selector: '#laptop-pin', title: 'Первый заказ', text: 'Открой заказы на ноутбуке и выбери игру для ярмарки.', action: 'order' },
   { view: 'brief', selector: '[data-guide-term="required"]', title: 'Блоки', text: 'Столько блоков ты обещаешь заказчику. От их количества меняются оплата и объём работы.' },
   { view: 'brief', selector: '[data-guide-term="deadline"]', title: 'Смены', text: 'Столько смен у тебя есть до сдачи.' },
   { view: 'brief', selector: '[data-guide-term="hours"]', title: 'Длительность смены', text: 'У каждого сотрудника свой лимит часов, даже если смена длится дольше.' },
@@ -12,13 +12,13 @@ export const guideSteps = [
 ];
 
 const officeTour = [
-  { selector: '#shop-pin', title: 'Вложения', text: 'Здесь можно купить стенд для тестирования или переехать в помещение с большим числом рабочих мест.' },
-  { selector: '#monitor-pin', title: 'Сборка', text: 'Здесь можно запустить готовый фрагмент игры и попробовать доставить посылку.' },
+  { selector: '#shop-pin', title: 'Улучшения офиса', text: 'Здесь можно купить стенд для тестирования или переехать в помещение с большим числом рабочих мест.' },
+  { selector: '#monitor-pin', title: 'Игра', text: 'Здесь можно запустить готовый фрагмент игры и попробовать доставить посылку.' },
   { selector: '#board-pin', title: 'Анализ проблем', text: 'На доске видно, сколько блоков ждёт тестов и что мешает работе. Здесь же можно принять срочную правку до запуска смены.' },
   { selector: '#archive-pin', title: 'Отчёты', text: 'Здесь история заказов, смен и кассы. После найма аналитика здесь будут график симплекса и дерево Беллмана.' },
   { selector: '#team-pin', title: 'Команда', text: 'Здесь нанимают сотрудников и назначают их на проект. Аналитик доступен после двух закрытых заказов.' },
   { selector: '#desk0-pin', title: 'Рабочие места', text: 'Нажми на стол, чтобы посмотреть, кто здесь сидит, или поменять сотрудников местами.' },
-  { selector: '#laptop-pin', title: 'Заявки', text: 'У ноутбука можно ознакомиться с любым заказом, принять его или отказаться. Здесь же появляются случайные события.' },
+  { selector: '#laptop-pin', title: 'Заказы', text: 'У ноутбука можно ознакомиться с любым заказом, принять его или отказаться. Здесь же появляются случайные события.' },
   { selector: '[data-studio="motion"]', title: 'Анимация', text: 'Эта кнопка переключает движение в офисе. Смена длится десять секунд в любом режиме.' },
   { selector: '[data-studio="restart"]', title: 'Начать заново', text: 'Здесь можно начать новую кампанию. Прогресс сбросится после подтверждения.' },
   { selector: '#rearrange-pin', title: 'Перестановка', text: 'Открой вид сверху, перетащи мебель и сохрани расстановку для этого помещения.' },
@@ -47,7 +47,7 @@ export function tutorialHint(studio, view, { fairDraft, hiringCandidate, buildAv
   const coaching = (selector, title, text) => ({ selector, title, text });
   const report = studio.reports.at(-1);
   if (!view && studio.pending?.report.id === 'fair') return coaching('#control', 'Смена идёт',
-    'Здесь обновляется выпуск за десять секунд смены. У ноутбука есть «Заявки», а через смену там появляется случайное событие.');
+    'Здесь обновляется выпуск за десять секунд смены. У ноутбука есть «Заказы», а через смену там появляется случайное событие.');
   if (!view && studio.reportDue && report?.id === 'fair') return coaching('#control [data-studio="shift-result"]',
     'Смена завершена', 'Открой итоги и посмотри, сколько блоков готово и сколько денег ушло на смену.');
   if (view === 'report' && report?.id === 'fair') return report.result
@@ -60,15 +60,15 @@ export function tutorialHint(studio, view, { fairDraft, hiringCandidate, buildAv
     const index = studio.guide.officeTour ?? 0;
     const stop = officeTour[index];
     if (stop) {
-      const step = stop.title === 'Сборка' && !buildAvailable ? coaching('#desk0-pin', stop.title,
-        'У этого монитора появится кнопка «Сборка», когда команда закончит первый блок игры.') : stop;
+      const step = stop.selector === '#monitor-pin' && !buildAvailable ? coaching('#desk0-pin', stop.title,
+        'Игра откроется, когда команда закончит первый блок.') : stop;
       return { ...step, index, officeTour: true, finish: index === officeTour.length - 1 };
     }
   }
   if (!guideSteps[step] || studio.contracts.some(contract => contract.id === 'fair')) return null;
   const at = (index, selector) => ({ ...guideSteps[index], index, selector: selector ?? guideSteps[index].selector });
   if (step === 0 && !view) return at(0);
-  if (step === 0 && view === 'projects') return at(0, '[data-studio="select-project"][data-value="fair"]');
+  if (step === 0 && view === 'orders') return at(0, '[data-studio="select-project"][data-value="fair"]');
   if (view === 'brief' && fairDraft && reached >= 1) {
     if (reached >= 6 && studio.staff.length >= 2) return coaching('[data-studio="sign"]', 'Утверди ТЗ',
       'Сравни нужные и доступные часы. Когда срок, объём и расходы тебя устраивают, утверди ТЗ и выбери план первой смены.');

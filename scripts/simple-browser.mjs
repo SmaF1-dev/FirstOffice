@@ -145,7 +145,7 @@ export async function checkSimpleGame({ evaluate, clickAt, send, until, capture,
   await capture('director-cards-1280x720');
   await action('start');
   assert.equal((await state()).campaign.introPending, true);
-  assert.equal(await evaluate('document.querySelector("#office-speech").hidden'), false);
+  await until(() => evaluate('!document.querySelector("#office-speech").hidden'), 'первый кадр вступления');
   assert.match(await evaluate('document.querySelector("#office-speech").textContent'), /Миша.*Два года.*Островная почта/s);
   assert.equal(await evaluate('document.querySelector("#board-pin").hidden'), true);
   assert.equal(await evaluate('document.querySelector("dialog").open'), false);

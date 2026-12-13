@@ -11,8 +11,12 @@ export const postalStage = blocks => Math.max(1, milestones.filter(milestone => 
 
 export function newPostalGame(blocks) {
   const stage = postalStage(blocks);
-  return { stage, position: port, delivered: 0, loaded: true, turns: 0, limit: 10 + (stage - 1) * 21,
-    destinations: islands.slice(0, stage), reefs: reefs.slice(0, stage - 1), status: 'sailing' };
+  return restartPostalGame({ stage, limit: 10 + (stage - 1) * 21,
+    destinations: islands.slice(0, stage), reefs: reefs.slice(0, stage - 1) });
+}
+
+export function restartPostalGame(game) {
+  return { ...game, position: port, delivered: 0, loaded: true, turns: 0, collisions: 0, bumped: false, status: 'sailing' };
 }
 
 export function sailPostalGame(game, direction) {
@@ -21,7 +25,7 @@ export function sailPostalGame(game, direction) {
   const [x, y] = position;
   const blocked = x < 0 || y < 0 || x >= postalWidth || y >= postalHeight || game.reefs.some(reef => same(reef, position));
   const turns = game.turns + 1;
-  if (blocked) return { ...game, turns, status: turns >= game.limit ? 'lost' : 'sailing', bumped: true };
+  if (blocked) return { ...game, turns, collisions: game.collisions + 1, status: turns >= game.limit ? 'lost' : 'sailing', bumped: true };
   const delivery = game.loaded && same(game.destinations[game.delivered], position);
   const delivered = game.delivered + Number(delivery);
   const loaded = same(port, position) || (game.loaded && !delivery);
@@ -36,4 +40,38 @@ export function postalTile(game, index) {
     : island >= 0 ? (island < game.delivered ? 'delivered' : 'island') : 'sea';
   return { kind, boat: same(game.position, position), destination: game.status === 'sailing' && game.loaded && island === game.delivered,
     pickup: game.status === 'sailing' && !game.loaded && kind === 'port' };
+}
+
+export function shortestPostalRoute(game) {
+  const start = { ...restartPostalGame(game), limit: Infinity };
+  const id = ({ position, delivered, loaded }) => (delivered * 2 + Number(loaded)) * postalWidth * postalHeight +
+    position[1] * postalWidth + position[0];
+  const visited = new Set([id(start)]);
+  const queue = [start];
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const direction of Object.keys(directions)) {
+      const next = sailPostalGame(queue[i], direction);
+      if (next.status === 'won') return next.turns;
+      const key = id(next);
+      if (visited.has(key)) continue;
+      visited.add(key);
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
+export function postalAnalysis(game) {
+  if (game.status === 'sailing') return null;
+  const minimum = shortestPostalRoute(game);
+  if (minimum === null) return null;
+  const excess = game.status === 'won' ? game.turns - minimum : null;
+  return { minimum, excess, collisions: game.collisions,
+    detours: excess === null ? null : excess - game.collisions };
+}
+
+export function postalMoves(count) {
+  const ones = count % 10, tens = count % 100;
+  const noun = tens >= 11 && tens <= 14 ? 'ходов' : ones === 1 ? 'ход' : ones >= 2 && ones <= 4 ? 'хода' : 'ходов';
+  return `${count} ${noun}`;
 }

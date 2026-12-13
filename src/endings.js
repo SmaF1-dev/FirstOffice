@@ -1,3 +1,4 @@
+import { fadeThrough } from './scene-transition.js';
 import { storyEnding, storyGoal } from './story.js';
 import { eventById } from './studio-events.js';
 
@@ -126,70 +127,104 @@ export function makeEndingPlayer(office) {
   const screen = document.createElement('dialog');
   screen.className = 'ending-screen';
   screen.setAttribute('aria-label', 'Финальная сцена');
-  screen.innerHTML = `<img class="ending-art" alt="" hidden>
-    <div class="ending-caption"><p role="status"></p><div class="ending-actions">
+  screen.innerHTML = `<div class="ending-caption"><p role="status"></p><div class="ending-actions">
       <button type="button" class="secondary" data-ending-skip>Пропустить сцену</button>
-      <button type="button" class="primary" data-ending-next>Дальше</button></div></div>`;
+      <button type="button" class="primary" data-ending-next>Дальше</button></div></div>
+    <div class="ending-cover" hidden></div>`;
   document.body.append(screen);
 
-  const img = screen.querySelector('img');
+  const cover = screen.querySelector('.ending-cover');
   const caption = screen.querySelector('p');
   const next = screen.querySelector('[data-ending-next]');
   const skip = screen.querySelector('[data-ending-skip]');
-  let scene, done, timer, motion, step, ready;
+  let session;
+  let prepared;
+
+  function preload(scene) {
+    if (prepared?.url === scene.url) return prepared;
+    const image = new Image();
+    image.className = 'ending-art';
+    image.alt = scene.description;
+    image.hidden = true;
+    const asset = { url: scene.url, image, ready: false };
+    image.src = scene.url;
+    asset.decoded = image.decode().then(() => { asset.ready = true; }, () => {});
+    prepared = asset;
+    return asset;
+  }
 
   function finish() {
-    clearTimeout(timer);
-    office.closingShot(false);
-    screen.close();
-    delete document.body.dataset.ending;
-    img.removeAttribute('src');
-    done();
+    if (!session || session.finishing) return;
+    const current = session;
+    current.finishing = true;
+    clearTimeout(current.timer);
+    next.disabled = skip.disabled = true;
+    fadeThrough(cover, current.motion, () => {
+      if (current.motion) document.body.dataset.endingHandoff = '';
+      current.done();
+    }, () => {
+      document.body.removeAttribute('data-ending');
+      office.closingShot(false);
+      // Close after the summary is in the top layer so focus stays in the summary.
+      screen.close();
+      delete document.body.dataset.endingHandoff;
+      current.asset.image.remove();
+      current.asset.image.removeAttribute('src');
+      if (prepared === current.asset) prepared = undefined;
+      session = undefined;
+    });
+  }
+
+  function updateArt(current) {
+    if (current !== session || current.finishing || current.step !== current.scene.beats.length - 1) return;
+    if (current.asset.ready) {
+      screen.dataset.shot = 'illustration';
+      current.asset.image.hidden = false;
+    }
   }
 
   function show() {
-    clearTimeout(timer);
+    const current = session;
+    clearTimeout(current.timer);
+    const { step, scene } = current;
     const illustrated = step === scene.beats.length - 1;
-    screen.dataset.shot = illustrated && ready ? 'illustration' : 'office';
-    img.hidden = !illustrated || !ready;
+    updateArt(current);
     caption.textContent = scene.beats[step];
     next.textContent = illustrated ? 'К итогам' : 'Дальше';
-    if (scene.bankrupt && step === 1) office.closingShot(true, motion);
+    if (scene.bankrupt && step === 1) office.closingShot(true, current.motion);
     if (scene.bankrupt && illustrated) office.closingShot(true, false);
-    if (motion) timer = setTimeout(advance, illustrated ? 5600 : step === 0 ? 4200 : 5100);
+    if (current.motion) current.timer = setTimeout(advance, illustrated ? 5600 : step === 0 ? 4200 : 5100);
   }
 
   function advance() {
-    if (step + 1 === scene.beats.length) finish();
-    else { step += 1; show(); }
+    if (!session || session.finishing) return;
+    if (session.step + 1 === session.scene.beats.length) finish();
+    else { session.step += 1; show(); }
   }
 
   skip.addEventListener('click', finish);
-  next.addEventListener('click', advance);
+  next.addEventListener('click', event => { if (event.detail < 2) advance(); });
   screen.addEventListener('cancel', event => { event.preventDefault(); finish(); });
 
-  return (ending, animated, openSummary) => {
-    if (screen.open) return;
-    scene = ending;
-    done = openSummary;
-    motion = animated && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    step = 0;
-    ready = false;
+  function play(scene, animated, openSummary) {
+    if (session) return;
+    const motion = animated && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const asset = preload(scene);
+    const current = { scene, motion, step: 0, asset, done: openSummary };
+    session = current;
+    next.disabled = skip.disabled = false;
     screen.dataset.endingId = scene.id;
+    screen.dataset.shot = 'office';
     screen.classList.toggle('ending-static', !motion);
-    img.alt = scene.description;
-    img.onload = () => {
-      ready = true;
-      if (screen.open && step === scene.beats.length - 1) {
-        screen.dataset.shot = 'illustration';
-        img.hidden = false;
-      }
-    };
-    img.src = scene.url;
+    asset.image.hidden = true;
+    screen.prepend(asset.image);
+    void asset.decoded.then(() => updateArt(current));
     document.body.dataset.ending = scene.bankrupt ? 'closed' : 'open';
-    show();
     if (!scene.bankrupt) office.outcomeShot(scene.cue, motion);
+    show();
     screen.showModal();
     next.focus({ preventScroll: true });
-  };
+  }
+  play.preload = preload;
+  return play;
 }

@@ -182,7 +182,7 @@ export function numberShiftPlans(plans) {
 
 export function shiftPlanLabel(plan) {
   const title = plan.accept && !plan.dev && !plan.qa && !plan.express ? 'Только приёмка' : plan.title;
-  return `План ${plan.number} · ${title}`;
+  return `План ${plan.number} — ${title}`;
 }
 
 export function availableShiftPlans(brief, progress, resources, rushAccepted) {

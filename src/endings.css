@@ -19,7 +19,7 @@ dialog.ending-screen {
 }
 dialog.ending-screen::backdrop { background: transparent; backdrop-filter: none; }
 dialog.ending-screen[open] { display: grid; align-items: end; justify-items: center; }
-.ending-screen[data-shot="illustration"] { background: #25372d; }
+
 .ending-art {
   position: absolute;
   inset: 0;
@@ -27,7 +27,8 @@ dialog.ending-screen[open] { display: grid; align-items: end; justify-items: cen
   width: 100%;
   height: 100%;
   object-fit: contain;
-  animation: ending-reveal 700ms ease both, ending-camera 7s ease-out both;
+  background: #25372d;
+  animation: ending-reveal 360ms ease both;
 }
 .ending-art[hidden] { display: none; }
 .ending-caption {
@@ -52,10 +53,8 @@ dialog.ending-screen[open] { display: grid; align-items: end; justify-items: cen
 .ending-facts dt { font-size: 12px; }
 .ending-facts dd { margin: 4px 0 0; font-size: 17px; font-weight: 680; }
 
-@keyframes ending-camera {
-  from { transform: scale(1); }
-  to { transform: scale(1.055); }
-}
+body[data-ending-handoff] #dialog[open] { animation: ending-reveal 180ms ease both; }
+.ending-cover { position: absolute; inset: 0; z-index: 3; background: #25372d; pointer-events: none; }
 @keyframes ending-reveal { from { opacity: 0; } }
 
 @media (max-width: 560px) {

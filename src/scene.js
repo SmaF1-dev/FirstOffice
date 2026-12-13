@@ -84,14 +84,14 @@ function contact(mesh, x, z, width, depth, floor = '#e8b786') {
   }
 }
 
-function plant(mesh, x, y, z, size = 1) {
+function plant(mesh, x, y, z, size = 1, leafLift = 0) {
   mesh.lathe(x, y, z, [[0, .17 * size], [.32 * size, .22 * size]], '#c87557', 12);
   mesh.lathe(x, y + .30 * size, z, [[0, .177 * size], [.015, .18 * size]], '#654e36', 12);
   mesh.box(x, y + .25 * size, z, .045 * size, .72 * size, .045 * size, '#658451');
   for (let i = 0; i < 9; i += 1) {
     const angle = i * 2.4;
     const radius = (.18 + i % 3 * .075) * size;
-    const height = y + (.48 + i * .064) * size;
+    const height = y + (.48 + i * .064) * size + leafLift * (.5 + .5 * i / 8);
     const tip = [x + Math.cos(angle) * radius * 1.65, height + .14 * size, z + Math.sin(angle) * radius * 1.65];
     const center = [x + Math.cos(angle) * radius, height + .14 * size, z + Math.sin(angle) * radius];
     const side = [Math.sin(angle) * .12 * size, .025, -Math.cos(angle) * .12 * size];
@@ -102,12 +102,35 @@ function plant(mesh, x, y, z, size = 1) {
   }
 }
 
+function bobHair(mesh, height, hair) {
+  // A single shell follows the head, with a raised lower edge over the face.
+  const sides = 16;
+  const ring = (radius, y, fringe = 0) => Array.from({ length: sides }, (_, i) => {
+    const angle = i * 2 * Math.PI / sides;
+    const front = Math.sin(angle);
+    const opening = ease(clamp((front - .12) / .77));
+    return [radius * Math.cos(angle), height + y + fringe * opening, radius * front * .98 - .015];
+  });
+  const rings = [ring(.247, .464, .304), ring(.279, .464, .304), ring(.296, .694, .114),
+    ring(.299, .867), ring(.234, .967), ring(.126, 1.019)];
+  let lower = rings[0];
+  for (const upper of rings.slice(1)) {
+    for (let i = 0; i < sides; i += 1) {
+      const next = (i + 1) % sides;
+      mesh.face([lower[i], upper[i], upper[next], lower[next]], hair);
+    }
+    lower = upper;
+  }
+  mesh.face(lower.toReversed(), hair);
+}
+
 function person(scene, x, y, z, palette, pose = {}) {
-  const { skin, shirt, hair, id, hairstyle = id === 'lera' ? 'bun' : 'short' } = palette;
+  const { skin, shirt, hair, id, gender, custom, hairstyle = id === 'lera' ? 'bun' : 'short' } = palette;
   const { sitting = false, facing = 0, stride = 0, talking = false, typing = 0, size = 1, pitch = 0,
-    carrying = false, reaching = 0 } = pose;
+    carrying = false, reaching = 0, armLift = 0 } = pose;
   const mesh = new Mesh();
   const lift = sitting ? .88 : .83;
+  const bodyWidth = custom ? (gender === 'male' ? 1.06 : .96) : 1;
   const sway = stride ? Math.abs(stride) * .058 : 0;
   for (const side of [-1, 1]) {
     const step = side * stride;
@@ -120,7 +143,7 @@ function person(scene, x, y, z, palette, pose = {}) {
       mesh.box(hip, .09 + Math.max(0, step) * .07, step * .24, .20, .75, .20, '#414d53');
       mesh.box(hip, .028 + Math.max(0, step) * .10, .045 + step * .26, .22, .095, .28, '#e4dfc8');
     }
-    const gesture = (talking && side > 0 ? .15 : 0) + typing * side * .055;
+    const gesture = (talking && side > 0 ? .15 : 0) + typing * side * .055 + (side < 0 ? armLift : 0);
     const reach = carrying ? .27 : sitting ? .21 : -.06 * step + (side < 0 ? reaching : 0);
     mesh.box(side * .28, lift + sway + gesture, reach, .145, .31, .19, shirt);
     mesh.box(side * .28, lift - .04 + sway + gesture, reach + (sitting ? .16 : .07), .14, .12, .19, skin);
@@ -128,17 +151,17 @@ function person(scene, x, y, z, palette, pose = {}) {
   if (carrying === 'savings') {
     mesh.box(-.39, .82 + sway, .45, .42, .22, .06, '#e0b778');
     mesh.box(-.39, .93 + sway, .45, .22, .024, .044, '#9ab686');
+  } else if (carrying === 'watering') {
+    mesh.lathe(-.29, .98 + armLift, .27, [[0, .105], [.14, .136], [.19, .097]], '#6e9a83', 8);
+    mesh.box(-.29, 1.07 + armLift, .40, .061, .044, .24, '#6e9a83');
+    mesh.box(-.29, 1.06 + armLift, .53, .096, .075, .047, '#628a78');
   } else if (carrying) mesh.box(0, .86 + sway, .36, .44, .31, .29, '#b88d65');
   mesh.lathe(0, lift - .035 + sway, 0, [[0, .22], [.35, .27], [.45, .22]], shirt, 10, .72);
   mesh.box(0, lift + .38 + sway, 0, .15, .16, .15, skin);
   mesh.lathe(0, lift + .47 + sway, 0, [[0, .18], [.095, .26], [.34, .275], [.455, .21]], skin, 12, .94);
-  mesh.lathe(0, lift + .74 + sway, -.02, [[0, .255], [.13, .285], [.23, .23], [.28, .12]], hair, 12);
-  if (hairstyle === 'bob') {
-    mesh.lathe(0, lift + .44 + sway, -.13, [[0, .22], [.10, .267], [.34, .259]], hair, 12, .65);
-    for (const side of [-1, 1]) {
-      mesh.lathe(side * .216, lift + .47 + sway, .01, [[0, .062], [.10, .084], [.29, .079]], hair, 8, 1.48);
-    }
-  } else if (hairstyle === 'ponytail') {
+  if (hairstyle === 'bob') bobHair(mesh, lift + sway, hair);
+  else mesh.lathe(0, lift + .74 + sway, -.02, [[0, .255], [.13, .285], [.23, .23], [.28, .12]], hair, 12);
+  if (hairstyle === 'ponytail') {
     mesh.lathe(0, lift + .76 + sway, -.235, [[0, .081], [.075, .096], [.115, .072]], '#e5cc98', 10);
     mesh.lathe(0, lift + .34 + sway, -.29, [[0, .058], [.15, .108], [.34, .124], [.49, .09]], hair, 10, .84);
   } else if (hairstyle === 'bun') {
@@ -154,7 +177,7 @@ function person(scene, x, y, z, palette, pose = {}) {
   };
   for (const face of mesh.faces) {
     const points = face.points.map(point => {
-      const [a, b, c] = rotate(point);
+      const [a, b, c] = rotate([point[0] * (point[1] < lift + .37 ? bodyWidth : 1), point[1], point[2]]);
       return [x + a * size, y + b * size, z + c * size];
     });
     scene.faces.push({ points, normal: rotate(face.normal), color: face.color });
@@ -249,6 +272,9 @@ const stations = {
   archive: { anchor: [-1.65, 2.23, -3.12], position: [-1.65, -2.10], facing: Math.PI },
   monitor: { anchor: [-2.26, 2.02, -1.15], position: [-.58, -.58], facing: -Math.PI / 2 },
   rearrange: { anchor: [-3.16, 1.46, 1.80] },
+  'window-view': { anchor: [-4.25, 2.45, -1.32], position: [-3.68, -.75], facing: -Math.PI / 2 },
+  flower: { anchor: [-4.14, 1.59, .93], position: [-3.60, .69], facing: -Math.PI / 2 },
+  'event-toast': { anchor: [-1.72, 1.50, 2.10] },
   ...Object.fromEntries(seats.map(([x, z], index) => ['desk' + index, {
     anchor: [x, 1.56, z + .34], position: [x - .89, z + .12], facing: Math.PI / 2,
   }])),
@@ -281,6 +307,7 @@ const crewPaths = [
 ].map(pathMetrics);
 
 function pathMetrics(path) {
+  path = path.filter((point, index) => !index || Math.hypot(point[0] - path[index - 1][0], point[1] - path[index - 1][1]) > .001);
   const lengths = path.slice(1).map(([x, z], i) => Math.hypot(x - path[i][0], z - path[i][1]));
   return { path, lengths, distance: lengths.reduce((sum, length) => sum + length, 0) };
 }
@@ -328,6 +355,21 @@ function nearestStudioPosition(level, point, obstacles) {
     }
   }
   return nearest;
+}
+
+export function officeActivityPoint(level, bench, positions, kind) {
+  const station = stations[kind];
+  const obstacles = officeObstacles('studio', level, { studioCampaign: true, bench, positions });
+  const clear = studioWalkable(level, obstacles);
+  if (kind === 'window-view') {
+    const [x, z] = station.position;
+    const blocked = obstacles.some(([cx, cz, width, depth]) =>
+      cx - width / 2 < x && cx + width / 2 > station.anchor[0] && Math.abs(cz - z) < depth / 2 + .14);
+    return !blocked && clear(station.position) ? station.position : null;
+  }
+  const candidate = nearestStudioPosition(level, station.position, obstacles);
+  if (!clear(candidate)) return null;
+  return Math.hypot(candidate[0] - station.position[0], candidate[1] - station.position[1]) <= .52 ? candidate : null;
 }
 
 export function studioWalkRoute(level, origin, destination, bench = false, positions, ignore) {
@@ -403,6 +445,95 @@ export function crewPose(worker, progress, time, shift = 0, route = crewPaths[wo
   const [dx, dz] = path[leg + 1].map((value, i) => value - path[leg][i]);
   return { position: [x + dx * fraction, z + dz * fraction], facing: Math.atan2(dx, dz) + (returning ? Math.PI : 0),
     stride: Math.sin(time / 53) * .8 };
+}
+
+const studioCrewSeats = [0, 1, 3, 4];
+const turnToward = (from, to, amount) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * amount;
+const facingAt = ([x, z], [a, b]) => Math.atan2(a - x, b - z);
+
+export function studioCrewScene(day, state) {
+  const scenario = ['meeting', 'monitor', 'board'][((day - 1) % 3 + 3) % 3];
+  const { level, upgraded, furniture: positions, deskCrew } = state;
+  const furniture = studioFurniture(level, upgraded);
+  const offset = (id, point) => point.map((value, axis) => value + furnitureOffset(furniture, id, positions)[axis]);
+  const cast = studioCrewSeats.slice(0, level + 1).map((worker, seat) => ({
+    worker, seat, occupied: !!deskCrew[seat], position: offset(`desk${seat}`, seats[seat]),
+  }));
+  const participants = cast.filter(member => member.occupied);
+  const host = scenario === 'monitor' && participants.length > 1 ? participants[1] : undefined;
+  const crew = cast.map(member => ({ ...member, route: pathMetrics([member.position]) }));
+  const visiting = scenario === 'meeting' ? participants : scenario === 'board' ? participants.slice(0, 2) : participants.slice(0, 1);
+  visiting.forEach((member, index) => {
+    const { worker, seat, position } = member;
+    const desk = `desk${seat}`;
+    const targets = scenario === 'meeting'
+      ? [crewPaths[worker].path.at(-1), [-.30 + index * .67, .81 + index % 2 * .64]]
+      : scenario === 'board'
+        ? [[(level === 1 ? -1.15 : -.25) + .36 + index * .83, -2.58], [index * .8, -2.29]]
+        : [1, -1].map(side => offset(`desk${host?.seat ?? seat}`,
+          [desks[host?.seat ?? seat][0] + side * 1.14, desks[host?.seat ?? seat][1] + .45]));
+    const clear = studioWalkable(level, furnitureObstacles(furniture, positions));
+    for (const target of targets) {
+      if (!clear(target)) continue;
+      const approach = [position[0] + Math.sign(target[0] - position[0] || 1) * .53, position[1]];
+      const exit = studioWalkRoute(level, position, approach, upgraded, positions, desk);
+      if (exit.at(-1) !== approach || !clear(approach)) continue;
+      const walk = studioWalkRoute(level, approach, target, upgraded, positions);
+      if (walk.at(-1) !== target) continue;
+      const lookAt = scenario === 'board' ? [target[0] - .36, -3.2]
+        : scenario === 'monitor' ? offset(`desk${host?.seat ?? seat}`, desks[host?.seat ?? seat]) : [.18, 1.37];
+      const start = .12 + index * .047, arrive = scenario === 'meeting' ? .45 : .37 + index * .16;
+      const leave = scenario === 'meeting' ? .65 + index * .025 : scenario === 'monitor' ? .62 : .66 + index * .09;
+      crew[seat] = { ...member, route: pathMetrics([...exit, ...walk.slice(1)]), angle: facingAt(target, lookAt),
+        start, arrive, leave, finish: Math.min(.95, leave + (arrive - start) * .66) };
+      break;
+    }
+  });
+  const guest = scenario === 'monitor' ? crew[visiting[0]?.seat] : null;
+  if (host && guest?.route.distance) crew[host.seat].guest = guest;
+  return { scenario, crew };
+}
+
+function walkPose(route, progress, time, returning, startAngle, endAngle) {
+  const { path, lengths, distance } = route;
+  let remaining = ease(clamp(progress)) * distance;
+  const leg = lengths.findIndex((length, i) => {
+    if (remaining <= length || i === lengths.length - 1) return true;
+    remaining -= length;
+    return false;
+  });
+  const part = clamp(remaining / lengths[leg]);
+  const position = path[leg].map((value, axis) => value + (path[leg + 1][axis] - value) * part);
+  const heading = index => facingAt(path[index], path[index + 1]) + (returning ? Math.PI : 0);
+  const previous = returning ? leg + 1 : leg - 1, next = returning ? leg - 1 : leg + 1;
+  const travelled = returning ? 1 - part : part;
+  let facing = heading(leg);
+  if (travelled < .16) {
+    const incoming = previous < 0 || previous >= lengths.length ? startAngle : turnToward(heading(previous), facing, .5);
+    facing = turnToward(incoming, facing, travelled / .16);
+  } else if (travelled > .84) {
+    const outgoing = next < 0 || next >= lengths.length ? endAngle : turnToward(facing, heading(next), .5);
+    facing = turnToward(facing, outgoing, (travelled - .84) / .16);
+  }
+  return { position, facing, stride: Math.sin(time / 56) * .76 * Math.min(1, Math.sin(Math.PI * progress) * 4) };
+}
+
+function studioCrewPose(member, scenario, progress, time) {
+  const { position, occupied, worker, guest, route, start, arrive, leave, finish, angle } = member;
+  const resting = { position, facing: Math.PI, sitting: true, hidden: !occupied, typing: progress === null ? 0 : Math.sin(time / 86 + worker) };
+  if (!occupied || progress === null) return resting;
+  if (guest && progress >= guest.arrive - .04 && progress <= guest.leave + .05) {
+    const turn = ease(clamp(Math.min((progress - guest.arrive + .04) / .09, (guest.leave + .05 - progress) / .09)));
+    return { ...resting, typing: 0, facing: turnToward(Math.PI, facingAt(position, guest.route.path.at(-1)), turn), reaching: .24 * turn };
+  }
+  if (!route.distance || progress < start || progress >= finish) return resting;
+  if (progress < arrive) return walkPose(route, (progress - start) / (arrive - start), time, false, Math.PI, angle);
+  if (progress > leave) return walkPose(route, 1 - (progress - leave) / (finish - leave), time, true, angle, Math.PI);
+  const gesture = Math.sin(Math.PI * clamp((progress - arrive) / (leave - arrive)));
+  return { position: route.path.at(-1), facing: angle,
+    reaching: scenario === 'meeting' ? 0 : gesture * .33,
+    armLift: scenario === 'board' ? gesture * .42 : gesture * .16,
+    talking: scenario === 'meeting' && (Math.floor(progress * 23) + worker) % 4 === 0 };
 }
 
 function investmentSafe(mesh) {
@@ -549,16 +680,12 @@ function passingSeasons(mesh, progress) {
 
 const crewHairstyles = { qa: 'bob', generalist: 'ponytail', analyst: 'bun' };
 
-function room(variant, director, state, poses, openWindow, tokenShop, prologue, closing, outcome) {
+function room(variant, state, openWindow, tokenShop, prologue, closing, outcome) {
   const appear = (start, width) => prologue ? ease(clamp((prologue.furnishing - start) / width)) : 1;
   const mesh = new Mesh();
   const marketWalls = { city: '#c2d6cf', region: '#ded0b9', home: '#bfc9e1', world: '#abc7c1' };
   const off = closing !== null && closing > .18;
   const garage = state?.market === 'garage';
-  const lookAt = (seat, fallback) => {
-    const worker = state?.deskCrew?.[seat];
-    return worker?.look ? { ...worker.look, hairstyle: crewHairstyles[worker.id] } : fallback;
-  };
   const wall = garage ? '#c6c8b7' : marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
   const level = Math.min(3, state?.level ?? 1);
   const furniture = state?.deskCrew ? studioFurniture(level, state.upgraded) : [];
@@ -627,7 +754,7 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
   for (const z of [-2.32, -1.11, .14, 1.36]) mesh.box(-4.41, 1.14, z, .10, 1.84, .078, '#f8ead2');
   for (const y of [1.12, 2.91]) mesh.box(-4.41, y, -.48, .12, .075, 3.76, '#f8ead2');
   mesh.box(-4.31, 1.08, -.48, .38, .09, 3.95, '#e0c29b');
-  mesh.reveal([-4.17, 1.17, .86], appear(.23, .36), () => plant(mesh, -4.17, 1.17, .86, .54));
+
 
   if (closing !== null) passingSeasons(mesh, closing);
   const boardX = garage ? -1.15 : -.25;
@@ -734,29 +861,15 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
         chair(mesh, ...seats[3]);
       });
     }
-    const [x, z] = poses[4].position;
-    if (!poses[4].hidden) person(mesh, x, .025, z, lookAt(3, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }), poses[4]);
   }
-  const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
-  const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
   for (const [i, [x, z]] of seats.slice(0, Math.min(2, desksShown)).entries()) {
     place(`desk${i}`, () => mesh.reveal([x, 0, z], appear(.19 + i * .10, .34), () => chair(mesh, x, z)));
   }
-  for (const [i, skin] of [lookAt(0, staffA), lookAt(1, staffB), director].entries()) {
-    const [x, z] = poses[i].position;
-    if (!poses[i].hidden) {
-      mesh.reveal([x, 0, z], i === 2 ? 1 : appear(.63 + i * .10, .25), () =>
-        person(mesh, x, .025 + (poses[i].elevation ?? 0), z, skin, poses[i]));
-    }
-  }
-
   if (state?.level >= 2 && desksShown >= 3) {
     place('desk2', () => {
       workstation(mesh, ...desks[2], variant, false, 1, off);
       chair(mesh, ...seats[2]);
     });
-    const [x, z] = poses[3].position;
-    if (!poses[3].hidden) person(mesh, x, .025, z, lookAt(2, staffA), poses[3]);
   } else {
     for (const [i, [x, z, shade]] of [[3.46, 2.03, '#c89065'], [4.06, 2.39, '#d39a71']].entries()) {
       place(`box${i}`, () => mesh.reveal([x, 0, z], appear(.37, .44), () => {
@@ -803,6 +916,38 @@ function room(variant, director, state, poses, openWindow, tokenShop, prologue, 
   return { mesh, shopAnchor, floorFaces };
 }
 
+function roomPeople(director, state, poses, prologue, activity) {
+  const mesh = new Mesh();
+  const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
+  const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
+  const fallback = [staffA, staffB, staffA, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }];
+  const looks = fallback.map((look, seat) => {
+    const worker = state?.deskCrew?.[seat];
+    return worker?.look ? { ...worker.look, hairstyle: crewHairstyles[worker.id] } : look;
+  });
+  const models = [looks[0], looks[1], director, looks[2], looks[3]];
+  const phase = activity?.progress ?? 0;
+  const lift = activity?.kind === 'flower' ? .13 * ease(clamp((phase - .42) * 5)) : 0;
+  const reveal = (start, width) => prologue ? ease(clamp((prologue.furnishing - start) / width)) : 1;
+  mesh.reveal([-4.17, 1.17, .86], reveal(.23, .36), () => plant(mesh, -4.17, 1.17, .86, .54, lift));
+  for (const [i, skin] of models.entries()) {
+    if (i === 3 && !(state?.level >= 2 && (state.workstations ?? 4) >= 3)) continue;
+    if (i === 4 && state?.level !== 3) continue;
+    const pose = poses[i];
+    if (pose.hidden) continue;
+    const [x, z] = pose.position;
+    mesh.reveal([x, 0, z], i < 2 ? reveal(.63 + i * .10, .25) : 1, () =>
+      person(mesh, x, .025 + (pose.elevation ?? 0), z, skin, pose));
+  }
+  if (activity?.kind === 'flower' && phase > .34 && phase < .77) {
+    for (let drop = 0; drop < 6; drop += 1) {
+      const fall = (phase * 11 + drop / 6) % 1;
+      mesh.box(-3.98 - fall * .155, 1.54 - fall * .32, .82 + (drop % 3) * .04, .023, .06, .021, '#87cfdc', true);
+    }
+  }
+  return mesh;
+}
+
 const vertexSource = `attribute vec3 p; attribute vec3 c; varying vec3 paint;
 uniform vec2 size; uniform vec2 center; uniform float zoom;
 void main() {
@@ -827,40 +972,63 @@ function webgl(canvas) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
-  const buffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  for (const [attribute, offset] of [['p', 0], ['c', 12]]) {
-    const index = gl.getAttribLocation(program, attribute);
-    gl.enableVertexAttribArray(index);
-    gl.vertexAttribPointer(index, 3, gl.FLOAT, false, 24, offset);
-  }
   const scale = gl.getUniformLocation(program, 'zoom');
   const dimensions = gl.getUniformLocation(program, 'size');
   const origin = gl.getUniformLocation(program, 'center');
-  return (faces, width, height, zoom, center) => {
-    const data = [];
-    for (const face of faces) {
-      for (let i = 1; i < face.points.length - 1; i += 1) {
-        for (const point of [face.points[0], face.points[i], face.points[i + 1]]) data.push(...point, ...face.color);
+  const attributes = [['p', 0], ['c', 12]].map(([name, offset]) => {
+    const index = gl.getAttribLocation(program, name);
+    gl.enableVertexAttribArray(index);
+    return [index, offset];
+  });
+  const layers = Array.from({ length: 2 }, () => ({ buffer: gl.createBuffer(), data: new Float32Array(0) }));
+  function renderLayer(layer, faces, cache) {
+    if (!faces?.length) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
+    for (const [index, offset] of attributes) gl.vertexAttribPointer(index, 3, gl.FLOAT, false, 24, offset);
+    if (!cache || layer.faces !== faces) {
+      const count = faces.reduce((sum, face) => sum + (face.points.length - 2) * 18, 0);
+      if (layer.data.length < count) {
+        layer.data = new Float32Array(2 ** Math.ceil(Math.log2(count)));
+        gl.bufferData(gl.ARRAY_BUFFER, layer.data.byteLength, cache ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
       }
+      let offset = 0;
+      for (const { points, color: [r, g, b] } of faces) {
+        for (let i = 1; i < points.length - 1; i += 1) {
+          for (let vertex = 0; vertex < 3; vertex += 1) {
+            const [x, y, z] = points[vertex === 0 ? 0 : i + vertex - 1];
+            layer.data[offset++] = x;
+            layer.data[offset++] = y;
+            layer.data[offset++] = z;
+            layer.data[offset++] = r;
+            layer.data[offset++] = g;
+            layer.data[offset++] = b;
+          }
+        }
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, layer.data.subarray(0, count));
+      layer.vertices = count / 6;
+      layer.faces = cache ? faces : undefined;
     }
+    gl.drawArrays(gl.TRIANGLES, 0, layer.vertices);
+  }
+  return (faces, width, height, zoom, center, ratio, floorFaces, moving) => {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniform2f(dimensions, width, height);
     gl.uniform2f(origin, center[0], center[1]);
     gl.uniform1f(scale, zoom);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
-    gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
+    renderLayer(layers[0], faces, true);
+    renderLayer(layers[1], moving, false);
   };
 }
 
 function software(canvas) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
-  return (faces, width, height, zoom, center, ratio, floorFaces) => {
+  return (faces, width, height, zoom, center, ratio, floorFaces, moving = []) => {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const sorted = faces.flatMap((face, i) => dot(face.normal, Z) > 0 ? [{
+    const sorted = [...faces, ...moving].flatMap((face, i) => dot(face.normal, Z) > 0 ? [{
       ...face, floor: i < floorFaces,
       depth: face.points.reduce((sum, point) => sum + dot(point, Z) / face.points.length, 0),
     }] : []).sort((a, b) => Number(b.floor) - Number(a.floor) || a.depth - b.depth);
@@ -873,6 +1041,17 @@ function software(canvas) {
       ctx.fillStyle = `rgb(${face.color.map(value => Math.round(value * 255)).join(' ')})`;
       ctx.fill();
     }
+  };
+}
+
+export function makeHeroPreview(canvas) {
+  const paint = webgl(canvas) ?? software(canvas);
+  return (hero, pose = {}) => {
+    const { width, height } = canvas;
+    const mesh = new Mesh();
+    person(mesh, 0, 0, 0, hero, { facing: .40, ...pose });
+    const zoom = Math.min(width, height) * .48;
+    paint(mesh.faces, width, height, zoom, [0, -zoom * .80], 1, 0);
   };
 }
 
@@ -1010,7 +1189,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
   }
   let settings;
   let frame = 0;
-  let lastFrame = 0;
+  let rendering = false;
+  let dirty = false;
+  let nextJob = 0;
+  const jobs = new Map();
   let started = null;
   let location = 'board';
   let director;
@@ -1024,9 +1206,18 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
   let outcome = null;
   let projectFloor;
   let furniture = [];
-  let crewRoutes = [];
-  const pinnedFurniture = id => ({ monitor: 'desk0', rearrange: 'sofa' })[id] ?? id;
-  function draw(timestamp = performance.now()) {
+  let choreography;
+  let roomCache;
+  let activity;
+  let activityFrame;
+  const pinnedFurniture = id => ({ monitor: 'desk0', rearrange: 'sofa', 'event-toast': 'laptop' })[id] ?? id;
+  function place(element, x, y) {
+    const left = `${x}px`, top = `${y}px`;
+    if (element.style.left !== left) element.style.left = left;
+    if (element.style.top !== top) element.style.top = top;
+  }
+
+  function draw(timestamp) {
     if (!settings) return;
     const time = settings.shiftEndsAt != null
       ? Math.max(0, settings.duration - Math.max(0, settings.shiftEndsAt - Date.now()))
@@ -1061,8 +1252,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       return;
     }
     const expansion = Math.max(0, Math.min(3, settings.state?.level ?? 1) - 1);
-    const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35));
-    const center = [-width * .005, -height * .12];
+    const title = settings.title;
+    const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35)) * (title ? .85 : 1);
+    const center = [title ? width * (width >= 820 ? .13 : -.065) : -width * .005,
+      title && width < 820 ? -height * .155 : -height * .12];
     projectFloor = (pixelX, pixelY) => {
       const u = (pixelX - width / 2 - center[0]) / zoom;
       const v = (height / 2 - center[1] - pixelY) / zoom;
@@ -1071,8 +1264,19 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     };
     const working = !settings.animated || started === null ? null : Math.min(1, time / settings.duration);
     const progress = outcome?.animated ? Math.min(.65, outcome.progress) : working;
-    const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3, crewRoutes[worker]));
+    const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
+    if (choreography) for (const member of choreography.crew) {
+      const current = title ? (settings.animated ? .04 : null) : progress;
+      const pose = studioCrewPose(member, title ? 'title' : choreography.scenario, current, time);
+      poses[member.worker] = pose;
+    }
     if (progress === null || settings.state?.deskCrew) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
+    if (title) poses[2] = { position: [.12, -1.65], facing: .24 };
+    if (activity && director) {
+      const strength = Math.sin(Math.PI * activity.progress);
+      poses[2] = { ...director, pitch: activity.kind === 'window-view' ? strength * .14 : strength * .045,
+        armLift: activity.kind === 'flower' ? strength * .32 : 0, carrying: activity.kind === 'flower' && strength > .24 ? 'watering' : false };
+    }
     if (prologue?.pose) poses[2] = prologue.pose;
     if (closing !== null) for (let worker = 0; worker < poses.length; worker += 1) {
       poses[worker] = departurePose(worker, closing, stationPosition(location)) ?? poses[worker];
@@ -1082,17 +1286,25 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     } else if (settings.state?.staffCount !== undefined) {
       [0, 1, 3, 4].slice(settings.state.staffCount).forEach(worker => { poses[worker].hidden = true; });
     }
-    const { mesh, shopAnchor, floorFaces } = room(settings.scenario, settings.director, settings.state, poses, openWindow, tokenShop,
-      prologue?.pose ? prologue : null, closing, outcome);
-    drawMesh(mesh.faces, width, height, zoom, center, ratio, floorFaces);
+    const furnishing = prologue?.pose ? prologue : null;
+    const state = settings.state;
+    const key = [settings.scenario, state?.level, state?.market, state?.phase, state?.upgraded, state?.branch,
+      state?.workstations, state?.furniture, !!state?.deskCrew, state?.equipment?.id, state?.equipment?.ready <= state?.index, openWindow];
+    const cacheable = !furnishing && closing === null && !outcome;
+    if (!cacheable || !roomCache || key.some((value, i) => value !== roomCache.key[i])) {
+      roomCache = { key: cacheable ? key : [], scene: room(settings.scenario, state, openWindow, tokenShop, furnishing, closing, outcome) };
+    }
+    const { mesh, shopAnchor, floorFaces } = roomCache.scene;
+    const moving = roomPeople(settings.director, state, poses, furnishing, activity);
+    drawMesh(mesh.faces, width, height, zoom, center, ratio, floorFaces, moving.faces);
     for (const [id, pin] of Object.entries(pins)) {
+      if (pin.hidden) continue;
       const base = settings.state?.deskCrew && id === 'team' ? [-.1, 2.74, -3.12] : stations[id].anchor;
       const [dx, dz] = furnitureOffset(furniture, pinnedFurniture(id), settings.state?.furniture);
       const anchor = id === 'shop' ? shopAnchor : [base[0] + dx, base[1], base[2] + dz];
       const point = settings.state?.market === 'garage' && ['board', 'archive', 'team'].includes(id)
         ? [anchor[0] - .9, anchor[1], anchor[2]] : anchor;
-      pin.style.left = `${width / 2 + center[0] + dot(point, X) * zoom}px`;
-      pin.style.top = `${height / 2 - center[1] - dot(point, Y) * zoom}px`;
+      place(pin, width / 2 + center[0] + dot(point, X) * zoom, height / 2 - center[1] - dot(point, Y) * zoom);
     }
     if (prologue) {
       speech.hidden = prologue.phase !== 'thought';
@@ -1120,15 +1332,39 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       speech.textContent = lines[(settings.state?.index ?? 0) % 3][speaker];
     }
   }
-  function animate(time) {
-    started ??= time;
-    if (time - lastFrame > 40) {
-      draw(time);
-      lastFrame = time;
-    }
-    frame = requestAnimationFrame(animate);
+  function scheduleFrame() {
+    if (!frame && !rendering) frame = requestAnimationFrame(renderFrame);
   }
-  new ResizeObserver(() => draw()).observe(canvas);
+
+  function invalidate() {
+    dirty = true;
+    scheduleFrame();
+  }
+
+  function enqueue(callback) {
+    const id = ++nextJob;
+    jobs.set(id, callback);
+    scheduleFrame();
+    return id;
+  }
+
+  function renderFrame(time) {
+    frame = 0;
+    rendering = true;
+    for (const [id, callback] of [...jobs]) {
+      if (jobs.delete(id)) callback(time);
+    }
+    const animated = settings?.animated;
+    if (animated) started ??= time;
+    if (dirty || animated) {
+      dirty = false;
+      draw(time);
+    }
+    rendering = false;
+    if (dirty || animated || jobs.size) scheduleFrame();
+  }
+
+  new ResizeObserver(invalidate).observe(canvas);
   function alignDirector(state) {
     const previous = director ?? { position: stations[location].position, facing: stations[location].facing };
     const position = nearestStudioPosition(state.level, previous.position, furnitureObstacles(furniture, state.furniture));
@@ -1140,76 +1376,103 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
   const refresh = update => {
     if (settings?.introScene !== update.introScene) started = null;
     const state = update.state;
-    if (state?.furniture !== settings?.state?.furniture || state?.level !== settings?.state?.level ||
-      state?.upgraded !== settings?.state?.upgraded || !!state?.deskCrew !== !!settings?.state?.deskCrew) {
+    const previous = settings?.state;
+    const geometryChanged = state?.furniture !== previous?.furniture || state?.level !== previous?.level ||
+      state?.upgraded !== previous?.upgraded || !!state?.deskCrew !== !!previous?.deskCrew;
+    if (geometryChanged) {
       furniture = state?.deskCrew ? studioFurniture(state.level, state.upgraded) : [];
-      crewRoutes = [];
       if (state?.deskCrew && !update.introScene) alignDirector(state);
-      if (state?.deskCrew && state.furniture && Object.keys(state.furniture).length) {
-        [0, 1, 3, 4].slice(0, state.level + 1).forEach((worker, seat) => {
-          const id = `desk${seat}`;
-          const offset = furnitureOffset(furniture, id, state.furniture);
-          const start = seats[seat].map((value, i) => value + offset[i]);
-          const target = crewPaths[worker].path.at(-1);
-          crewRoutes[worker] = pathMetrics(studioWalkRoute(state.level, start, target, state.upgraded, state.furniture, id));
-        });
-      }
+    }
+    const castChanged = state?.deskCrew?.some((worker, seat) => worker?.id !== previous?.deskCrew?.[seat]?.id);
+    if (geometryChanged || castChanged || state?.index !== previous?.index || settings?.title !== update.title) {
+      choreography = state?.deskCrew ? studioCrewScene(state.index ?? 1, state) : undefined;
     }
     settings = update;
-    cancelAnimationFrame(frame);
-    if (!settings.animated) {
-      started = null;
-      draw();
-    } else {
-      if (settings.introScene) draw();
-      frame = requestAnimationFrame(animate);
-    }
+    if (!settings.animated) started = null;
+    invalidate();
   };
   function stopDirector() {
-    cancelAnimationFrame(directorFrame);
+    jobs.delete(activityFrame);
+    activity = undefined;
+    jobs.delete(directorFrame);
+    canvas.removeAttribute('data-walking');
     director = undefined;
     visiting = false;
     for (const pin of Object.values(pins)) pin.removeAttribute('aria-busy');
   }
   function animateEnding(animated, duration, show) {
-    cancelAnimationFrame(closingFrame);
+    jobs.delete(closingFrame);
     show(animated ? 0 : 1);
     if (!animated) return;
     let start;
-    let previous = -Infinity;
     function frame(time) {
       start ??= time;
       const progress = clamp((time - start) / duration);
-      if (time - previous >= 40 || progress === 1) {
-        show(progress);
-        previous = time;
-      }
-      if (progress < 1) closingFrame = requestAnimationFrame(frame);
+      show(progress);
+      if (progress < 1) closingFrame = enqueue(frame);
     }
-    closingFrame = requestAnimationFrame(frame);
+    closingFrame = enqueue(frame);
   }
   refresh.closingShot = (active, animated) => {
     outcome = null;
     animateEnding(active && animated, 4900, progress => {
       closing = active ? progress : null;
-      draw();
+      invalidate();
     });
   };
   refresh.outcomeShot = (cue, animated) => {
     closing = null;
     animateEnding(animated, 3900, progress => {
       outcome = { ...cue, progress, animated };
-      draw();
+      invalidate();
     });
   };
   refresh.position = where => {
-    cancelAnimationFrame(prologueAnimation);
+    jobs.delete(prologueAnimation);
     prologue = null;
     stopDirector();
     openWindow = false;
     location = where;
     if (settings?.state?.deskCrew && !settings.introScene) alignDirector(settings.state);
-    draw();
+    invalidate();
+  };
+  refresh.invalidate = invalidate;
+  refresh.cancelWalk = () => {
+    const current = director;
+    stopDirector();
+    director = current && { position: current.position, facing: current.facing };
+    invalidate();
+  };
+  refresh.interact = (kind, motion, done, unreachable) => {
+    const station = stations[kind];
+    const { level, upgraded, furniture: positions } = settings.state;
+    const target = officeActivityPoint(level, upgraded, positions, kind);
+    if (!target) return unreachable();
+    refresh.walk(target, motion, () => {
+      if (Math.hypot(director.position[0] - target[0], director.position[1] - target[1]) > .12) return unreachable();
+      director.facing = station.facing;
+      if (!motion) { done(); return; }
+      const effect = { kind, progress: 0 };
+      activity = effect;
+      let start;
+      let complete = false;
+      function perform(time) {
+        start ??= time;
+        effect.progress = clamp((time - start) / (kind === 'flower' ? 1110 : 1510));
+        if (effect.progress >= .73 && !complete) {
+          complete = true;
+          done();
+        }
+        invalidate();
+        if (effect.progress < 1 && activity === effect) activityFrame = enqueue(perform);
+        else if (activity === effect) activity = undefined;
+      }
+      activityFrame = enqueue(perform);
+    });
+  };
+  refresh.step = (offset, motion) => {
+    const position = director?.position ?? stationPosition(location);
+    refresh.walk(position.map((axis, i) => axis + offset[i]), motion);
   };
   refresh.walk = (destination, motion, arrive = () => {}) => {
     if (!settings?.state?.deskCrew || !destination) return;
@@ -1229,7 +1492,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     const end = () => {
       director = { position: route.at(-1), facing: station?.facing ?? director?.facing ?? 0 };
       canvas.removeAttribute('data-walking');
-      if (!settings.animated) draw();
+      invalidate();
       arrive();
     };
     if (!motion || !journey) return end();
@@ -1247,10 +1510,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       });
       director = { position: [leg.from[0] + leg.dx * distance / leg.length, leg.from[1] + leg.dz * distance / leg.length],
         facing: Math.atan2(leg.dx, leg.dz), stride: Math.sin((time - start) / 55) * .68 };
-      if (!settings.animated) draw();
-      directorFrame = requestAnimationFrame(walk);
+      invalidate();
+      directorFrame = enqueue(walk);
     }
-    directorFrame = requestAnimationFrame(walk);
+    directorFrame = enqueue(walk);
   };
   refresh.walkClick = (event, motion) => {
     const { left, top } = canvas.getBoundingClientRect();
@@ -1274,8 +1537,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
         phase = prologue.phase;
         showPhase(phase);
       }
-      if (changed || (motion && (phase === 'walk' || phase === 'dream'))) draw();
-      prologueAnimation = requestAnimationFrame(frame);
+      if (changed || (motion && (phase === 'walk' || phase === 'dream'))) invalidate();
+      prologueAnimation = enqueue(frame);
     }
     frame(start);
   };
@@ -1309,10 +1572,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       const length = distance / leg.length;
       director = { position: [leg.from[0] + leg.dx * length, leg.from[1] + leg.dz * length],
         facing: Math.atan2(leg.dx, leg.dz), stride: Math.sin(elapsed / 45) * .72 };
-      draw();
-      directorFrame = requestAnimationFrame(walk);
+      invalidate();
+      directorFrame = enqueue(walk);
     }
-    directorFrame = requestAnimationFrame(walk);
+    directorFrame = enqueue(walk);
     return true;
   };
   refresh.jumpOut = arrive => {
@@ -1347,10 +1610,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
         if (progress >= 1) { arrive(); return; }
         director = windowJumpPose(progress);
       }
-      draw();
-      directorFrame = requestAnimationFrame(run);
+      invalidate();
+      directorFrame = enqueue(run);
     }
-    directorFrame = requestAnimationFrame(run);
+    directorFrame = enqueue(run);
   };
   return refresh;
 }
