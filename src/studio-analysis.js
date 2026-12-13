@@ -53,8 +53,8 @@ function bellmanReason(best, choice) {
 }
 
 export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
-  const width = 280, height = 174, stepX = 316, stepY = 194, top = 34;
-  const rem = units => units / 16 + 'rem';
+  const width = 168, height = 94, stepX = 196, stepY = 108, top = 26;
+  const em = units => units / 16 + 'em';
   const cards = [], lines = [];
   const x = column => column * stepX;
   const y = row => top + row * stepY;
@@ -148,11 +148,11 @@ export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
   const fullWidth = x(columns) + width + 4;
   const fullHeight = y(Math.max(...cards.map(card => card.row))) + height + 4;
   const labels = Array.from({ length: columns }, (_, index) =>
-    `<span class="studio-tree-day" style="left:${rem(x(index + 1))}">Смена ${day + index}</span>`).join('');
+    `<span class="studio-tree-day" style="left:${100 * x(index + 1) / fullWidth}%">Смена ${day + index}</span>`).join('');
   const content = cards.map(({ column, row, kind, title, state, path: key, status }) => {
     const body = `<strong>${title}</strong><span>Собрано ${number(state.dev)}</span><span>Тесты ${number(state.qa)}</span>
       <span>Касса <span class="studio-value">${money(state.cash)}</span></span>${status ? `<span>${status}</span>` : ''}`;
-    const style = `class="studio-tree-node ${kind}" style="left:${rem(x(column))};top:${rem(y(row))}"`;
+    const style = `class="studio-tree-node ${kind}" style="left:${em(x(column))};top:${em(y(row))}"`;
     return `<button type="button" ${style} data-studio="tree-inspect" data-value="${key}" aria-pressed="${key === selected}">${body}</button>`;
   }).join('');
   const summary = branch => `${outcomeText(branch.value)} — ${number(branch.value.ready)} из ${brief.required} блоков — ${money(branch.value.cash)}`;
@@ -170,7 +170,7 @@ export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
     <p>Беллман смотрит на все оставшиеся смены. Он проверяет, хватит ли денег до срока, можно ли сдать ТЗ и сколько денег останется после оплаты. Перед запуском смены сравнивай, какой выбор приблизит сдачу и сколько времени останется на тестирование и приёмку.</p>
     ${explanation || `<p>${reports.length && sharesPath ? 'Пока твои смены совпадают с расчётом. ' : ''}Нажми на узел, чтобы сравнить варианты и их итог к сроку.</p>`}
     <div class="studio-tree-scroll" data-tree tabindex="0" aria-label="Дерево смен слева направо">
-      <div class="studio-tree-layout" style="width:${rem(fullWidth)};height:${rem(fullHeight)};--tree-card-width:${rem(width)};--tree-card-height:${rem(height)}">
+      <div class="studio-tree-layout" style="width:${em(fullWidth)};height:${em(fullHeight)};--tree-card-width:${em(width)};--tree-card-height:${em(height)};--tree-fit:${1598 / fullWidth}cqw">
         <svg viewBox="0 0 ${fullWidth} ${fullHeight}" aria-hidden="true">${lines.join('')}</svg>
         ${labels}${content}
       </div>

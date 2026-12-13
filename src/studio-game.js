@@ -26,6 +26,23 @@ const key = 'first-office-studio-v1';
 const preferenceKey = 'first-office-options-v1';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const settings = { motion: !reducedMotion.matches, ...read(preferenceKey) };
+const scaleControl = document.createElement('label');
+scaleControl.className = 'studio-scale';
+const scales = [70, 85, 100, 110];
+scaleControl.innerHTML = 'Масштаб <input type="range" min="0" max="3" step="1" aria-label="Масштаб игры">';
+const scaleInput = scaleControl.querySelector('input');
+const savedScale = Number.isFinite(settings.scale) ? settings.scale : 100;
+scaleInput.value = scales.reduce((best, value, index) =>
+  Math.abs(value - savedScale) < Math.abs(scales[best] - savedScale) ? index : best, 0);
+function applyScale() {
+  settings.scale = scales[scaleInput.valueAsNumber];
+  document.documentElement.style.fontSize = settings.scale + '%';
+}
+applyScale();
+scaleInput.addEventListener('change', () => {
+  applyScale();
+  write(preferenceKey, settings);
+});
 const motion = () => settings.motion && !reducedMotion.matches;
 const awardKey = 'first-office-achievements-v1';
 const awards = makeAwards({ ...read(awardKey) }, value => write(awardKey, value), motion);
@@ -360,6 +377,7 @@ function renderOffice() {
     : (!opening && nextAction()[1] === 'orders' ? '' : primary(...nextAction())) + (opening && !motion() && opening.scene !== 'purchase' ? button('Пропустить вступление', 'skip-intro') : '');
   $('#footer').innerHTML = `${studio ? toolbar('Начать заново', 'restart') : ''}
     ${motionButton()}`;
+  $('#footer').prepend(scaleControl);
   office({ scenario: 'studio', director: person(), state: sceneState, introScene: opening?.scene, introSpeech: opening?.speech, introTempo,
     shiftEndsAt: studio?.pending?.endsAt,
     animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
@@ -1042,7 +1060,7 @@ function shiftView() {
     const devChange = Math.round((plan.dev - baseline.dev) * 100) / 100;
     const qaChange = Math.round((plan.qa - baseline.qa) * 100) / 100;
     const comparison = devChange || qaChange
-      ? `<small class="studio-plan-comparison">К плану 1 — Разработка ${signedBlocks(devChange)} — Тестирование ${signedBlocks(qaChange)}</small>` : '';
+      ? `<small class="studio-plan-comparison">К плану ${baseline.number}:<br>– Разработать ${signedBlocks(devChange)}<br>– Протестировать ${signedBlocks(qaChange)}</small>` : '';
     const outcome = lastShift ? advanceShift(brief, progress, plan) : null;
     const result = outcome?.result;
     const effect = outcome?.due != null ? `<small>Кассы не хватит на платёж «${outcome.obligation}».</small>`
@@ -1117,7 +1135,7 @@ function archiveView() {
   const projects = history.map(entry => button(projectTitle(entry.brief.id), 'archive-project', {
     value: entry.brief.id, pressed: entry === project,
   }));
-  const shifts = project.shifts.map(entry => button(`Смена ${entry.day} — ${changeCash(entry.cash - entry.cashBefore)}`, 'archive-shift', {
+  const shifts = project.shifts.map(entry => button(`Смена ${entry.day}: ${changeCash(entry.cash - entry.cashBefore)}`, 'archive-shift', {
     value: entry.day, pressed: entry === report,
   }));
   let content = '';
