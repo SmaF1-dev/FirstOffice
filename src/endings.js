@@ -123,9 +123,10 @@ export function studioEnding(ending, money) {
     cue: { kind: 'studio', confirmed: !!report.result?.requiredMet, external: report.id === 'publisher' } };
 }
 
-export function makeEndingPlayer(office) {
+export function makeEndingPlayer(office, { variant } = {}) {
   const screen = document.createElement('dialog');
   screen.className = 'ending-screen';
+  screen.classList.toggle('studio-ending', variant === 'studio');
   screen.setAttribute('aria-label', 'Финальная сцена');
   screen.innerHTML = `<div class="ending-caption"><p role="status"></p><div class="ending-actions">
       <button type="button" class="secondary" data-ending-skip>Пропустить сцену</button>

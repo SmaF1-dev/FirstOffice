@@ -47,11 +47,27 @@ dialog.ending-screen[open] { display: grid; align-items: end; justify-items: cen
 .ending-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ending-actions button { min-height: 42px; }
 .ending-static .ending-art { animation: none; }
+.studio-ending .ending-caption {
+  width: min(50rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  color: var(--ink);
+}
+.studio-ending .ending-caption p {
+  max-inline-size: 70ch;
+  font-size: var(--studio-body);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.studio-ending .ending-actions { flex-wrap: wrap; }
+.studio-ending .ending-actions button { max-inline-size: 100%; }
 
 .ending-facts { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); margin: 12px 0; }
 .ending-facts div { padding: 10px 12px; border-radius: 8px; background: #edf3e9; }
 .ending-facts dt { font-size: 12px; }
 .ending-facts dd { margin: 4px 0 0; font-size: 17px; font-weight: 680; }
+.studio-dialog .ending-facts dt { font-size: var(--studio-note); color: var(--studio-muted); }
+.studio-dialog .ending-facts dd { font-size: var(--studio-card); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 body[data-ending-handoff] #dialog[open] { animation: ending-reveal 180ms ease both; }
 .ending-cover { position: absolute; inset: 0; z-index: 3; background: #25372d; pointer-events: none; }

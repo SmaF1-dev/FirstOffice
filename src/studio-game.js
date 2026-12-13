@@ -4,13 +4,14 @@ import { activateEvent, canHire, declineOrder, deferChange, forecastStudio, hasA
 import { bench, crewCandidates, expressJob, makeBrief, maxShiftLength, offices, projectById, studioWorker } from './studio-projects.js';
 import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, finalShiftChoices, projectHours,
   rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
-import { bellmanView, controlView, drawPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
+import { bellmanView, controlView, mountPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
 import { makeEndingPlayer, studioEnding } from './endings.js';
 import { icon } from './icons.js';
 import { portrait } from './portrait.js';
 import { heroNameError, heroOptions, heroProfile, resolveHero } from './studio-hero.js';
 import { fadeThrough } from './scene-transition.js';
 import { makeHeroPreview, makeOffice, officeActivityPoint } from './scene.js';
+import { studioPinLayout } from './studio-pins.js';
 import { eventById } from './studio-events.js';
 import { guideStep, guideSteps, tutorialAction, tutorialHint } from './studio-guide.js';
 import { newPostalGame, postalAnalysis, postalHeight, postalMoves, postalStage, postalTile, postalWidth, restartPostalGame, sailPostalGame } from './studio-postal.js';
@@ -51,6 +52,7 @@ let baselineCache;
 let deskIndex = 0;
 let notice = '';
 let highlighted;
+let plot;
 
 app.classList.add('simple-ui', 'studio-ui');
 dialog.classList.add('studio-dialog');
@@ -75,8 +77,9 @@ const helper = document.createElement('aside');
 helper.className = 'studio-helper';
 helper.setAttribute('aria-label', 'ИИ-помощник');
 app.append(helper);
-const office = makeOffice($('#scene'), pins, $('#office-speech'));
-const playEnding = makeEndingPlayer(office);
+const arrangePins = studioPinLayout(app, pins, () => office.invalidate());
+const office = makeOffice($('#scene'), pins, $('#office-speech'), { arrangePins });
+const playEnding = makeEndingPlayer(office, { variant: 'studio' });
 const person = () => resolveHero(studio?.director, studio?.profile);
 const demoStudio = newStudio('lera', 16);
 const demoScene = {
@@ -129,6 +132,9 @@ function button(text, action, { value = '', style = 'secondary', disabled = fals
 }
 
 const textGroup = (...parts) => `<span class="studio-text-group">${parts.filter(Boolean).map(part => `<span>${part}</span>`).join(' ')}</span>`;
+const orderMeta = project => `<div class="studio-order-meta">${textGroup(project.client, project.type, `До ${project.maxDeadline} смен`)}</div>`;
+const orderDescription = project => `<p class="studio-order-description">${project.brief}</p>`;
+const rate = (value, unit) => `<span class="studio-rate">${expense(value)}/${unit}</span>`;
 
 const primary = (text, action, value, disabled) => button(text, action, { value, disabled, style: 'primary' });
 const toolbar = (text, action, pressed) => button(text, action, { pressed, style: 'text-button' });
@@ -345,6 +351,8 @@ function open(name) {
 
 function close() {
   furnitureDrag = undefined;
+  plot?.dispose();
+  plot = undefined;
   dialog.close();
   view = '';
   if (notice === 'bench' || notice === 'rush') notice = '';
@@ -359,8 +367,11 @@ function close() {
 }
 
 function renderDialog(keepPosition = true) {
+  plot?.dispose();
+  plot = undefined;
   const scroll = keepPosition ? dialog.querySelector('.dialog-body')?.scrollTop : 0;
-  const treeScroll = keepPosition ? dialog.querySelector('[data-tree]')?.scrollLeft : 0;
+  const previousTree = keepPosition ? dialog.querySelector('[data-tree]') : null;
+  const treeScroll = { left: previousTree?.scrollLeft ?? 0, top: previousTree?.scrollTop ?? 0 };
   const treeOpen = keepPosition && dialog.querySelector('.studio-bellman-details')?.open;
   const reviewOpen = keepPosition && dialog.querySelector('.postal-review')?.open;
   const focused = keepPosition ? document.activeElement?.dataset : null;
@@ -375,11 +386,11 @@ function renderDialog(keepPosition = true) {
   const treeDetails = dialog.querySelector('.studio-bellman-details');
   if (treeDetails && treeOpen) treeDetails.open = true;
   if (reviewOpen && dialog.querySelector('.postal-review')) dialog.querySelector('.postal-review').open = true;
-  if (tree) tree.scrollLeft = treeScroll ?? 0;
+  if (tree) tree.scrollTo(treeScroll);
   const replay = dialog.querySelector('[data-studio="replay-plot"]');
   if (replay) {
     replay.hidden = !motion();
-    drawPlot(dialog.querySelector('[data-plot]'), motion());
+    plot = mountPlot(dialog.querySelector('[data-plot]'), motion());
   }
   renderHelper();
 }
@@ -603,8 +614,8 @@ function projectsView() {
     const story = project.id === 'demo';
     const brief = makeBrief(project.id, studio.draftTerms[project.id]);
     return `<article${story ? ' class="studio-story-order"' : ''}>
-      ${textGroup(project.client, project.type, `До ${project.maxDeadline} смен`)}
-      <h3>${project.title}</h3><p>${project.brief}</p>
+      ${orderMeta(project)}
+      <h3>${project.title}</h3>${orderDescription(project)}
       ${story ? '<p>Демо открывает путь к релизу. До него можно выполнить другие заказы.</p>' : ''}
       ${canDecline ? `<p>Оплата при сдаче ${income(brief.payment)}.</p>` : ''}
       ${button('Ознакомиться', 'select-project', { value: project.id })}</article>`;
@@ -656,11 +667,12 @@ function briefHours(brief, progress, resources) {
   return `<section class="studio-project-hours" aria-labelledby="brief-hours-title">
     <h3 id="brief-hours-title">${progress ? 'Осталось до дедлайна' : 'Часы на весь проект'}</h3>
     <p>На один блок нужно ${number(brief.dev)} ч разработки и ${number(brief.qa)} ч тестирования.</p>
+    <div class="tableau-scroll" tabindex="0" role="region" aria-label="Таблица часов">
     <table class="studio-table"><thead><tr><th scope="col">Работа</th><th scope="col">Нужно</th><th scope="col">Есть</th></tr></thead>
       <tbody><tr><th scope="row">Разработка</th><td>${number(dev.required)} ч</td><td>${number(dev.available)} ч</td></tr>
         <tr><th scope="row">Тестирование</th><td>${number(qa.required)} ч</td><td>${number(qa.available)} ч</td></tr>
         ${shared ? `<tr><th scope="row">Общие часы</th><td></td><td>${number(shared)} ч</td></tr>` : ''}
-      </tbody></table>
+      </tbody></table></div>
     <p>В «Нужно» уже учтена приёмка. Из ${number(qa.required)} ч тестирования ${number(qa.required - review)} ч идут на блоки и ${number(review)} ч на приёмку.</p>
     <p>Свободные часы тестирования можно заранее потратить на подготовку к приёмке, до ${number(brief.acceptance / 2)} ч.
       Финальная проверка проходит в последнюю смену. Стенд доступен ${number(resources.bench)} ч за смену.</p>
@@ -674,10 +686,10 @@ function orderCosts(resources, shifts, launchFee) {
   return `<details class="studio-details studio-payroll">
     <summary>Расход: ${expense(cost * shifts + launchFee)} за ${shifts} см. <small>по текущим условиям</small></summary>
     <p>Зарплата ${expense(wages)} и аренда ${expense(rent)} за смену.${launchFee ? ` Размещение после приёмки ${expense(launchFee)}.` : ''}</p>
-    <div class="tableau-scroll"><table class="studio-table"><thead><tr>
+    <div class="tableau-scroll" tabindex="0" role="region" aria-label="Таблица зарплат"><table class="studio-table"><thead><tr>
       <th scope="col">Сотрудник</th><th scope="col">Часы оплаты</th><th scope="col">Ставка</th><th scope="col">За смену</th>
       </tr></thead><tbody>${people.map(worker => `<tr><th scope="row">${worker.name}${worker.assigned ? '' : ' — резерв'}</th>
-      <td>${number(worker.time)}</td><td>${expense(worker.wage)}/ч</td><td>${expense(worker.pay)}</td></tr>`).join('')}
+      <td>${number(worker.time)}</td><td>${rate(worker.wage, 'ч')}</td><td>${expense(worker.pay)}</td></tr>`).join('')}
       </tbody></table></div><p>Оплата начисляется за длительность смены в пределах личного лимита сотрудника. Резерв тоже оплачивается.</p>
     </details>`;
 }
@@ -707,7 +719,7 @@ function briefView() {
     <label for="terms-${field}">${label}</label><output for="terms-${field}">${brief[field]}</output>
     <input id="terms-${field}" type="range" min="${min}" max="${max}" step="1" value="${brief[field]}" data-brief-term="${field}">
     <small>${min}</small><small>${max}</small></div>`;
-  return layout(project.title, `${textGroup(project.type, project.client)}<p>${project.brief}</p>
+  return layout(project.title, `${orderMeta(project)}${orderDescription(project)}
     ${canDecline ? `<p>В кассе <strong>${money(studio.cash)}</strong>.</p>` : ''}
     ${!draft ? '<p>ТЗ утверждено.</p>' : `<div class="studio-form">
       ${project.scope.length > 1 ? slider('Блоки', 'required', project.scope[0], project.scope.at(-1)) : ''}
@@ -727,11 +739,11 @@ function workerCard(worker) {
   const displayHours = Math.min(worker.hours, studio.active?.brief.hours ?? draft?.hours ?? 6);
   const action = (label, id, disabled) => button(label, 'staff-check', { value: id + '/' + worker.id, disabled });
   return `<article data-candidate="${worker.id}"${employed ? ' class="studio-employed"' : ''}><span class="studio-meta">${worker.role} — ${worker.grade}${employed ? ' — В команде' : ''}</span><h3>${worker.name}</h3>
-    <p class="candidate-hours">До ${worker.hours} ч за смену — ${expense(worker.wage)}/ч</p><p>${worker.help}</p>
+    <p class="candidate-hours">До ${worker.hours} ч за смену — ${rate(worker.wage, 'ч')}</p><p>${worker.help}</p>
     ${employed && worker.skill !== 'analysis' ? `<p class="studio-meta">${assigned ? 'На проекте' : 'В резерве'}</p>` : ''}
     <div class="studio-actions">${employed
       ? action('Уволить', 'fire') + (worker.skill === 'analysis' ? '' : action(assigned ? 'В резерв' : 'На проект', 'assign'))
-      : action('Нанять за ' + expense(displayHours * worker.wage) + '/смена', 'hire', !canHire(studio, worker.id))}
+      : action(`<span>Нанять за ${rate(displayHours * worker.wage, 'смена')}</span>`, 'hire', !canHire(studio, worker.id))}
       ${!employed && studio.staff.length >= offices[studio.office].seats ? '<small>Все места заняты</small>' : ''}
       ${(studio.deferred ?? []).some(change => change.id === worker.id) ? '<small>Изменение запланировано</small>' : ''}</div></article>`;
 }
@@ -906,13 +918,14 @@ function buildView() {
   const game = postalGame;
   const cells = Array.from({ length: postalWidth * postalHeight }, (_, index) => {
     const tile = postalTile(game, index);
-    return `<span class="${tile.kind}${tile.destination || tile.pickup ? ' destination' : ''}">${tile.boat ? '⛵' : tile.kind === 'port' ? 'Порт'
+    return `<span class="${tile.kind}${tile.destination || tile.pickup ? ' destination' : ''}">${tile.boat ? '⛵' : tile.kind === 'port' ? '⚓'
       : tile.kind === 'reef' ? '▪' : tile.kind === 'island' ? '✉' : tile.kind === 'delivered' ? '✓' : ''}</span>`;
   });
   const message = game.status === 'won' ? 'Все посылки доставлены.' : game.status === 'lost' ? 'Ходы закончились.'
     : game.bumped ? 'Там пройти нельзя.' : game.loaded ? 'Вези посылку к выделенному острову.' : 'Вернись в порт за следующей посылкой.';
   return layout('Игра «Островная почта»', `<p>Сыграйте в текущую версию. Новые блоки открывают острова и рифы.</p><p>Маршрут ${game.stage}. Управляйте стрелками на экране или клавиатуре.</p>
     <div class="studio-postal" aria-hidden="true">${cells.join('')}</div>
+    <p class="studio-postal-key">⚓ Порт</p>
     <p class="studio-postal-status" aria-live="polite">${message} Доставлено ${game.delivered} из ${game.stage}. Осталось ходов ${game.limit - game.turns}.</p>
     <div class="studio-postal-controls">${[['up', '↑', 'Вверх'], ['left', '←', 'Влево'], ['down', '↓', 'Вниз'], ['right', '→', 'Вправо']]
       .map(([value, symbol, label]) => button(`${symbol}<span class="visually-hidden">${label}</span>`, 'sail-postal', { value, disabled: game.status !== 'sailing' })).join('')}</div>
@@ -1398,7 +1411,7 @@ function handleAction(action, value) {
     case 'tree-inspect':
       (view === 'archive' ? archive : analytics.example ?? analytics).inspect = value;
       renderDialog(); return;
-    case 'replay-plot': drawPlot(dialog.querySelector('[data-plot]'), motion()); return;
+    case 'replay-plot': plot?.replay(motion()); return;
     case 'replay': showEnding(); return;
     case 'reset': restart(); return;
   }

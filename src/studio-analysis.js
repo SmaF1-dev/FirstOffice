@@ -11,7 +11,7 @@ export const outcomeText = result => result.broke ? 'Кассовый разры
     : result.accepted ? 'Приёмка проведена, блоков не хватило' : 'Приёмка не проведена';
 
 function table(head, rows) {
-  return `<div class="tableau-scroll"><table class="studio-table"><thead><tr>${head.map(cell => `<th scope="col">${cell}</th>`).join('')}</tr></thead>
+  return `<div class="tableau-scroll" tabindex="0" role="region" aria-label="Таблица расчёта"><table class="studio-table"><thead><tr>${head.map(cell => `<th scope="col">${cell}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -53,7 +53,8 @@ function bellmanReason(best, choice) {
 }
 
 export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
-  const width = 168, height = 94, stepX = 196, stepY = 108, top = 26;
+  const width = 280, height = 174, stepX = 316, stepY = 194, top = 34;
+  const rem = units => units / 16 + 'rem';
   const cards = [], lines = [];
   const x = column => column * stepX;
   const y = row => top + row * stepY;
@@ -147,11 +148,11 @@ export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
   const fullWidth = x(columns) + width + 4;
   const fullHeight = y(Math.max(...cards.map(card => card.row))) + height + 4;
   const labels = Array.from({ length: columns }, (_, index) =>
-    `<span class="studio-tree-day" style="left:${x(index + 1)}px">Смена ${day + index}</span>`).join('');
+    `<span class="studio-tree-day" style="left:${rem(x(index + 1))}">Смена ${day + index}</span>`).join('');
   const content = cards.map(({ column, row, kind, title, state, path: key, status }) => {
     const body = `<strong>${title}</strong><span>Собрано ${number(state.dev)}</span><span>Тесты ${number(state.qa)}</span>
-      <span>Касса ${money(state.cash)}${status ? ` — ${status}` : ''}</span>`;
-    const style = `class="studio-tree-node ${kind}" style="left:${x(column)}px;top:${y(row)}px"`;
+      <span>Касса <span class="studio-value">${money(state.cash)}</span></span>${status ? `<span>${status}</span>` : ''}`;
+    const style = `class="studio-tree-node ${kind}" style="left:${rem(x(column))};top:${rem(y(row))}"`;
     return `<button type="button" ${style} data-studio="tree-inspect" data-value="${key}" aria-pressed="${key === selected}">${body}</button>`;
   }).join('');
   const summary = branch => `${outcomeText(branch.value)} — ${number(branch.value.ready)} из ${brief.required} блоков — ${money(branch.value.cash)}`;
@@ -169,8 +170,8 @@ export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
     <p>Беллман смотрит на все оставшиеся смены. Он проверяет, хватит ли денег до срока, можно ли сдать ТЗ и сколько денег останется после оплаты. Перед запуском смены сравнивай, какой выбор приблизит сдачу и сколько времени останется на тестирование и приёмку.</p>
     ${explanation || `<p>${reports.length && sharesPath ? 'Пока твои смены совпадают с расчётом. ' : ''}Нажми на узел, чтобы сравнить варианты и их итог к сроку.</p>`}
     <div class="studio-tree-scroll" data-tree tabindex="0" aria-label="Дерево смен слева направо">
-      <div class="studio-tree-layout" style="width:${fullWidth}px;height:${fullHeight}px">
-        <svg width="${fullWidth}" height="${fullHeight}" aria-hidden="true">${lines.join('')}</svg>
+      <div class="studio-tree-layout" style="width:${rem(fullWidth)};height:${rem(fullHeight)};--tree-card-width:${rem(width)};--tree-card-height:${rem(height)}">
+        <svg viewBox="0 0 ${fullWidth} ${fullHeight}" aria-hidden="true">${lines.join('')}</svg>
         ${labels}${content}
       </div>
     </div></section>`;
@@ -251,40 +252,49 @@ export function controlView(strategy, inspect) {
   return html;
 }
 
-const chartFrames = new WeakMap();
-
-export function drawPlot(canvas, animated) {
-  if (!canvas) return;
-  cancelAnimationFrame(chartFrames.get(canvas));
+export function mountPlot(canvas, animated) {
   const { area, paths } = JSON.parse(canvas.dataset.plot);
   const ctx = canvas.getContext('2d');
-  const { width, height } = canvas;
+  if (!ctx) return;
   const points = [...area, ...paths.flat()];
   const [maxX, maxY] = [0, 1].map(axis => Math.max(1, Math.ceil(Math.max(...points.map(point => point[axis])))));
-  const left = 44, right = width - 18, top = 14, bottom = height - 52;
-  const toCanvas = ([x, y]) => [left + x / maxX * (right - left), bottom - y / maxY * (bottom - top)];
-  function path(nodes) {
-    ctx.beginPath();
-    nodes.forEach((point, index) => index ? ctx.lineTo(...toCanvas(point)) : ctx.moveTo(...toCanvas(point)));
-  }
-  function render(progress) {
+  let geometry;
+  let frame;
+  let progress;
+  let disposed = false;
+
+  function paint() {
+    if (!geometry) return;
+    const { width, height, left, right, top, bottom, font, fontSize, ink, xValues, yValues } = geometry;
+    const toCanvas = ([x, y]) => [left + x / maxX * (right - left), bottom - y / maxY * (bottom - top)];
+    function path(nodes) {
+      ctx.beginPath();
+      nodes.forEach((point, index) => index ? ctx.lineTo(...toCanvas(point)) : ctx.moveTo(...toCanvas(point)));
+    }
+
     ctx.fillStyle = '#f6f9ef';
     ctx.fillRect(0, 0, width, height);
-    ctx.font = '16px Rubik, sans-serif';
+    ctx.font = font;
     ctx.strokeStyle = '#d7e1d3';
     ctx.lineWidth = 1;
-    ctx.fillStyle = '#385b47';
-    for (let step = 0; step <= 4; step += 1) {
-      const x = step * maxX / 4, y = step * maxY / 4;
+    ctx.fillStyle = ink;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    for (const x of xValues) {
       path([[x, 0], [x, maxY]]);
       ctx.stroke();
+      ctx.fillText(number(x), toCanvas([x, 0])[0], bottom + fontSize);
+    }
+    ctx.textAlign = 'right';
+    for (const y of yValues) {
       path([[0, y], [maxX, y]]);
       ctx.stroke();
-      ctx.fillText(number(x), toCanvas([x, 0])[0] - 8, bottom + 21);
-      ctx.fillText(number(y), 3, toCanvas([0, y])[1] + 5);
+      ctx.fillText(number(y), left - fontSize * .45, toCanvas([0, y])[1]);
     }
-    ctx.fillText('Собрано, блоков', right - 133, height - 10);
-    ctx.fillText('Протестировано, блоков', left + 6, top + 18);
+    ctx.textAlign = 'left';
+    ctx.fillText('Протестировано, блоков', left, fontSize);
+    ctx.textAlign = 'right';
+    ctx.fillText('Собрано, блоков', right, height - fontSize * .7);
     path(area);
     ctx.closePath();
     ctx.fillStyle = '#b7d4be80';
@@ -310,17 +320,60 @@ export function drawPlot(canvas, animated) {
       ctx.fill();
     }
   }
-  canvas.dataset.playing = String(animated);
-  render(animated ? 0 : 1);
-  if (!animated) return;
-  let start;
-  function frame(time) {
-    if (!canvas.isConnected) return;
-    start ??= time;
-    const progress = Math.min(1, (time - start) / 1450);
-    render(progress);
-    if (progress === 1) canvas.dataset.playing = 'false';
-    else chartFrames.set(canvas, requestAnimationFrame(frame));
+
+  function measure() {
+    if (disposed) return;
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    if (!width || !height) return;
+    const ratio = devicePixelRatio || 1;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    const style = getComputedStyle(canvas);
+    const fontSize = parseFloat(style.fontSize);
+    const font = `${fontSize}px ${style.fontFamily}`;
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+    ctx.font = font;
+
+    const stepValues = (max, count) => Array.from({ length: count + 1 }, (_, step) => step * max / count);
+    const yValues = stepValues(maxY, Math.max(2, Math.min(5, Math.floor(height / (fontSize * 3.8)))));
+    const textWidth = value => ctx.measureText(number(value)).width;
+    const left = Math.max(...yValues.map(textWidth)) + fontSize * .9;
+    const right = width - Math.max(fontSize, textWidth(maxX) / 2 + 4);
+    const xStepWidth = Math.max(textWidth(maxX), textWidth(maxX * .75), fontSize * 3) + fontSize;
+    const xValues = stepValues(maxX, Math.max(1, Math.min(6, Math.floor((right - left) / xStepWidth))));
+    geometry = { width, height, font, fontSize, left, right, top: fontSize * 2.15, bottom: height - fontSize * 3,
+      ink: style.color, xValues, yValues };
+    paint();
   }
-  chartFrames.set(canvas, requestAnimationFrame(frame));
+
+  function replay(animate) {
+    cancelAnimationFrame(frame);
+    canvas.dataset.playing = String(animate);
+    progress = animate ? 0 : 1;
+    paint();
+    if (!animate) return;
+    const start = performance.now();
+    function advance(time) {
+      progress = Math.min(1, Math.max(0, (time - start) / 1450));
+      paint();
+      if (progress === 1) canvas.dataset.playing = 'false';
+      else frame = requestAnimationFrame(advance);
+    }
+    frame = requestAnimationFrame(advance);
+  }
+
+  const observer = new ResizeObserver(measure);
+  observer.observe(canvas);
+  document.fonts.ready.then(measure);
+  window.addEventListener('resize', measure);
+  replay(animated);
+  return {
+    replay,
+    dispose() {
+      disposed = true;
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      cancelAnimationFrame(frame);
+    },
+  };
 }

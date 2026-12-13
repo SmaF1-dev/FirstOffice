@@ -1179,7 +1179,7 @@ function introDream(director, time) {
   return { mesh, floorFaces };
 }
 
-export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
+export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
     const replacement = canvas.cloneNode();
@@ -1297,6 +1297,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
     const { mesh, shopAnchor, floorFaces } = roomCache.scene;
     const moving = roomPeople(settings.director, state, poses, furnishing, activity);
     drawMesh(mesh.faces, width, height, zoom, center, ratio, floorFaces, moving.faces);
+    const anchors = [];
     for (const [id, pin] of Object.entries(pins)) {
       if (pin.hidden) continue;
       const base = settings.state?.deskCrew && id === 'team' ? [-.1, 2.74, -3.12] : stations[id].anchor;
@@ -1304,8 +1305,12 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false } = {}) {
       const anchor = id === 'shop' ? shopAnchor : [base[0] + dx, base[1], base[2] + dz];
       const point = settings.state?.market === 'garage' && ['board', 'archive', 'team'].includes(id)
         ? [anchor[0] - .9, anchor[1], anchor[2]] : anchor;
-      place(pin, width / 2 + center[0] + dot(point, X) * zoom, height / 2 - center[1] - dot(point, Y) * zoom);
+      const x = width / 2 + center[0] + dot(point, X) * zoom;
+      const y = height / 2 - center[1] - dot(point, Y) * zoom;
+      if (arrangePins && pin.matches('.scene-pin')) anchors.push({ id, x, y });
+      else place(pin, x, y);
     }
+    arrangePins?.(anchors, width, height);
     if (prologue) {
       speech.hidden = prologue.phase !== 'thought';
       if (!speech.hidden) {

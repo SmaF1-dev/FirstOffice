@@ -130,8 +130,16 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
 
   async function project(id) {
     await laptop();
+    const typography = selector => evaluate(`(() => {
+      const style = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+      return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight, style.color];
+    })()`);
+    const card = `#dialog article:has([data-studio="select-project"][data-value="${id}"])`;
+    const before = await Promise.all(['.studio-order-meta', '.studio-order-description'].map(selector => typography(card + ' ' + selector)));
     await inDialog('select-project', id);
     await openView('brief');
+    const after = await Promise.all(['.studio-order-meta', '.studio-order-description'].map(selector => typography('#dialog ' + selector)));
+    assert.deepEqual(after, before);
     assert.match(await dialogText(), /Смены/);
   }
 
@@ -438,7 +446,8 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.ok(await evaluate(`(() => {
     const team = document.querySelector('#team-pin').getBoundingClientRect();
     const reports = document.querySelector('#archive-pin').getBoundingClientRect();
-    return team.left > reports.right;
+    return team.left >= reports.right || reports.left >= team.right ||
+      team.top >= reports.bottom || reports.top >= team.bottom;
   })()`));
   await capture('studio-office-tour');
   await action('guide-next');
