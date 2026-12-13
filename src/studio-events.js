@@ -1,17 +1,22 @@
 import { campaignEvents } from './campaign-events.js';
 
 const ordinary = (sign, group) => campaignEvents.filter(event => !event.company && Math.sign(event.amount) === sign)
-  .slice(0, 15).map(event => ({ ...event, group, amount: Math.round(event.amount / 4) }));
+  .slice(0, 15).map(event => {
+    const base = Math.abs(event.amount);
+    const amount = base < 160 ? Math.max(50, Math.min(70, Math.round(base / 10) * 5))
+      : Math.min(150, Math.round(base / 15) * 5 + 45);
+    return { ...event, group, amount: sign * amount };
+  });
 
 export const studioEvents = [
   ...ordinary(1, 'income'),
   ...ordinary(-1, 'loss'),
   ...[
-    ['jam', 'Победа на джеме', 'Жюри присудило студии денежную премию.', 460],
-    ['grant', 'Грант на прототип', 'Фонд выделил деньги на следующий этап игры.', 500],
-    ['museum-prize', 'Приз музея', 'Комиссия наградила студию за интерактивную работу.', 340],
-    ['bundle', 'Предзаказ сборника', 'Площадка оплатила участие игры в сборнике.', 390],
-    ['sponsor', 'Спонсор показа', 'Спонсор перевёл аванс за показ демо.', 430],
+    ['jam', 'Победа на джеме', 'Жюри присудило студии денежную премию.', 2750],
+    ['grant', 'Грант на прототип', 'Фонд выделил деньги на следующий этап игры.', 3000],
+    ['museum-prize', 'Приз музея', 'Комиссия наградила студию за интерактивную работу.', 2000],
+    ['bundle', 'Предзаказ сборника', 'Площадка оплатила участие игры в сборнике.', 2250],
+    ['sponsor', 'Спонсор показа', 'Спонсор перевёл аванс за показ демо.', 2500],
   ].map(([id, title, detail, amount]) => ({ id, title, detail, amount, group: 'jackpot' })),
   ...[
     ['meteor', 'Метеорит', 'Метеорит пробил крышу. Работать в помещении больше нельзя.', 'end'],

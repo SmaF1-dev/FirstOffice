@@ -669,7 +669,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.equal((await state()).cash, 179);
   console.log('Студия: завышенное ТЗ, убыток $304, восстановление на меньшем заказе и отдельный кассовый разрыв.');
 
-  for (const [seed, amount, message] of [[1, -46, 'Списание $46.'], [5, 50, 'Награда $50.']]) {
+  for (const [seed, amount, message] of [[1, -105, 'Списание $105.'], [5, 110, 'Награда $110.']]) {
     const saved = JSON.stringify(JSON.stringify({ ...first, seed }));
     await evaluate(`localStorage.setItem('first-office-studio-v1', ${saved})`);
     await send('Page.reload', { ignoreCache: true });

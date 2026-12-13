@@ -388,6 +388,14 @@ test('События имеют 50 сюжетов, редкие группы и 
   assert.deepEqual(Object.fromEntries(Object.entries(counts).map(([group, list]) => [group, list.length])),
     { income: 15, loss: 15, jackpot: 5, absurd: 5, choice: 10 });
   assert.equal(new Set(studioEvents.map(event => event.id)).size, 50);
+  for (const events of [counts.income, counts.loss]) {
+    const amounts = events.map(event => Math.abs(event.amount));
+    const small = amount => amount >= 50 && amount <= 70;
+    const standard = amount => amount >= 100 && amount <= 150;
+    assert.ok(amounts.some(small) && amounts.some(standard));
+    assert.ok(amounts.every(amount => small(amount) || standard(amount)));
+  }
+  assert.ok(counts.jackpot.every(({ amount }) => amount >= 2000 && amount <= 3000));
   const rng = randomFor(23);
   const sample = Array.from({ length: 20_000 }, () => pickStudioEvent(rng, [], { staff: ['dev'] }));
   const fraction = group => sample.filter(event => event.group === group).length / sample.length;
