@@ -190,7 +190,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       })()`);
       await until(() => evaluate('document.querySelector("#scene").dataset.walking === "true"'), 'директор идёт по офису');
       await until(() => evaluate('!document.querySelector("#monitor-pin").hidden'), 'первый блок сборки');
-      assert.match(await evaluate('document.querySelector("#shift-developed").textContent'), /^0 → [123]$/);
+      assert.match(await evaluate('document.querySelector("#shift-developed").getAttribute("aria-label")'), /^Было 0, стало [123]$/);
       await clickAt('#monitor-pin');
       await openView('build');
       await evaluate(`(() => {
@@ -218,8 +218,8 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       await inDialog('close');
       await clickAt('#board-pin');
       await openView('problems');
-      assert.equal(await evaluate('document.querySelector("#shift-developed").textContent'), '0 → 3');
-      assert.equal(await evaluate('document.querySelector("#shift-tested").textContent'), '0 → 2');
+      assert.equal(await evaluate('document.querySelector("#shift-developed").getAttribute("aria-label")'), 'Было 0, стало 3');
+      assert.equal(await evaluate('document.querySelector("#shift-tested").getAttribute("aria-label")'), 'Было 0, стало 2');
       assert.match(await dialogText(), /В очереди на тестирование 1 бл\./);
       await inDialog('close');
       await send('Page.reload', { ignoreCache: true });
@@ -500,6 +500,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('orders');
   await inDialog('event');
   await inDialog('activate-event');
+  await until(() => evaluate('!document.querySelector(".studio-event-reveal")'), 'исход события открыт');
   assert.match(await dialogText(), /Свободная полка|Арендодатель разрешил/);
   assert.match(await dialogText(), /Касса не изменится/);
   assert.doesNotMatch(await dialogText(), /Входящие/);
@@ -766,6 +767,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     await laptop();
     await inDialog('event');
     await inDialog('activate-event');
+    await until(() => evaluate('!document.querySelector(".studio-event-reveal")'), 'исход события открыт');
     const reading = await state();
     assert.ok(reading.pending && reading.eventPending);
     assert.ok(await evaluate('document.querySelector(".studio-event-toast").hidden'));
@@ -776,6 +778,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   }
   await inDialog('close');
   const safeMarker = () => evaluate('document.querySelector("#shop-pin").style.cssText');
+  await until(() => evaluate('!!document.querySelector("#shop-pin").style.left'), 'плашка сейфа размещена');
   const beforeBench = await safeMarker();
   await capture('studio-investment-safe');
   await clickAt('#shop-pin');
@@ -896,7 +899,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await until(() => evaluate('!document.querySelector("#flower-pin").hidden'), 'смена с загороженным окном');
   assert.ok(await evaluate('document.querySelector("#window-view-pin").hidden'));
 
-  const future = { ...timed, furniture: { 0: { plant0: [-4.17, -1.35] } },
+  const future = { ...timed, flowerWaterings: 2, furniture: { 0: { plant0: [-4.17, -1.35] } },
     pending: { ...timed.pending, endsAt: Date.now() + 10_000 } };
   await loadFixture(future, true);
   await action('title-continue');
@@ -905,10 +908,13 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await clickAt('#team-pin');
   await openView('team');
   assert.equal((await state()).wateredShift, undefined);
+  assert.equal((await state()).flowerWaterings, 2);
   await inDialog('close');
   await clickAt('#flower-pin');
   await until(() => evaluate('document.querySelector("#flower-pin").disabled'), 'цветок полит');
   assert.equal((await state()).wateredShift, timed.day);
+  assert.equal((await state()).flowerWaterings, 3);
+  assert.match(await evaluate('document.querySelector("#announcement").textContent'), /Стадия 2 из 5/);
   assert.equal((await state()).cash, timed.cash);
   await capture('studio-flower');
   const laptopProjection = () => evaluate('document.querySelector("#laptop-pin").style.cssText');
@@ -920,13 +926,18 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await advanceClock();
   await until(() => evaluate('document.querySelector("#window-view-pin").hidden && document.querySelector("#flower-pin").hidden'), 'занятия закончились');
   assert.equal((await state()).cash, timed.pending.report.cash);
+  await send('Page.reload', { ignoreCache: true });
+  await titleReady();
+  assert.equal((await state()).flowerWaterings, 3);
 
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-  await loadFixture({ ...future, pending: { ...future.pending, endsAt: Date.now() + 10000 } }, true);
+  await loadFixture({ ...future, flowerWaterings: 11, pending: { ...future.pending, endsAt: Date.now() + 10000 } }, true);
   await action('title-continue');
   assert.ok(await evaluate('document.querySelector("#app").classList.contains("no-motion")'));
   await clickAt('#flower-pin');
   assert.equal((await state()).wateredShift, timed.day);
+  assert.equal((await state()).flowerWaterings, 12);
+  assert.match(await evaluate('document.querySelector("#flower-pin").textContent'), /Цветёт/);
   assert.ok(await evaluate('document.querySelector("#flower-pin").disabled'));
   await send('Emulation.setEmulatedMedia', { features: [] });
 

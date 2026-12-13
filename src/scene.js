@@ -84,14 +84,18 @@ function contact(mesh, x, z, width, depth, floor = '#e8b786') {
   }
 }
 
-function plant(mesh, x, y, z, size = 1, leafLift = 0) {
+function plantPot(mesh, x, y, z, size) {
   mesh.lathe(x, y, z, [[0, .17 * size], [.32 * size, .22 * size]], '#c87557', 12);
   mesh.lathe(x, y + .30 * size, z, [[0, .177 * size], [.015, .18 * size]], '#654e36', 12);
+}
+
+function plant(mesh, x, y, z, size = 1) {
+  plantPot(mesh, x, y, z, size);
   mesh.box(x, y + .25 * size, z, .045 * size, .72 * size, .045 * size, '#658451');
   for (let i = 0; i < 9; i += 1) {
     const angle = i * 2.4;
     const radius = (.18 + i % 3 * .075) * size;
-    const height = y + (.48 + i * .064) * size + leafLift * (.5 + .5 * i / 8);
+    const height = y + (.48 + i * .064) * size;
     const tip = [x + Math.cos(angle) * radius * 1.65, height + .14 * size, z + Math.sin(angle) * radius * 1.65];
     const center = [x + Math.cos(angle) * radius, height + .14 * size, z + Math.sin(angle) * radius];
     const side = [Math.sin(angle) * .12 * size, .025, -Math.cos(angle) * .12 * size];
@@ -99,6 +103,49 @@ function plant(mesh, x, y, z, size = 1, leafLift = 0) {
     const left = center.map((v, j) => v - side[j]), right = center.map((v, j) => v + side[j]);
     mesh.face([root, left, tip], '#7a9862');
     mesh.face([root, tip, right], '#4c7953');
+  }
+}
+
+const flowerModels = [
+  { height: .20, spread: .11, leaves: 4, heads: [] },
+  { height: .35, spread: .17, leaves: 6, heads: [] },
+  { height: .49, spread: .21, leaves: 8, heads: [[0, 0, 1, .05, '#efac75']] },
+  { height: .62, spread: .25, leaves: 10, heads: [[0, 0, 1, .13, '#f2b394']] },
+  { height: .76, spread: .29, leaves: 12, heads: [[0, 0, 1, .15, '#f3a989'],
+    [-.09, -.19, .76, .10, '#f8c49c'], [.10, .20, .84, .11, '#f8c49c']] },
+];
+
+function windowsillFlower(mesh, x, y, z, stage, lift) {
+  const { height, spread, leaves, heads } = flowerModels[stage] ?? flowerModels[0];
+  plantPot(mesh, x, y, z, .54);
+  const soil = y + .16;
+  const stalk = '#63894e';
+  mesh.box(x, soil, z, .024, height, .024, stalk);
+  for (let i = 0; i < leaves; i += 1) {
+    const along = i / (leaves - 1);
+    const angle = i * 2.4;
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const reach = spread * (1 - .52 * along);
+    const base = soil + height * (.20 + .75 * along);
+    const tip = [x + dx * reach, base + .045 + lift, z + dz * reach];
+    const middle = [x + dx * reach * .53, base + .065 + lift * .6, z + dz * reach * .53];
+    const width = reach * .33;
+    const left = [middle[0] + dz * width, middle[1] - .015, middle[2] - dx * width];
+    const right = [middle[0] - dz * width, middle[1] - .015, middle[2] + dx * width];
+    const root = [x, base, z];
+    mesh.face([root, left, tip, middle], '#83a65d');
+    mesh.face([root, middle, tip, right], '#507d4e');
+  }
+  for (const [dx, dz, at, radius, petal] of heads) {
+    const top = soil + height * at;
+    if (dx || dz) {
+      const base = soil + height * .38;
+      const branchX = x + dx, branchZ = z + dz;
+      mesh.face([[x - .01, base, z], [x + .01, base, z], [branchX + .01, top, branchZ], [branchX - .01, top, branchZ]], stalk);
+      mesh.face([[x, base, z + .01], [x, base, z - .01], [branchX, top, branchZ - .01], [branchX, top, branchZ + .01]], stalk);
+    }
+    mesh.lathe(x + dx, top - .015, z + dz, [[0, radius * .34], [.04, radius], [.07, radius * .78]], petal, 8);
+    mesh.lathe(x + dx, top + .055, z + dz, [[0, radius * .34], [.023, radius * .28]], '#f7d367', 6);
   }
 }
 
@@ -929,7 +976,10 @@ function roomPeople(director, state, poses, prologue, activity) {
   const phase = activity?.progress ?? 0;
   const lift = activity?.kind === 'flower' ? .13 * ease(clamp((phase - .42) * 5)) : 0;
   const reveal = (start, width) => prologue ? ease(clamp((prologue.furnishing - start) / width)) : 1;
-  mesh.reveal([-4.17, 1.17, .86], reveal(.23, .36), () => plant(mesh, -4.17, 1.17, .86, .54, lift));
+  mesh.reveal([-4.17, 1.17, .86], reveal(.23, .36), () => {
+    if (state?.deskCrew) windowsillFlower(mesh, -4.17, 1.17, .86, state.flowerStage, lift);
+    else plant(mesh, -4.17, 1.17, .86, .54);
+  });
   for (const [i, skin] of models.entries()) {
     if (i === 3 && !(state?.level >= 2 && (state.workstations ?? 4) >= 3)) continue;
     if (i === 4 && state?.level !== 3) continue;
@@ -1241,7 +1291,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       const focus = introScene === 'savings' ? ease(clamp((moment - 740) / 620)) : 0;
       const drawer = [2.78, .95, -1.32];
       const zoom = Math.min(width / (dreaming ? 27.1 : 11.1), height / (dreaming ? 18.9 : 9.2)) * (1 + .28 * focus);
-      const center = [-dot(drawer, X) * zoom * focus, -height * .075 - dot(drawer, Y) * zoom * focus];
+      const lowerBedroom = introScene === 'bed' || introScene === 'wake' ? Math.min(24, height * .035) : 0;
+      const center = [-dot(drawer, X) * zoom * focus, -height * .075 - dot(drawer, Y) * zoom * focus - lowerBedroom];
       drawMesh(scene.mesh.faces, width, height, zoom, center, ratio, scene.floorFaces);
       if (settings.introSpeech && scene.head && moment >= 950) {
         speech.textContent = settings.introSpeech;
@@ -1253,9 +1304,11 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     }
     const expansion = Math.max(0, Math.min(3, settings.state?.level ?? 1) - 1);
     const title = settings.title;
-    const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35)) * (title ? .85 : 1);
-    const center = [title ? width * (width >= 820 ? .13 : -.065) : -width * .005,
-      title && width < 820 ? -height * .155 : -height * .12];
+    const fullStudio = !title && expansion === 2 && !!settings.state?.deskCrew;
+    const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35)) *
+      (title ? .85 : fullStudio ? .92 : 1);
+    const center = [width * (title ? (width >= 820 ? .13 : -.065) : fullStudio ? -.045 : -.005),
+      height * (title && width < 820 ? -.155 : fullStudio ? -.095 : -.12)];
     projectFloor = (pixelX, pixelY) => {
       const u = (pixelX - width / 2 - center[0]) / zoom;
       const v = (height / 2 - center[1] - pixelY) / zoom;
@@ -1427,7 +1480,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   };
   refresh.outcomeShot = (cue, animated) => {
     closing = null;
-    animateEnding(animated, 3900, progress => {
+    animateEnding(animated, cue?.kind === 'studio' && cue.confirmed ? 6900 : 3900, progress => {
       outcome = { ...cue, progress, animated };
       invalidate();
     });

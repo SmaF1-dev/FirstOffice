@@ -5,16 +5,16 @@ import { eventById } from './studio-events.js';
 const endings = {
   studio: {
     'home-success': ['island-independent-release',
-      'У первого компьютера нажимают «Опубликовать». На соседнем обновляют страницу магазина.',
-      'Появляется кнопка «Играть». Команда смотрит вступление, а на доску рядом со скриншотом демо крепят страницу релиза.',
+      'Разработчик: Всё, нажимаю «Опубликовать». Видишь игру?\nТестировщик: Секунду… Есть! Скачиваю из магазина.',
+      'Тестировщик: Первая посылка доставлена. Теперь уже в релизе!\nРазработчик: А я всё жду, когда ты скажешь, что сломалось.',
       'Команда запускает опубликованную игру'],
     'home-partial': ['island-release-delayed',
       'Команда доходит до конца маршрута в демоверсии. Директор переносит карточку «Релиз» на следующую дату.',
       'На одном экране остаётся рабочее демо. На другом уже открыт список сцен, которые предстоит закончить.',
       'Рабочая демоверсия и список сцен для следующей сборки'],
     'world-success': ['island-publisher-contract',
-      'На звонке издатель подтверждает сделку. Сотрудник зачитывает письмо, и команда аплодирует.',
-      'На общем экране открывают страницу игры на разных языках, затем фотографируются у первого эскиза острова и подписанного договора.',
+      'Тестировщик: Издатель пишет, что игра уже вышла. Ты где?\nРазработчик: На странице магазина. Читаю первый отзыв.',
+      'Тестировщик: Ну и что там пишут?\nРазработчик: «Как попасть на секретный остров?» Уже нашли!',
       'Команда у страницы игры и подписанного договора с издателем'],
     'world-partial': ['island-publisher-awaits-build',
       'Издатель присылает замечания. Команда перематывает запись показа до проблемного момента.',
@@ -131,10 +131,11 @@ export function makeEndingPlayer(office, { variant } = {}) {
   screen.innerHTML = `<div class="ending-caption"><p role="status"></p><div class="ending-actions">
       <button type="button" class="secondary" data-ending-skip>Пропустить сцену</button>
       <button type="button" class="primary" data-ending-next>Дальше</button></div></div>
-    <div class="ending-cover" hidden></div>`;
+    <div class="ending-fill" hidden></div><div class="ending-cover" hidden></div>`;
   document.body.append(screen);
 
   const cover = screen.querySelector('.ending-cover');
+  const fill = screen.querySelector('.ending-fill');
   const caption = screen.querySelector('p');
   const next = screen.querySelector('[data-ending-next]');
   const skip = screen.querySelector('[data-ending-skip]');
@@ -168,18 +169,22 @@ export function makeEndingPlayer(office, { variant } = {}) {
       office.closingShot(false);
       // Close after the summary is in the top layer so focus stays in the summary.
       screen.close();
+      fill.hidden = true;
+      fill.style.backgroundImage = '';
       delete document.body.dataset.endingHandoff;
       current.asset.image.remove();
       current.asset.image.removeAttribute('src');
       if (prepared === current.asset) prepared = undefined;
       session = undefined;
-    });
+    }, 1000);
   }
 
   function updateArt(current) {
     if (current !== session || current.finishing || current.step !== current.scene.beats.length - 1) return;
     if (current.asset.ready) {
       screen.dataset.shot = 'illustration';
+      fill.style.backgroundImage = `url("${current.asset.image.src}")`;
+      fill.hidden = false;
       current.asset.image.hidden = false;
     }
   }
@@ -191,10 +196,13 @@ export function makeEndingPlayer(office, { variant } = {}) {
     const illustrated = step === scene.beats.length - 1;
     updateArt(current);
     caption.textContent = scene.beats[step];
+    if (current.motion) caption.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'ease-out' });
     next.textContent = illustrated ? 'К итогам' : 'Дальше';
     if (scene.bankrupt && step === 1) office.closingShot(true, current.motion);
     if (scene.bankrupt && illustrated) office.closingShot(true, false);
-    if (current.motion) current.timer = setTimeout(advance, illustrated ? 5600 : step === 0 ? 4200 : 5100);
+    const release = scene.cue?.kind === 'studio' && scene.cue.confirmed;
+    const duration = release ? (illustrated ? 8500 : 7200) : illustrated ? 5600 : step === 0 ? 4200 : 5100;
+    if (current.motion) current.timer = setTimeout(advance, duration);
   }
 
   function advance() {

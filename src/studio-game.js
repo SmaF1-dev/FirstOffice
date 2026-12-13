@@ -1,6 +1,6 @@
-import { activateEvent, canHire, declineOrder, deferChange, forecastStudio, hasAnalyst, newStudio, openingCash, orderCatalog,
+import { activateEvent, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasAnalyst, newStudio, openingCash, orderCatalog,
   projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
-  shiftDuration, signBrief, staffChange, startStudioShift } from './studio-campaign.js';
+  shiftDuration, signBrief, staffChange, startStudioShift, waterFlower } from './studio-campaign.js';
 import { bench, crewCandidates, expressJob, makeBrief, maxShiftLength, offices, projectById, studioWorker } from './studio-projects.js';
 import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, finalShiftChoices, projectHours,
   rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
@@ -33,6 +33,7 @@ let purchaseReady = false;
 let paintHero;
 let shownSignal;
 let eventToastTimer;
+let eventRevealTimer;
 let view = '';
 let draft;
 let orderOrigin;
@@ -56,6 +57,13 @@ let plot;
 
 app.classList.add('simple-ui', 'studio-ui');
 dialog.classList.add('studio-dialog');
+const officeHud = document.createElement('div');
+officeHud.className = 'studio-office-hud';
+const officeInfo = document.createElement('div');
+officeInfo.className = 'studio-office-info';
+officeInfo.append($('#office-caption'), $('#metrics'));
+officeHud.append(officeInfo, $('#control'), $('#footer'));
+app.append(officeHud);
 const pins = { board: $('#board-pin'), team: $('#team-pin'), shop: $('#shop-pin'), archive: $('#archive-pin'), laptop: $('#laptop-pin') };
 for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3', 'window-view', 'flower']) {
   const element = document.createElement('button');
@@ -70,7 +78,15 @@ const eventToast = document.createElement('div');
 eventToast.className = 'studio-event-toast';
 eventToast.hidden = true;
 eventToast.setAttribute('aria-hidden', 'true');
-eventToast.innerHTML = `<strong>${icon('mail', 19)} Новое событие</strong><small>Откройте «Заказы» до следующей смены</small>`;
+const dieFaces = [
+  [[5, 5], [13, 5], [9, 9], [5, 13], [13, 13]],
+  [[9, 9]], [[5, 5], [13, 13]], [[5, 5], [9, 9], [13, 13]],
+  [[5, 5], [13, 5], [5, 13], [13, 13]], [[5, 4], [13, 4], [5, 9], [13, 9], [5, 14], [13, 14]],
+];
+const die = dieFaces.map(pips => `<svg viewBox="0 0 18 18">${pips.map(([x, y]) =>
+  `<circle cx="${x}" cy="${y}" r="1.45"/>`).join('')}</svg>`).join('');
+eventToast.innerHTML = `<strong>${icon('mail', 19)} Новое событие</strong>
+  <small>Откройте «Заказы» до следующей смены</small>`;
 $('#office').append(eventToast);
 pins['event-toast'] = eventToast;
 const helper = document.createElement('aside');
@@ -163,18 +179,24 @@ function updateShiftDisplay(now) {
   if (!report) return;
   const remaining = pending ? Math.min(shiftDuration, Math.max(0, pending.endsAt - now)) : 0;
   const progress = 1 - remaining / shiftDuration;
-  const counter = (start, end) => {
+  const counter = (id, start, end) => {
     const from = completeBlocks(start), to = completeBlocks(end);
-    return from + ' → ' + (from + Math.floor((to - from) * progress));
+    const current = from + Math.floor((to - from) * progress);
+    const value = $(id);
+    value.querySelector('[data-shift-from]').textContent = from;
+    value.querySelector('[data-shift-to]').textContent = current;
+    value.setAttribute('aria-label', `Было ${from}, стало ${current}`);
   };
   const bar = $('#shift-meter');
   if (bar) {
     bar.value = remaining;
     $('#shift-time').textContent = Math.ceil(remaining / 1000) + ' с';
   }
-  $('#shift-developed').textContent = counter(report.before.dev, report.dev);
-  $('#shift-tested').textContent = counter(report.before.qa, report.qa);
+  counter('#shift-developed', report.before.dev, report.dev);
+  counter('#shift-tested', report.before.qa, report.qa);
 }
+
+const shiftCounter = id => `<dd id="${id}"><span data-shift-from></span>${icon('arrow', 19)}<span data-shift-to></span></dd>`;
 
 function motionButton() {
   return toolbar(motion() ? 'Анимация вкл.' : 'Анимация выкл.', 'motion', motion());
@@ -249,8 +271,10 @@ function renderOffice() {
   const progress = active ? `Дедлайн: смена ${studio.day + active.progress.left - 1}` : '';
   const level = (studio?.office ?? 0) + 1;
   const staffCount = studio?.staff.length ?? 0;
+  const flower = flowerGrowth(studio);
   const sceneState = {
     level, workstations: currentOffice.seats,
+    flowerStage: flower.stage,
     deskCrew: (studio?.seats ?? []).map(id => studioWorker(studio, id)),
     phase: studio?.signal ? 'event' : '',
     index: studio?.day ?? 0, market: level === 1 ? 'garage' : 'home', upgraded: !!studio?.bench,
@@ -263,6 +287,7 @@ function renderOffice() {
   app.dataset.introScene = opening?.scene ?? '';
   dialog.classList.toggle('no-motion', !motion());
   $('#office').dataset.level = level;
+  officeHud.dataset.level = level;
   $('#office').dataset.staff = staffCount;
   $('#office').classList.toggle('closed', studio?.ending?.id === 'bankrupt');
   $('#topbar').innerHTML = `<div class="brand"><span class="brand-icon">${icon('office', 23)}</span><strong>Первый офис</strong></div>
@@ -292,7 +317,8 @@ function renderOffice() {
   const watered = studio.wateredShift === studio.day;
   pin('window-view', 'office-activity', 'Выглянуть в окно', 'window',
     running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'window-view'));
-  pin('flower', 'office-activity', watered ? 'Полито' : 'Полить цветок', 'plant',
+  const flowerStatus = flower.remaining ? '' : ' <small>Цветёт</small>';
+  pin('flower', 'office-activity', `${watered ? 'Полито' : 'Полить цветок'}${flowerStatus}`, 'plant',
     running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'flower'));
   const canvas = $('#scene');
   if (playing) {
@@ -305,7 +331,7 @@ function renderOffice() {
 
   for (let i = 0; i < 4; i += 1) {
     const id = 'desk' + i, worker = sceneState.deskCrew[i];
-    pin(id, 'desk', worker ? `${worker.name} <small>${worker.role}</small>` : `Стол ${i + 1} <small>Свободно</small>`, 'team',
+    pin(id, 'desk', worker ? worker.name : `Стол ${i + 1} <small>Свободно</small>`, 'team',
       playing && i < currentOffice.seats && (!running || !!worker));
     pins[id].dataset.value = i;
   }
@@ -322,8 +348,8 @@ function renderOffice() {
   }
   $('#control').innerHTML = running || studio?.reportDue
     ? `${primary(...nextAction(), '', running)}${running ? `<div class="studio-clock"><progress id="shift-meter" max="${shiftDuration}"></progress><span id="shift-time"></span></div>` : ''}
-      <dl class="studio-shift-count"><div><dt>Блоков разработано</dt><dd id="shift-developed"></dd></div>
-      <div><dt>Блоков протестировано</dt><dd id="shift-tested"></dd></div></dl>`
+      <dl class="studio-shift-count"><div><dt>Блоков разработано</dt>${shiftCounter('shift-developed')}</div>
+      <div><dt>Блоков протестировано</dt>${shiftCounter('shift-tested')}</div></dl>`
     : (!opening && nextAction()[1] === 'orders' ? '' : primary(...nextAction())) + (opening && !motion() && opening.scene !== 'purchase' ? button('Пропустить вступление', 'skip-intro') : '');
   $('#footer').innerHTML = `${studio ? toolbar('Начать заново', 'restart') : ''}
     ${motionButton()}`;
@@ -350,6 +376,11 @@ function open(name) {
 }
 
 function close() {
+  if (eventRevealTimer) {
+    clearTimeout(eventRevealTimer);
+    eventRevealTimer = undefined;
+    renderOffice();
+  }
   furnitureDrag = undefined;
   plot?.dispose();
   plot = undefined;
@@ -367,6 +398,7 @@ function close() {
 }
 
 function renderDialog(keepPosition = true) {
+  if (eventRevealTimer && dialog.querySelector('.studio-event-reveal')) return;
   plot?.dispose();
   plot = undefined;
   const scroll = keepPosition ? dialog.querySelector('.dialog-body')?.scrollTop : 0;
@@ -497,7 +529,19 @@ function renderIntro() {
 }
 
 function advanceIntro() {
-  if (title || studio?.phase !== 'intro') return;
+  if (title || transitioning || studio?.phase !== 'intro') return;
+  if (!motion() || intro[introStep + 1]?.scene === 'forum') return swapIntro();
+  transitioning = true;
+  app.inert = true;
+  fadeThrough($('#studio-cover'), true, swapIntro, () => {
+    transitioning = false;
+    app.inert = false;
+    if (studio.phase === 'intro') $('#control button').focus({ preventScroll: true });
+    else focusOffice();
+  }, 1100);
+}
+
+function swapIntro() {
   if (introStep + 1 >= intro.length) return finishIntro();
   introStep += 1;
   save({ ...studio, introStep });
@@ -532,7 +576,7 @@ function setupView() {
       <small id="hero-name-error" aria-live="polite"></small>
       ${options}
     </div></form>`,
-  button('К титулу', 'close') + `<button type="submit" form="hero-form" class="primary">${studio ? 'Заменить кампанию и начать' : 'Начать игру'}</button>`);
+  button('Назад', 'close') + `<button type="submit" form="hero-form" class="primary">${studio ? 'Заменить кампанию и начать' : 'Начать игру'}</button>`);
 }
 
 function startCampaign() {
@@ -935,6 +979,11 @@ function buildView() {
 }
 
 function eventView() {
+  if (eventRevealTimer) return layout('Случайное событие',
+    `<div class="studio-event-reveal">
+      <span class="studio-event-die" aria-hidden="true"><span>${die}</span></span>
+      <p role="status">Бросаем кубик…</p>
+    </div>`);
   const event = studio.signal && eventById[studio.signal.id];
   const receipt = studio.eventReceipt;
   const known = !event && receipt && eventById[receipt.id];
@@ -1140,9 +1189,13 @@ function officeActivity(kind) {
   office.interact(kind, motion(), () => {
     if (studio.pending !== pending || Date.now() >= pending.endsAt) return;
     if (kind === 'flower') {
-      save({ ...studio, wateredShift: studio.day });
+      const next = waterFlower(studio, Date.now());
+      if (next === studio) return;
+      const { stage } = flowerGrowth(next);
+      const grew = stage !== flowerGrowth(studio).stage;
+      save(next);
       renderOffice();
-      announce('Цветок полит.');
+      announce(grew ? `Цветок вырос. Стадия ${stage + 1} из ${flowerStages}.` : 'Цветок полит.');
     } else announce('Герой выглянул в окно.');
   }, () => announce('Подойти к этому месту сейчас не получается.'));
 }
@@ -1316,7 +1369,19 @@ function handleAction(action, value) {
       return;
     case 'activate-event':
       if (view !== 'event' || !studio.signal) return;
-      save(activateEvent(studio)); renderOffice(); renderDialog(); return;
+      save(activateEvent(studio));
+      dismissEventToast();
+      if (!motion()) { renderOffice(); renderDialog(); return; }
+      eventRevealTimer = setTimeout(() => {
+        eventRevealTimer = undefined;
+        renderOffice();
+        if (view !== 'event' || !dialog.open) return;
+        renderDialog();
+        dialog.querySelector('#dialog-title').focus({ preventScroll: true });
+      }, 820);
+      renderDialog(false);
+      dialog.querySelector('#dialog-title').focus({ preventScroll: true });
+      return;
     case 'sail-postal':
       if (view !== 'build' || postalGame?.status !== 'sailing') return;
       postalGame = sailPostalGame(postalGame, value);

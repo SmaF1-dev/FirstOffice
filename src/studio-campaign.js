@@ -6,13 +6,32 @@ import { findServerPosition } from './studio-layout.js';
 
 export const openingCash = 675;
 export const shiftDuration = 10_000;
+export const flowerStages = 5;
+const wateringsPerStage = 3;
+const maxFlowerWaterings = (flowerStages - 1) * wateringsPerStage;
+
+const flowerWaterings = value => Number.isInteger(value) ? Math.min(maxFlowerWaterings, Math.max(0, value)) : 0;
+
+export function flowerGrowth(studio) {
+  const waterings = flowerWaterings(studio.flowerWaterings);
+  return {
+    stage: Math.floor(waterings / wateringsPerStage),
+    remaining: waterings === maxFlowerWaterings ? 0 : wateringsPerStage - waterings % wateringsPerStage,
+  };
+}
+
+export function waterFlower(studio, now) {
+  if (!studio.pending || now >= studio.pending.endsAt || studio.wateredShift === studio.day) return studio;
+  const waterings = Math.min(maxFlowerWaterings, flowerWaterings(studio.flowerWaterings) + 1);
+  return { ...studio, wateredShift: studio.day, flowerWaterings: waterings };
+}
 
 export function newStudio(director, seed = 0, profile) {
   return {
     director: resolveHero(director).id, ...(profile ? { profile: heroProfile(director, profile) } : {}), phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
     active: null, reports: [], contracts: [], ending: null,
     seed, candidates: makeCandidates(seed), seats: [null, null], knownOffers: [], declinedOrders: [], draftTerms: {},
-    furniture: {},
+    furniture: {}, flowerWaterings: 0,
     pending: null, reportDue: false, signal: null, seenEvents: [], cashHistory: [], deferred: [],
     guide: { step: 0, reached: 0, hidden: false, bench: false, rush: false }, rushDay: null,
   };
@@ -43,6 +62,8 @@ export function restoreStudio(saved) {
   if (!saved) return saved;
   const state = { ...newStudio(saved.director, saved.seed ?? 0), ...saved };
   state.director = resolveHero(state.director).id;
+  const previousWatering = Number(Number.isInteger(saved.wateredShift) && saved.wateredShift > 0);
+  state.flowerWaterings = flowerWaterings(saved.flowerWaterings ?? previousWatering);
   if (saved.profile != null) state.profile = heroProfile(state.director, saved.profile);
   delete state.deskItems;
   delete state.queue;

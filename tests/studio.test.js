@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activateEvent, controlExample, declineOrder, deferChange, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers, orderCatalog,
+import { activateEvent, controlExample, declineOrder, deferChange, flowerGrowth, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers, orderCatalog,
   projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
-  staffChange, startStudioShift } from '../src/studio-campaign.js';
+  staffChange, startStudioShift, waterFlower } from '../src/studio-campaign.js';
 import { bellmanView, shiftAnalysis, simplexView } from '../src/studio-analysis.js';
 import { pickStudioEvent, randomFor, studioEvents } from '../src/studio-events.js';
 import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene, studioWalkRoute } from '../src/scene.js';
@@ -629,6 +629,36 @@ test('Мебель между окном и героем блокирует ос
     assert.deepEqual(officeActivityPoint(level, true, blocked, 'flower'), flower);
     assert.deepEqual(officeActivityPoint(level, true, { plant0: movedAside }, 'window-view'), window);
   }
+});
+
+test('Цветок растёт после каждого третьего полива до пятой стадии', () => {
+  let studio = start();
+  const cash = studio.cash;
+  assert.deepEqual(flowerGrowth(studio), { stage: 0, remaining: 3 });
+  assert.equal(waterFlower(studio, 1_000), studio);
+  const stages = [];
+  for (let day = 1; day <= 13; day += 1) {
+    const pending = { endsAt: 11_000, duration: shiftDuration };
+    studio = { ...studio, day, pending };
+    assert.equal(waterFlower(studio, pending.endsAt), studio);
+    studio = waterFlower(studio, 1_000);
+    assert.equal(waterFlower(studio, 2_000), studio);
+    assert.equal(studio.cash, cash);
+    studio = restoreStudio(JSON.parse(JSON.stringify(studio)));
+    stages.push(flowerGrowth(studio).stage);
+  }
+  assert.deepEqual(stages, [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4]);
+  assert.equal(studio.flowerWaterings, 12);
+  assert.deepEqual(flowerGrowth(studio), { stage: 4, remaining: 0 });
+});
+
+test('Из старого сохранения засчитывается последний известный полив', () => {
+  const legacy = start();
+  delete legacy.flowerWaterings;
+  assert.equal(restoreStudio(legacy).flowerWaterings, 0);
+  const restored = restoreStudio({ ...legacy, wateredShift: 2, day: 2, pending: { endsAt: 11_000, duration: shiftDuration } });
+  assert.deepEqual(flowerGrowth(restored), { stage: 0, remaining: 2 });
+  assert.equal(waterFlower(restored, 1_000), restored);
 });
 
 test('Разбор почтового маршрута использует карту, столкновения и последний допустимый ход', () => {
