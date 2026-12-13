@@ -421,6 +421,10 @@ export function officeActivityPoint(level, bench, positions, kind) {
 
 export function studioWalkRoute(level, origin, destination, bench = false, positions, ignore) {
   const obstacles = officeObstacles('studio', level, { studioCampaign: true, bench, positions, ignore });
+  return walkAround(level, origin, destination, obstacles);
+}
+
+function walkAround(level, origin, destination, obstacles) {
   const clear = studioWalkable(level, obstacles);
   const right = studioWalkRight(level);
   const crosses = (a, b) => {
@@ -465,6 +469,40 @@ export function studioWalkRoute(level, origin, destination, bench = false, posit
     i = end;
   }
   return compact;
+}
+
+export function studioExitRoutes(state, poses) {
+  const { level, upgraded, furniture: positions, deskCrew } = state;
+  const items = studioFurniture(level, upgraded);
+  const workers = [2, ...studioCrewSeats.filter((_, seat) => deskCrew[seat])];
+  return workers.map((worker, index) => {
+    const pose = poses[worker];
+    const seat = studioCrewSeats.indexOf(worker);
+    // A seated worker can leave their chair, but the desk still blocks the way.
+    const obstacles = furnitureObstacles(items, positions, undefined, item =>
+      pose.sitting && item.id === `desk${seat}` ? item.collisions.slice(0, 1) : item.collisions);
+    const lane = -.485 + (index - (workers.length - 1) / 2) * .17;
+    const target = [-3.61, lane];
+    const path = walkAround(level, pose.position, target, obstacles);
+    return { worker, lane, pose, route: pathMetrics(path) };
+  });
+}
+
+function exitPose({ route, lane, pose: initial }, elapsed, runTime) {
+  const takeoff = route.path.at(-1);
+  if (elapsed < runTime) {
+    const duration = Math.min(runTime, route.distance * 300);
+    const progress = clamp(1 - (runTime - elapsed) / Math.max(1, duration));
+    if (!progress || !route.distance) return initial;
+    return walkPose(route, progress, elapsed, false, initial.facing, -Math.PI / 2);
+  }
+  const progress = clamp((elapsed - runTime) / 680);
+  const pose = windowJumpPose(progress);
+  // If furniture blocks the sill, take off from the nearest reachable point.
+  const approach = ease(clamp(progress / .48));
+  pose.position[0] += (takeoff[0] + 3.61) * (1 - approach);
+  pose.position[1] = takeoff[1] + (lane - takeoff[1]) * approach;
+  return pose;
 }
 
 export function crewPose(worker, progress, time, shift = 0, route = crewPaths[worker]) {
@@ -1249,6 +1287,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   let visiting = false;
   let directorFrame = 0;
   let openWindow = false;
+  let lastPoses, exiting, conversation;
   let prologue;
   let prologueAnimation;
   let closing = null;
@@ -1316,7 +1355,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       return [(u * Y[2] - X[2] * v) / determinant, (X[0] * v - u * Y[0]) / determinant];
     };
     const working = !settings.animated || started === null ? null : Math.min(1, time / settings.duration);
-    const progress = outcome?.animated ? Math.min(.65, outcome.progress) : working;
+    const progress = conversation ? null : outcome?.animated ? Math.min(.65, outcome.progress) : working;
     const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
     if (choreography) for (const member of choreography.crew) {
       const current = title ? (settings.animated ? .04 : null) : progress;
@@ -1325,6 +1364,17 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     }
     if (progress === null || settings.state?.deskCrew) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
     if (title) poses[2] = { position: [.12, -1.65], facing: .24 };
+    if (conversation) {
+      const { speaker, listener } = conversation;
+      for (const worker of [speaker, listener]) {
+        const other = worker === speaker ? listener : speaker;
+        const pose = poses[worker];
+        const talking = worker === speaker;
+        poses[worker] = { ...pose, talking, typing: 0,
+          facing: facingAt(pose.position, poses[other].position),
+          armLift: talking ? .18 + .08 * Math.sin(timestamp / 180) : 0 };
+      }
+    }
     if (activity && director) {
       const strength = Math.sin(Math.PI * activity.progress);
       poses[2] = { ...director, pitch: activity.kind === 'window-view' ? strength * .14 : strength * .045,
@@ -1339,6 +1389,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     } else if (settings.state?.staffCount !== undefined) {
       [0, 1, 3, 4].slice(settings.state.staffCount).forEach(worker => { poses[worker].hidden = true; });
     }
+    if (exiting) for (const [worker, pose] of exiting) poses[worker] = pose;
+    lastPoses = poses;
     const furnishing = prologue?.pose ? prologue : null;
     const state = settings.state;
     const key = [settings.scenario, state?.level, state?.market, state?.phase, state?.upgraded, state?.branch,
@@ -1375,7 +1427,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       return;
     }
     const staffCount = expansion + 3;
-    const speaker = poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden);
+    const speaker = conversation?.speaker ?? (outcome || exiting ? -1 :
+      poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden));
     speech.hidden = speaker < 0;
     if (speaker >= 0) {
       const [x, z] = poses[speaker].position;
@@ -1387,7 +1440,14 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
         ['Нашёл, что поправить.', 'Сверяю часы.', 'Посмотри на этот вариант.', 'Готово.', 'Заберу эту задачу.'],
         ['Закончил работу.', 'Тестирование завершено!', 'Можно отправлять.', 'Отправляю заказ.', 'Сохраняю отчёт.'],
       ];
-      speech.textContent = lines[(settings.state?.index ?? 0) % 3][speaker];
+      speech.textContent = conversation?.text ?? lines[(settings.state?.index ?? 0) % 3][speaker];
+      if (conversation) {
+        const half = speech.offsetWidth / 2 + 6;
+        const x = parseFloat(speech.style.left);
+        const left = Math.max(half, Math.min(width - half, x));
+        speech.style.setProperty('--tail', `${x - left}px`);
+        place(speech, left, Math.max(speech.offsetHeight + 8, parseFloat(speech.style.top)));
+      }
     }
   }
   function scheduleFrame() {
@@ -1478,6 +1538,21 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       invalidate();
     });
   };
+  refresh.say = line => {
+    conversation = null;
+    speech.classList.toggle('release-speech', !!line);
+    if (line) {
+      const crew = settings.state.deskCrew;
+      const available = studioCrewSeats.filter((_, seat) => crew[seat]);
+      const pick = (skill, except) => available.find(id => id !== except && crew[studioCrewSeats.indexOf(id)].skill === skill);
+      const tester = pick('qa');
+      const dev = pick('dev') ?? available.find(id => id !== tester) ?? 2;
+      const qa = pick('qa', dev) ?? available.find(id => id !== dev) ?? 2;
+      const [role, text] = line;
+      conversation = { speaker: role === 'dev' ? dev : qa, listener: role === 'dev' ? qa : dev, text };
+    }
+    invalidate();
+  };
   refresh.outcomeShot = (cue, animated) => {
     closing = null;
     animateEnding(animated, cue?.kind === 'studio' && cue.confirmed ? 6900 : 3900, progress => {
@@ -1490,6 +1565,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     prologue = null;
     stopDirector();
     openWindow = false;
+    exiting = undefined;
     location = where;
     if (settings?.state?.deskCrew && !settings.introScene) alignDirector(settings.state);
     invalidate();
@@ -1637,6 +1713,25 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     return true;
   };
   refresh.jumpOut = arrive => {
+    if (settings.state?.deskCrew && lastPoses) {
+      const runners = studioExitRoutes(settings.state, lastPoses);
+      const runTime = Math.max(900, ...runners.map(({ route }) => route.distance * 215));
+      // Launch in a tight wave so silhouettes stay distinct in the narrow opening.
+      const stagger = 85;
+      stopDirector();
+      openWindow = true;
+      let start;
+      function escape(time) {
+        start ??= time;
+        const elapsed = time - start;
+        if (elapsed >= runTime + 680 + (runners.length - 1) * stagger) { arrive(); return; }
+        exiting = runners.map((runner, i) => [runner.worker, exitPose(runner, elapsed, runTime + i * stagger)]);
+        invalidate();
+        directorFrame = enqueue(escape);
+      }
+      directorFrame = enqueue(escape);
+      return;
+    }
     const origin = director?.position ?? stationPosition(location);
     stopDirector();
     openWindow = true;

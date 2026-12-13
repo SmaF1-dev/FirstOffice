@@ -6,7 +6,7 @@ import { activateEvent, controlExample, declineOrder, deferChange, flowerGrowth,
   staffChange, startStudioShift, waterFlower } from '../src/studio-campaign.js';
 import { bellmanView, shiftAnalysis, simplexView } from '../src/studio-analysis.js';
 import { pickStudioEvent, randomFor, studioEvents } from '../src/studio-events.js';
-import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene, studioWalkRoute } from '../src/scene.js';
+import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene, studioExitRoutes, studioWalkRoute } from '../src/scene.js';
 import { heroNameError, resolveHero } from '../src/studio-hero.js';
 import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgress, projectHours, shiftPlans,
   shiftResources } from '../src/studio-planning.js';
@@ -614,6 +614,28 @@ test('Окно и горшок доступны разными маршрута�
     assert.notDeepEqual(window, flower);
     assert.deepEqual(studioWalkRoute(level, origin, window, true).at(-1), window);
     assert.deepEqual(studioWalkRoute(level, origin, flower, true).at(-1), flower);
+  }
+});
+
+test('При перезапуске вся команда обходит переставленную мебель на пути к окну', () => {
+  for (const level of [1, 2, 3]) {
+    const state = { level, upgraded: true, deskCrew: Array(level + 1).fill({}), furniture: { plant1: [-.4, -2.05] } };
+    const poses = [];
+    poses[2] = { position: stationPosition('board') };
+    for (const { worker, position } of studioCrewScene(1, state).crew) poses[worker] = { position, sitting: true };
+    const runners = studioExitRoutes(state, poses);
+    assert.equal(runners.length, level + 2);
+    for (const { worker, route, lane } of runners) {
+      assert.deepEqual(route.path[0], poses[worker].position);
+      assert.deepEqual(route.path.at(-1), [-3.61, lane]);
+      assert.ok(lane - .24 > -1.11 && lane + .24 < .14);
+      for (const [i, [x, z]] of route.path.slice(1).entries()) {
+        const [a, b] = route.path[i];
+        for (let t = 0; t <= 1; t += .02) {
+          assert.ok(Math.abs(a + (x - a) * t + .4) >= .44 || Math.abs(b + (z - b) * t + 2.05) >= .44);
+        }
+      }
+    }
   }
 });
 

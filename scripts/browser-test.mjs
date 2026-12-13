@@ -240,9 +240,16 @@ try {
       await clickAt('[data-ending-skip]');
     } else {
       if (bankrupt) await clickAt('[data-ending-next]');
-      if (!automatic) await clickAt('[data-ending-next]');
+      if (await evaluate(`${screen}.classList.contains('office-conversation')`)) {
+        for (let i = 0; i < 4; i++) {
+          await until(() => evaluate(`!document.querySelector('#office-speech').hidden &&
+            document.querySelector('#office-speech').textContent === ${screen}.querySelector('p').textContent`), 'реплика сотрудника');
+          if (!automatic) await clickAt('[data-ending-next]');
+          else break;
+        }
+      } else if (!automatic) await clickAt('[data-ending-next]');
       await until(() => evaluate(`${screen}.dataset.shot === "illustration" && ${screen}.querySelector("img").naturalWidth > 0`),
-        'загружена иллюстрация финала');
+        'загружена иллюстрация финала', automatic ? 24000 : 8000);
       assert.match(await evaluate(`${screen}.querySelector("img").src`), new RegExp('/assets/ending-scenes/' + id + '\\.webp$'));
       await capture(id + (await evaluate('innerWidth') < 600 ? '-mobile' : '-scene'));
       await clickAt('[data-ending-next]');

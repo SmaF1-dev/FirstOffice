@@ -69,6 +69,29 @@ dialog.ending-screen[open] { display: grid; align-items: end; justify-items: cen
 }
 .studio-ending .ending-actions { flex-wrap: wrap; }
 .studio-ending .ending-actions button { max-inline-size: 100%; }
+.studio-ending.office-conversation .ending-caption {
+  width: auto;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.office-conversation .ending-caption p {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.office-conversation .ending-actions { justify-content: center; margin: 0; }
+.studio-ui .office-speech.release-speech {
+  width: max-content;
+  max-inline-size: min(18rem, 85%);
+  transform: translate(-50%, calc(-100% - 5px));
+  padding: .6rem .85rem;
+  text-wrap: balance;
+}
+.studio-ui .release-speech::after { left: clamp(10px, calc(50% + var(--tail) - 4px), 100% - 18px); }
+body[data-ending] :is(.studio-office-hud, .studio-helper, .studio-event-toast) { visibility: hidden; }
 
 .ending-facts { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); margin: 12px 0; }
 .ending-facts div { padding: 10px 12px; border-radius: 8px; background: #edf3e9; }

@@ -318,6 +318,15 @@
 .studio-hours dd { margin: 3px 0 0; font-size: var(--studio-action); font-weight: 600; }
 .studio-project-hours { padding: 9px 12px; margin: 10px 0; border: 1px solid #d5e4d4; border-radius: 9px; background: #f0f5eb; }
 .studio-project-hours h3 { font-size: var(--studio-card); }
+.studio-form + [data-brief-preview] .brief-hours-value {
+  display: inline-block;
+  min-width: 6ch;
+  white-space: nowrap;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.studio-form + [data-brief-preview] .studio-project-hours .studio-table { table-layout: fixed; min-width: 18rem; }
+.studio-form + [data-brief-preview] .studio-project-hours th:first-child { width: 46%; }
 .studio-project-hours .studio-table td { min-width: 4rem; font-size: var(--studio-action); font-weight: 600; }
 .studio-project-hours .studio-table th[scope="row"] { background: transparent; font-weight: 500; }
 .studio-project-hours p { color: var(--studio-muted); }

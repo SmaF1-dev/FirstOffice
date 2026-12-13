@@ -727,7 +727,7 @@ function briefHours(brief, progress, resources) {
         <tr><th scope="row">Тестирование</th><td>${number(qa.required)} ч</td><td>${number(qa.available)} ч</td></tr>
         ${shared ? `<tr><th scope="row">Общие часы</th><td></td><td>${number(shared)} ч</td></tr>` : ''}
       </tbody></table></div>
-    <p>В «Нужно» уже учтена приёмка. Из ${number(qa.required)} ч тестирования ${number(qa.required - review)} ч идут на блоки и ${number(review)} ч на приёмку.</p>
+    <p>В «Нужно» уже учтена приёмка. Из <span class="brief-hours-value">${number(qa.required)} ч</span> тестирования <span class="brief-hours-value">${number(qa.required - review)} ч</span> идут на блоки и ${number(review)} ч на приёмку.</p>
     <p>Свободные часы тестирования можно заранее потратить на подготовку к приёмке, до ${number(brief.acceptance / 2)} ч.
       Финальная проверка проходит в последнюю смену. Стенд доступен ${number(resources.bench)} ч за смену.</p>
     ${shared ? '<p>Общие часы можно потратить на любую из двух работ.</p>' : ''}
@@ -1268,7 +1268,7 @@ function restart() {
     renderTitle();
     showEditor();
   };
-  if (!motion()) return reset();
+  if (!motion() || studio.phase === 'intro') return reset();
   app.inert = true;
   $('#office').classList.add('restarting');
   office.jumpOut(reset);
@@ -1298,7 +1298,14 @@ $('#office').addEventListener('keydown', event => {
 
 function handleAction(action, value) {
   switch (action) {
-    case 'title-new': showEditor(); return;
+    case 'title-new':
+      if (!studio || studio.phase === 'intro' || !motion()) { showEditor(); return; }
+      title = false;
+      app.removeAttribute('data-studio-title');
+      renderOffice();
+      app.inert = true;
+      requestAnimationFrame(() => requestAnimationFrame(restart));
+      return;
     case 'achievements': open('achievements'); return;
     case 'presentation': present(motion()); return;
     case 'title-continue': resumeCampaign(); return;
