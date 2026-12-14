@@ -30,12 +30,15 @@ const settingsStep = 5;
 const minScale = 70;
 const maxScale = 110;
 const roundSetting = (value, min, max) => Math.min(max, Math.max(min, Math.round(value / settingsStep) * settingsStep));
+const volumeLevels = [0, 1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
 const settings = {
   motion: !reducedMotion.matches, music: true, clickSounds: true, musicVolume: 100, clickVolume: 50, ...read(preferenceKey),
 };
 for (const [setting, fallback] of [['musicVolume', 100], ['clickVolume', 50]]) {
   const saved = settings[setting];
-  settings[setting] = Number.isFinite(saved) ? roundSetting(saved, 0, 100) : fallback;
+  settings[setting] = Number.isFinite(saved)
+    ? volumeLevels.reduce((closest, level) => Math.abs(level - saved) <= Math.abs(closest - saved) ? level : closest)
+    : fallback;
 }
 const audio = makeStudioAudio(settings);
 const savedScale = Number.isFinite(settings.scale) ? settings.scale : 100;
@@ -1223,7 +1226,7 @@ function settingsView() {
     <strong>${icon(symbol, 18)} ${label}</strong>
     ${toggle(action, label, enabled)}
     <label class="studio-setting-range">
-      <input type="range" min="0" max="100" step="${settingsStep}" value="${settings[key]}" data-audio-volume="${key}"
+      <input type="range" min="0" max="${volumeLevels.length - 1}" step="1" value="${volumeLevels.indexOf(settings[key])}" data-audio-volume="${key}"
         aria-label="${volumeLabel}" aria-valuetext="${settings[key]}%">
       <output aria-hidden="true">${settings[key]}%</output>
     </label>
@@ -1629,7 +1632,7 @@ dialog.addEventListener('input', event => {
     const slider = event.target;
     if (!slider.matches('input[type="range"]')) return;
     const { audioVolume } = slider.dataset;
-    const value = slider.valueAsNumber;
+    const value = audioVolume ? volumeLevels[slider.valueAsNumber] : slider.valueAsNumber;
     if (audioVolume) {
       settings[audioVolume] = value;
       if (audioVolume === 'musicVolume') audio.syncMusic();

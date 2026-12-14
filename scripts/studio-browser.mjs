@@ -291,7 +291,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await action('settings');
   await openView('settings');
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("#dialog [data-audio-volume]")].map(slider => slider.valueAsNumber)'), [100, 50]);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#dialog [data-audio-volume]")].map(slider => slider.getAttribute("aria-valuetext"))'), ['100%', '50%']);
   for (const pressed of ['false', 'true']) {
     const [x, y] = await evaluate(`(() => {
       const {x, y, width, height} = document.querySelector('#dialog [data-studio=motion]').getBoundingClientRect();
