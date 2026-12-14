@@ -1067,7 +1067,7 @@ function shiftView() {
       : lastShift ? `<small><b>К дедлайну</b> — Протестировано ${result.ready} из ${brief.required}${plan.accept
         ? (result.requiredMet ? ' — ТЗ будет принято' : ' — ТЗ останется несданным') : ''}${brief.payment ? ` — Оплата ${income(result.payment)}` : ''}</small>` : '';
     return button(`<strong>${shiftPlanLabel(plan)}</strong>
-      <span><b>Блоки за смену</b><br>Разработать ${number(plan.dev)} — Протестировать ${number(plan.qa)}</span>
+      <span><b>Блоки за смену</b><br>Разработать ${number(plan.dev)}<br>Протестировать ${number(plan.qa)}</span>
       ${comparison}${plan.reviewPrep ? '<small>Подготовка к приёмке</small>' : ''}
       ${lastShift && !plan.accept ? '<small>Без приёмки — ТЗ останется несданным.</small>' : ''}${effect}`,
     'choose-plan', { value: plan.id, style: 'simple-choice', pressed: plan === selected, accept: plan.accept });

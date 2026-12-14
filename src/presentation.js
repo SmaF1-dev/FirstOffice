@@ -11,6 +11,19 @@ const steps = [
   [22, 'Релиз', 'Итог работы студии'],
 ];
 
+const team = [
+  ['Преподаватели', [
+    ['savenok', 'Савенок Илья', 'Куратор игры', 'Курирование проекта и консультации по разработке игры.'],
+    ['smetanin', 'Сметанин Артём Алексеевич', 'Преподаватель практики', 'Разбор теории алгоритмов и её применение на практических занятиях.'],
+  ]],
+  ['Студенты', [
+    ['lyutyy', 'Лютый Никита Артёмович', 'Разработчик, K3340',
+      'Разработка концепции и визуального оформления игры. Интеграция метода Беллмана в механику планирования.'],
+    ['trikula', 'Трикула Артём Константинович', 'Разработчик, K3341',
+      'Интеграция симплекс-метода в механику планирования смен. Разработка анимаций и дополнительных действий игрока.'],
+  ]],
+];
+
 export function present(animated) {
   const deck = document.createElement('dialog');
   deck.id = 'defense';
@@ -30,6 +43,21 @@ export function present(animated) {
           Распределить часы команды между разработкой и тестированием, чтобы сдать заказ в срок и избежать кассового разрыва.
           <h3>Задача разработки</h3>
           Создать 3D-игру, где игрок нанимает сотрудников, выбирает план смены и сравнивает свой результат с расчётом алгоритмов.
+        </div>
+      </article>
+      <article class="project-team" hidden>
+        <h2>Команда проекта</h2>
+        <div class="team-groups">
+          ${team.map(([group, members]) => `<section>
+            <h3>${group}</h3>
+            <div class="team-members">${members.map(([image, name, role, duties]) => `
+              <div class="team-member">
+                <img src="./assets/team-${image}.webp" width="320" height="320" alt="">
+                <h4>${name}</h4>
+                <span>${role}</span>
+                <p>${duties}</p>
+              </div>`).join('')}</div>
+          </section>`).join('')}
         </div>
       </article>
       <article hidden>
@@ -104,6 +132,9 @@ export function present(animated) {
   const find = selector => deck.querySelector(selector);
   const slides = [...deck.querySelectorAll('article')];
   const video = find('video');
+  const videoSlide = video.closest('article');
+  const plotContainer = find('.plot');
+  const plotSlide = plotContainer.closest('article');
   const cues = [...deck.querySelectorAll('[data-step]')];
   let index = 0, plot;
   const start = find('[data-play]');
@@ -140,16 +171,16 @@ export function present(animated) {
     if (!deck.contains(document.activeElement) || document.activeElement.closest('[hidden], :disabled')) {
       deck.focus({ preventScroll: true });
     }
-    if (n === 1) {
+    if (slides[n] === plotSlide) {
       if (!plot) {
         const template = document.createElement('template');
         template.innerHTML = controlView('early');
         const canvas = template.content.querySelector('canvas');
-        find('.plot').append(canvas);
+        plotContainer.append(canvas);
         plot = mountPlot(canvas, animated);
       } else plot.replay(animated);
     }
-    if (n === 2) {
+    if (slides[n] === videoSlide) {
       video.currentTime = 0;
       highlight();
       play();
@@ -174,7 +205,7 @@ export function present(animated) {
       case 'ArrowLeft': show(index - 1); break;
       case 'ArrowRight': show(index + 1); break;
       case 'Space':
-        if (index === 2) video.paused ? play() : video.pause();
+        if (slides[index] === videoSlide) video.paused ? play() : video.pause();
         else show(index + 1);
         break;
       case 'KeyF': fullscreen(); break;

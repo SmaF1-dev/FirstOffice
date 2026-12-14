@@ -631,11 +631,15 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.doesNotMatch(await dialogText(), /Касса к дедлайну|Предложение Беллмана/);
   assert.match(await dialogText(), /Больше разработки/);
   assert.match(await dialogText(), /Больше тестирования/);
-  const comparisonText = id => evaluate(`document.querySelector('#dialog [data-value="${id}"] .studio-plan-comparison').textContent`);
-  assert.match(await comparisonText('0-0-1'), /К плану 1 — Разработка \+[\d,]+ бл\. — Тестирование -[\d,]+ бл\./);
-  assert.match(await comparisonText('0-0-0'), /К плану 1 — Разработка -[\d,]+ бл\. — Тестирование \+[\d,]+ бл\./);
+  const comparisonText = id => evaluate(`document.querySelector('#dialog [data-value="${id}"] .studio-plan-comparison').innerText`);
+  assert.match(await comparisonText('0-0-1'), /К плану 1:\s*– Разработать \+[\d,]+ бл\.\s*– Протестировать -[\d,]+ бл\./);
+  assert.match(await comparisonText('0-0-0'), /К плану 1:\s*– Разработать -[\d,]+ бл\.\s*– Протестировать \+[\d,]+ бл\./);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('#dialog [data-studio=choose-plan]:enabled strong')]
-    .map(title => title.textContent.split(' — ')[0])`), ['План 1', 'План 2', 'План 3']);
+    .map(title => title.textContent.split(':')[0])`), ['План 1', 'План 2', 'План 3']);
+  const planBlocks = await evaluate(`[...document.querySelectorAll('#dialog [data-studio=choose-plan]:enabled > span')]
+    .filter(span => span.querySelector('b')?.textContent === 'Блоки за смену').map(span => span.innerText)`);
+  assert.equal(planBlocks.length, 3);
+  for (const text of planBlocks) assert.match(text, /Разработать [\d,]+\nПротестировать [\d,]+/);
   assert.doesNotMatch(await dialogText(), /Часы работы|Свободно|\d ч\b|\d ч\s|Тесты блоков/);
   await capture('studio-shift-shared');
   await inDialog('choose-plan', '0-0-1');

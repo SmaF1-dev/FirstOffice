@@ -9,7 +9,7 @@ if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw new Error('Префикс долже�
 const types = { '.webm': 'video/webm', '.mp4': 'video/mp4', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.wav': 'audio/wav',
   '.webp': 'image/webp', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
-const allowed = /^(index\.html|src\/[a-z\d-]+\.(?:js|css)|assets\/(?:[a-z\d-]+\.(?:png|wav|ttf|txt)|ending-scenes\/[a-z-]+\.webp))$/;
+const allowed = /^(index\.html|src\/[a-z\d-]+\.(?:js|css)|assets\/(?:[a-z\d-]+\.(?:png|wav|ttf|txt)|team-[a-z]+\.webp|ending-scenes\/[a-z-]+\.webp))$/;
 
 createServer(async (req, res) => {
   try {

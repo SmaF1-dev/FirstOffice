@@ -100,8 +100,8 @@
 }
 .studio-ui .cash-pill small { font-size: calc(var(--studio-note) - .125rem); }
 .studio-ui .cash-pill strong { font-size: var(--studio-card); }
-.studio-ui .metrics small { color: var(--studio-muted); font-size: var(--studio-note); }
-.studio-ui .metrics strong { font-size: var(--studio-card); line-height: 1.2; }
+.studio-ui .metrics small { color: var(--studio-muted); font-size: .75rem; }
+.studio-ui .metrics strong { font-size: .9375rem; line-height: 1.2; }
 .studio-ui .workspace-heading h1 { font-size: var(--studio-project); }
 .studio-ui .workspace-period, .studio-ui .office-caption, .studio-ui .office-caption .studio-hero-name {
   font-size: var(--studio-label);
