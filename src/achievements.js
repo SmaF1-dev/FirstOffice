@@ -7,7 +7,7 @@ const clientOrderIds = ['fair', ...clientOffers.filter(project => !project.urgen
 const groups = [
   ['Развитие студии', [
     ['first', 'Первый офис', 'Впервые завершить прохождение игры.'],
-    ['analyst', 'Человек с графиками', 'Нанять аналитика.'],
+    ['analyst', 'Человек с графиками', 'Заказать разбор проекта у аналитика.'],
     ['workshop', 'В тесноте, да не в обиде', 'Переехать из гаража в мастерскую.'],
     ['studio', 'Теперь мы компания', 'Переехать из мастерской в студию.'],
     ['all-orders', 'Все заказы выполнены', 'Сдать все несрочные клиентские заказы до начала работы над демо «Островной почты».'],
@@ -44,7 +44,7 @@ export function studioAwards(state) {
   const ids = [];
   if (state.flowerWaterings > 0) ids.push('water');
   if (flowerGrowth(state).remaining === 0) ids.push('bloom');
-  if (state.staff.includes('analyst')) ids.push('analyst');
+  if (state.analyzedProjects?.length || state.staff.includes('analyst')) ids.push('analyst');
   if (state.office >= 1) ids.push('workshop');
   if (state.office >= 2) ids.push('studio');
   const demo = state.contracts.findIndex(contract => contract.id === 'demo');

@@ -7,6 +7,7 @@ import { findFurniturePosition, studioFurniture } from './studio-layout.js';
 export const openingCash = 1000;
 export const shiftDuration = 10_000;
 export const flowerStages = 5;
+export const projectAnalysisPrice = 120;
 const economyVersion = 3;
 const wateringsPerStage = 3;
 const maxFlowerWaterings = (flowerStages - 1) * wateringsPerStage;
@@ -30,7 +31,7 @@ export function waterFlower(studio, now) {
 export function newStudio(director, seed = 0, profile) {
   return {
     director: resolveHero(director).id, ...(profile ? { profile: heroProfile(director, profile) } : {}), phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
-    active: null, reports: [], contracts: [], ending: null,
+    active: null, reports: [], contracts: [], analyzedProjects: [], ending: null,
     seed, candidates: makeCandidates(seed), economyVersion, seats: [null, null], knownOffers: [], orderDeadlines: {}, declinedOrders: [], draftTerms: {},
     furniture: {}, extraDesk: false, flowerWaterings: 0,
     pending: null, reportDue: false, signal: null, seenEvents: [], cashHistory: [], deferred: [],
@@ -78,7 +79,16 @@ export function restoreStudio(saved) {
   if (saved.profile != null) state.profile = heroProfile(state.director, saved.profile);
   delete state.deskItems;
   delete state.queue;
-  state.seats = assignSeats(state.staff, officeCapacity(state), saved.seats);
+  if (state.staff.includes('analyst')) {
+    state.analyzedProjects = [...new Set([
+      ...state.analyzedProjects, ...state.reports.map(report => report.id),
+      state.active?.brief.id,
+    ].filter(Boolean))];
+    state.staff = state.staff.filter(id => id !== 'analyst');
+    state.assigned = state.assigned.filter(id => id !== 'analyst');
+  }
+  state.seats = assignSeats(state.staff, officeCapacity(state), saved.seats?.map(id => id === 'analyst' ? null : id));
+  state.deferred = state.deferred.filter(change => change.id !== 'analyst');
   if (state.pending && state.pending.duration !== shiftDuration) {
     const startedAt = state.pending.endsAt - (state.pending.duration ?? 30_000);
     state.pending = { ...state.pending, endsAt: startedAt + shiftDuration, duration: shiftDuration };
@@ -129,10 +139,20 @@ export function orderCatalog(studio) {
   return [...all.values()].map(project => ({ project, canSign: signable.includes(project), canDecline: clients.includes(project) }));
 }
 
-export const hasAnalyst = studio => studio.staff.includes('analyst');
+export const canConsultAnalyst = studio => studio.contracts.length >= 2;
+export const hasProjectAnalysis = (studio, id) => studio.analyzedProjects?.includes(id) ?? false;
+
+export function buyProjectAnalysis(studio, id) {
+  if (!projectById[id] || hasProjectAnalysis(studio, id) || studio.pending || !canConsultAnalyst(studio) || studio.cash < projectAnalysisPrice ||
+    (studio.active?.brief.id !== id && !studio.reports.some(report => report.id === id))) return studio;
+  const next = { ...studio, cash: roundCash(studio.cash - projectAnalysisPrice),
+    analyzedProjects: [...(studio.analyzedProjects ?? []), id] };
+  return entry(next, `Разбор ТЗ «${projectById[id].title}»`, -projectAnalysisPrice);
+}
+
 export const canHire = (studio, id) => {
   const worker = studioWorker(studio, id);
-  return !!worker && !studio.ending && !studio.staff.includes(id)
+  return !!worker && worker.skill !== 'analysis' && !studio.ending && !studio.staff.includes(id)
     && studio.staff.length < officeCapacity(studio) && studio.contracts.length >= (worker.unlock ?? 0);
 };
 

@@ -1,8 +1,8 @@
-import { activateEvent, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasAnalyst, newStudio, openingCash, orderCatalog, orderShiftsLeft,
-  projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
+import { activateEvent, buyProjectAnalysis, canConsultAnalyst, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasProjectAnalysis, newStudio, openingCash, orderCatalog, orderShiftsLeft,
+  projectAnalysisPrice, projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
   shiftDuration, signBrief, staffChange, startStudioShift, waterFlower } from './studio-campaign.js';
 import { bench, crewCandidates, expressJob, extraDesk, makeBrief, maxProjectDeadline, maxShiftLength, officeCapacity, offices, projectById, studioWorker } from './studio-projects.js';
-import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, deliveredBlocks, finalShiftChoices, projectHours,
+import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, deliveredBlocks, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve,
   rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 import { bellmanView, controlView, mountPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
 import { makeEndingPlayer, studioEnding } from './endings.js';
@@ -936,12 +936,35 @@ function orderCosts(resources, shifts, launchFee) {
     </details>`;
 }
 
+function reservePreview(brief) {
+  if (!['demo', 'independent', 'publisher'].includes(brief.id)) return '';
+  const reserve = projectReserve(brief, studio);
+  if (reserve === null) return '<div class="studio-callout" data-project-reserve><p>Команда не успевает выполнить ТЗ при выбранных условиях. Измените состав, срок или объём.</p></div>';
+  const gap = reserve - studio.cash;
+  let release = '';
+  if (brief.id === 'demo' && gap <= 0) {
+    const { result } = forecastProject(brief, initialProgress(brief, studio.cash + brief.advance), studio);
+    if (result?.requiredMet) {
+      const afterDemo = makeBrief('independent');
+      const releaseReserve = projectReserve(afterDemo, studio);
+      if (releaseReserve !== null) {
+        const releaseGap = releaseReserve - result.cash;
+        release = `<p>Прогноз кассы после демо: ${money(result.cash)}. Для самостоятельного релиза при стандартном ТЗ потребуется ${money(releaseReserve)}${releaseGap > 0 ? `, не хватает ${expense(releaseGap)}` : ''}.</p>`;
+      }
+    }
+  }
+  return `<div class="studio-callout" data-project-reserve>
+    <p><strong>Резерв до подписания: ${money(reserve)}.</strong> В кассе ${money(studio.cash)}.${gap > 0 ? ` Не хватает ${expense(gap)}. Можно вернуться к заказам.` : ''}</p>
+    <p>Расчёт учитывает смены, аренду, применимые срочные правки и плату за размещение. Случайные события в прогноз не входят.</p>${release}</div>`;
+}
+
 function briefPreview(brief, active) {
   const project = projectById[brief.id];
   const resources = shiftResources(studio, brief.hours);
   const shifts = active?.progress.left ?? brief.deadline;
   return `${active || project.scope.length === 1 ? `<p>${project.feature} — ${target(brief)} бл. — До конца смены ${studio.day + shifts - 1} — ${brief.hours} ч/смена</p>` : ''}
     ${active && brief.extra ? `<p>Дополнительно: «${project.extra}».</p>` : ''}
+    ${draft ? reservePreview(brief) : ''}
     ${briefHours(brief, active?.progress, resources)}
     <div class="studio-terms-money">
       ${orderCosts(resources, shifts, brief.launchFee)}
@@ -996,9 +1019,8 @@ function workerCard(worker) {
 }
 
 function teamView() {
-  const list = crewCandidates(studio).filter(worker => (worker.unlock ?? 0) <= studio.contracts.length)
+  const list = crewCandidates(studio).filter(worker => worker.skill !== 'analysis' && (worker.unlock ?? 0) <= studio.contracts.length)
     .sort((left, right) => Number(studio.staff.includes(right.id)) - Number(studio.staff.includes(left.id)));
-  const analystLocked = !list.some(worker => worker.id === 'analyst');
   const hours = studio.active?.brief.hours ?? draft?.hours ?? 6;
   const place = offices[studio.office], next = offices[studio.office + 1];
   return layout('Команда', `<p><strong>${textGroup(place.title, `Занято ${studio.seats.filter(Boolean).length} из ${place.seats}`)}</strong>.
@@ -1008,7 +1030,9 @@ function teamView() {
     ${studio.staff.length >= place.seats && next ? `<p>Все места заняты. ${next.title}: ${next.seats} места за ${expense(next.price)}.
       Переезд доступен после первого заказа.</p>` : ''}
     ${studio.pending ? '<p>Изменения вступят в силу после завершения смены.</p>' : ''}
-    ${analystLocked ? '<p><strong>Аналитик.</strong> Доступен для найма после двух закрытых заказов. Покажет график симплекса и дерево Беллмана в отчётах.</p>' : ''}
+    <p><strong>Аналитик.</strong> ${canConsultAnalyst(studio)
+      ? `Разбор одного ТЗ стоит ${expense(projectAnalysisPrice)}. Его можно заказать из плана смены или отчётов.`
+      : 'Разбор ТЗ доступен после двух закрытых заказов.'}</p>
     ${studio.staff.length ? hoursStrip(shiftResources(studio, hours), hours) : ''}
     <div class="studio-cards">${list.map(workerCard).join('')}</div>`,
   studio.active || draft ? primary('К ТЗ', 'brief') : primary('К заказам', 'orders'));
@@ -1091,7 +1115,7 @@ function problemsView() {
   (active ? button('ТЗ', 'brief') : button('Заказы', 'orders')) +
   (active && !studio.pending && !studio.reportDue ? primary('К плану смены', 'shift') : '') +
   (studio.reportDue ? primary('К итогам смены', 'shift-result') : '') +
-  (hasAnalyst(studio) && active && !studio.pending ? button('Аналитика', 'analytics') : ''));
+  (active && !studio.pending ? analysisButton(active.brief.id, 'Аналитика', 'analytics') : ''));
 }
 
 function availableBuild(now) {
@@ -1270,7 +1294,7 @@ function shiftView() {
     ${lastShift && plans.some(plan => !plan.accept)
       ? '<p>На весь объём работ и приёмку времени не хватает. Смену можно завершить без сдачи заказа.</p>' : ''}
     ${grid(cards)}`,
-  button('Команда', 'team') + (hasAnalyst(studio) ? button('Аналитика', 'analytics') : '') +
+  button('Команда', 'team') + analysisButton(brief.id, 'Аналитика', 'analytics') +
     primary('Запустить смену', 'run', selected?.id, !selected));
 }
 
@@ -1299,12 +1323,30 @@ function reportBody(report) {
       ${contract ? `Изменение кассы за проект: ${changeCash(contract.net)}.` : ''}</p>` : ''}</div>`;
 }
 
+function analysisButton(id, label, action, value) {
+  if (hasProjectAnalysis(studio, id)) return button(label, action, { value });
+  if (!canConsultAnalyst(studio)) return '';
+  return button(`<span>Открыть разбор за ${expense(projectAnalysisPrice)}</span>`, action, {
+    value, disabled: !!studio.pending || studio.cash < projectAnalysisPrice,
+  });
+}
+
+function openProjectAnalysis(id) {
+  if (!hasProjectAnalysis(studio, id)) {
+    const next = buyProjectAnalysis(studio, id);
+    if (next === studio) return false;
+    save(next);
+    renderOffice();
+  }
+  return true;
+}
+
 function reportView() {
   const report = last();
   const firstOrderFinished = report.id === 'fair' && report.result && studio.contracts.length === 1 && !studio.active;
   return layout(report.result ? 'Расчёт по проекту' : 'Итог смены', reportBody(report) +
     (studio.missedChanges?.length ? '<p>Часть отложенных изменений не применена. Проверьте кассу и свободные места.</p>' : ''),
-    (hasAnalyst(studio) ? button('Аналитика смены', 'report-analysis', { value: report.day }) : '') +
+    analysisButton(report.id, 'Аналитика смены', 'report-analysis', report.day) +
     primary(...(firstOrderFinished ? ['Обзор офиса', 'close'] : nextAction())));
 }
 
@@ -1319,7 +1361,7 @@ function archiveView() {
   const history = projectHistory(studio);
   const project = history.find(entry => entry.brief.id === archive.id) ?? history[0];
   const report = project.shifts.find(entry => entry.day === archive.day);
-  const analyst = hasAnalyst(studio);
+  const analyst = hasProjectAnalysis(studio, project.brief.id);
   const projects = history.map(entry => button(projectTitle(entry.brief.id), 'archive-project', {
     value: entry.brief.id, pressed: entry === project,
   }));
@@ -1332,7 +1374,7 @@ function archiveView() {
     content = (graph?.played ? simplexView(graph.plans, graph.played) : '') + reportBody(report);
   } else {
     content = `<h3>${projectTitle(project.brief.id)}</h3><p>${target(project.brief)} бл. — ${project.brief.deadline} см. по ${project.brief.hours} ч</p>
-      ${analyst ? bellmanView(baseline(project), archive.inspect) : '<p>Аналитик откроет дерево Беллмана и графики смен.</p>'}`;
+      ${analyst ? bellmanView(baseline(project), archive.inspect) : ''}`;
   }
   return layout('Отчёты', `<div class="studio-archive">
     <section><h3>ТЗ</h3><div>${projects.join('')}</div></section>
@@ -1341,7 +1383,8 @@ function archiveView() {
     ${studio.cashHistory.slice().reverse().map(entry =>
     `<p>Смена ${entry.day} — ${entry.title} — ${changeCash(entry.amount)}</p>`).join('') || '<p>Записей пока нет.</p>'}
     </details><div class="studio-archive-detail">${content}</div>`,
-  analyst ? button('Контрольный пример', 'control-example', { value: 'base' }) : '');
+  (!analyst ? analysisButton(project.brief.id, '', 'archive-analysis', project.brief.id) : '') +
+  (canConsultAnalyst(studio) ? button('Контрольный пример', 'control-example', { value: 'base' }) : ''));
 }
 
 function analyticsView() {
@@ -1792,20 +1835,26 @@ function handleAction(action, value) {
       return;
     case 'archive': archive = {}; open('archive'); return;
     case 'archive-project': archive = { id: value }; renderDialog(false); return;
+    case 'archive-analysis':
+      if (openProjectAnalysis(value)) {
+        renderDialog(false);
+        dialog.querySelector('#dialog-title').focus({ preventScroll: true });
+      }
+      return;
     case 'archive-shift': case 'report-analysis': {
       const report = studio.reports.find(entry => entry.day === Number(value));
-      if (!report) return;
+      if (!report || (action === 'report-analysis' && !openProjectAnalysis(report.id))) return;
       archive = { id: report.id, day: report.day };
       open('archive'); return;
     }
     case 'analytics':
-      if (!hasAnalyst(studio)) return;
+      if (!studio.active || !openProjectAnalysis(studio.active.brief.id)) return;
       analytics = { from: view };
       open('analytics'); return;
     case 'analytics-back':
       open(analytics.from); return;
     case 'control-example':
-      if (!hasAnalyst(studio)) return;
+      if (!canConsultAnalyst(studio)) return;
       if (view !== 'analytics') analytics = {};
       analytics.example = { strategy: value, from: analytics.example?.from ?? view };
       open('analytics'); return;

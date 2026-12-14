@@ -255,6 +255,26 @@ export function forecastProject(brief, start, studio, recordedPlanId) {
   return { node, route, resources, result: node.value };
 }
 
+export function projectReserve(brief, studio) {
+  const { cost } = shiftResources(studio, brief.hours);
+  const budget = roundCash(cost * brief.deadline + brief.launchFee);
+  const { node } = forecastProject(brief, initialProgress(brief, budget), studio);
+  const reserves = new WeakMap();
+  function required(node) {
+    if (reserves.has(node)) return reserves.get(node);
+    const reserve = node.branches.reduce((best, { action, outcome, child }) => {
+      if (outcome.state.broke || (outcome.result && !outcome.result.requiredMet)) return best;
+      const later = outcome.result ? outcome.result.launchFee - outcome.result.payment : required(child);
+      // Payroll is due before income from the same shift.
+      return Math.min(best, Math.max(action.cost, action.cost - action.income + later));
+    }, Infinity);
+    reserves.set(node, reserve);
+    return reserve;
+  }
+  const reserve = required(node);
+  return Number.isFinite(reserve) ? Math.max(0, roundCash(reserve - brief.advance)) : null;
+}
+
 export function planGraph(plan) {
   return vertices({ ...plan.model, margin: [0, 0] });
 }
