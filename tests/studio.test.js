@@ -205,7 +205,7 @@ test('Новая экономика применяется к новым и со
   assert.deepEqual(restoreStudio(JSON.parse(JSON.stringify(restored))).candidates, fresh.candidates);
 });
 
-test('Обычный заказ можно подписать на одну смену и час, выплаты учитывают лимиты и аренду', () => {
+test('Учебный заказ можно подписать на одну смену и час, выплаты учитывают лимиты и аренду', () => {
   const studio = { ...pair(), office: 1, assigned: ['dev'] };
   const signed = signBrief(studio, 'fair', { deadline: 1, hours: 1 });
   assert.equal(signed.active.brief.hours, 1);
@@ -244,8 +244,10 @@ test('После перезагрузки прогноз и очередь пр�
 
 function throughDemo() {
   let studio = finish(signBrief(pair(), 'fair'));
+  studio = hire(staffChange(studio, 'fire', 'qa'), 'generalist');
   studio = finish(signBrief(studio, 'museum'));
   assert.deepEqual(offers(studio).map(project => project.id), ['festival', 'rail']);
+  studio = hire(staffChange(studio, 'fire', 'generalist'), 'qa');
   studio = declineOrder(declineOrder(studio, 'rail'), 'garden');
   studio = hire(invest(studio, 'office'), 'generalist');
   studio = finish(signBrief(studio, 'festival', { required: 5, hours: 5 }));
@@ -278,11 +280,11 @@ test('Аналитик занимает место, открывает разб�
   const first = finish(signBrief(pair(), 'fair'));
   assert.equal(hire(invest(first, 'office'), 'analyst').staff.includes('analyst'), false);
   const second = invest(finish(signBrief(first, 'museum')), 'office');
-  const active = signBrief(second, 'festival');
+  const active = signBrief(second, 'rail');
   const staffed = hire(active, 'analyst');
   assert.equal(staffed.cash, active.cash);
   assert.deepEqual(staffed.seats, ['dev', 'qa', 'analyst']);
-  assert.ok(hasProjectAnalysis(staffed, 'festival'));
+  assert.ok(hasProjectAnalysis(staffed, 'rail'));
   assert.ok(hasProjectAnalysis(staffed, 'museum'));
   assert.ok(studioAwards(staffed).includes('analyst'));
   for (const hours of [1, 8]) {
@@ -294,7 +296,7 @@ test('Аналитик занимает место, открывает разб�
   const pending = startStudioShift(staffed, recommend(staffed).id, 1000);
   assert.equal(pending.pending.report.payroll.find(worker => worker.id === 'analyst').pay, analystShiftPay);
   const former = staffChange({ ...staffed, analyzedProjects: ['museum'] }, 'fire', 'analyst');
-  assert.ok(!hasProjectAnalysis(former, 'festival'));
+  assert.ok(!hasProjectAnalysis(former, 'rail'));
   assert.ok(hasProjectAnalysis(former, 'museum'));
 });
 
@@ -320,8 +322,8 @@ test('Кампания выходит на самостоятельный рел
   const independent = finish(signBrief(studio, 'independent'));
   assert.equal(independent.ending.id, 'independent');
   assert.equal(independent.ending.report.result.launchFee, 240);
-  assert.equal(independent.cash, 516);
-  assert.equal(independent.reports.length, 18);
+  assert.equal(independent.cash, 488);
+  assert.equal(independent.reports.length, 17);
   const publisher = finish(signBrief(studio, 'publisher'));
   assert.equal(publisher.ending.id, 'publisher');
   assert.equal(publisher.ending.report.result.payment, 1190);
@@ -432,8 +434,22 @@ test('Ожидающие заказы теряют смены по календ�
   const next = finish(second);
   assert.equal(orderShiftsLeft(next, 'festival'), 2);
   assert.equal(signBrief(next, 'festival', { deadline: 3 }), next);
-  assert.equal(signBrief(next, 'festival').active.brief.deadline, 2);
+  assert.equal(signBrief(next, 'festival', { deadline: 2 }), next);
+  assert.equal(signBrief(next, 'festival'), next);
+  assert.deepEqual(inboxOffers(next).map(project => project.id), ['rail', 'garden']);
   assert.equal(orderShiftsLeft(next, 'rail'), 3);
+});
+
+test('Обычные заявки принимают от трёх до пяти смен в пределах календарного срока', () => {
+  for (const project of clientOffers.filter(({ urgentRate }) => !urgentRate)) {
+    const max = project.maxDeadline;
+    for (let available = 0; available <= 6; available += 1) {
+      for (let deadline = 0; deadline <= 6; deadline += 1) {
+        assert.equal(!!makeBrief(project.id, { deadline }, available),
+          deadline >= 3 && deadline <= Math.min(max, 5, available), `${project.id}, срок ${deadline}, остаток ${available}`);
+      }
+    }
+  }
 });
 
 test('Просроченная заявка заменяется новой, срочные и старые сохранения соблюдают календарь', () => {
@@ -553,7 +569,7 @@ test('Срочные заказы дают выбор из 1 и 2 смен и п
   }
   assert.equal(makeBrief('harbor', { deadline: 5 }).deadline, 5);
   assert.equal(makeBrief('harbor', { deadline: 6 }), null);
-  assert.equal(makeBrief('garden', { deadline: 1 }).deadline, 1);
+  assert.equal(makeBrief('garden', { deadline: 1 }), null);
   assert.equal(makeBrief('radio', { required: 6 }).payment, 2000);
 });
 
@@ -589,7 +605,7 @@ test('Универсал выгоден на небольшом смешанно
     return [result.requiredMet, route.length, route.reduce((sum, { action }) => sum + action.cost, 0)];
   };
   assert.deepEqual(cost('garden', flexible), [true, 2, 340]);
-  assert.deepEqual(cost('garden', specialists), [false, 2, 346]);
+  assert.deepEqual(cost('garden', specialists), [true, 3, 519]);
   assert.deepEqual(cost('garden', hybrid), [true, 2, 570]);
   assert.deepEqual(cost('harbor', specialists), [true, 4, 784]);
   assert.deepEqual(cost('harbor', flexible), [false, 4, 680]);
@@ -1013,7 +1029,7 @@ test('Достижение выдаётся после последнего не
 
   assert.ok(team.declinedOrders.length > 0);
   assert.ok(!studioAwards(team).includes('all-orders'));
-  const failed = finish(signBrief(team, 'shop-qa', { deadline: 1, hours: 1 }));
+  const failed = finish(signBrief(team, 'shop-qa', { deadline: 3, hours: 1 }));
   assert.equal(failed.contracts.at(-1).result.requiredMet, false);
   assert.ok(!studioAwards(failed).includes('all-orders'));
   const last = signBrief(team, 'shop-qa', { hours: 5 });

@@ -1,5 +1,5 @@
 import { heroProfile, resolveHero } from './studio-hero.js';
-import { adjustedWage, bench, clientOffers, clientOfferWindow, extraDesk, makeBrief, makeCandidates, officeCapacity, offices, projectById, projects, studioWorker } from './studio-projects.js';
+import { adjustedWage, bench, clientOffers, clientOfferWindow, extraDesk, makeBrief, makeCandidates, minProjectDeadline, officeCapacity, offices, projectById, projects, studioWorker } from './studio-projects.js';
 import { advanceShift, availableShiftPlans, deliveredBlocks, forecastProject, initialProgress, roundCash, shiftPlans, shiftResources } from './studio-planning.js';
 import { eventFromSignal, pickStudioEvent, randomFor } from './studio-events.js';
 import { findFurniturePosition, studioFurniture } from './studio-layout.js';
@@ -95,11 +95,14 @@ export function orderShiftsLeft(studio, id) {
   return Number.isInteger(deadline) ? Math.max(0, deadline - studio.day + 1) : Infinity;
 }
 
+export const orderBookingShiftsLeft = (studio, project) => Math.max(0, orderShiftsLeft(studio, project.id) - minProjectDeadline(project) + 1);
+
 export function inboxOffers(studio) {
   if (!canViewClientOrders(studio)) return [];
   const declined = studio.declinedOrders ?? [];
-  return (studio.knownOffers ?? []).filter(id => id !== studio.active?.brief.id && !declined.includes(id) &&
-    orderShiftsLeft(studio, id) > 0 && !studio.contracts.some(report => report.id === id)).map(id => projectById[id]).filter(Boolean);
+  return (studio.knownOffers ?? []).map(id => projectById[id]).filter(project => project &&
+    project.id !== studio.active?.brief.id && !declined.includes(project.id) && orderBookingShiftsLeft(studio, project) > 0 &&
+    !studio.contracts.some(report => report.id === project.id));
 }
 
 export function declineOrder(studio, id) {

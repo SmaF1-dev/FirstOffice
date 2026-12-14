@@ -24,7 +24,7 @@ export const extraDesk = { title: 'Дополнительное рабочее �
 export const officeCapacity = studio => offices[studio?.office ?? 0].seats + Number(studio?.extraDesk === true);
 
 export const projects = [
-  { id: 'fair', title: 'Игра для ярмарки', type: 'Заказ', client: 'Оргкомитет ярмарки', scope: [3, 4, 5, 6], deadline: 2, maxDeadline: 4, hours: 6,
+  { id: 'fair', title: 'Игра для ярмарки', type: 'Учебный заказ', client: 'Оргкомитет ярмарки', scope: [3, 4, 5, 6], deadline: 2, maxDeadline: 4, hours: 6,
     feature: 'Игровые блоки', extra: 'Экран результатов', dev: 2, qa: 1, acceptance: 1, price: 180,
     brief: 'На стенде ярмарки посетители будут собирать посылки. Оргкомитет платит после приёмки общей сборки.' },
   { id: 'museum', title: 'Квест для музея', type: 'Заказ', client: 'Городской музей', scope: [4, 5, 6], deadline: 3, maxDeadline: 4, hours: 6,
@@ -49,7 +49,7 @@ export const clientOffers = [...projects.slice(1, 3),
     deadline: 2, hours: 5, feature: 'Маршруты', dev: 0, qa: 2, acceptance: 1, price: 270, urgentRate: 75, clientBuild: true,
     brief: 'Клиент уже собрал тренажёр. Испытайте все выбранные маршруты и проведите общую приёмку.' },
   { id: 'garden', title: 'Игра для ботанического сада', type: 'Заказ', client: 'Ботанический сад', scope: [3, 4, 5],
-    deadline: 2, maxDeadline: 3, hours: 5, feature: 'Экспонаты', dev: 1.5, qa: 1.5, acceptance: 1, price: 260,
+    deadline: 3, maxDeadline: 3, hours: 5, feature: 'Экспонаты', dev: 1.5, qa: 1.5, acceptance: 1, price: 260,
     brief: 'Соберите короткий маршрут по оранжерее с заданиями для посетителей.' },
   { id: 'harbor', title: 'Симулятор пристани', type: 'Заказ', client: 'Речное пароходство', scope: [6, 7, 8],
     deadline: 4, maxDeadline: 5, hours: 6, feature: 'Рейсы', dev: 4, qa: .5, acceptance: 1, price: 320,
@@ -105,6 +105,8 @@ const defaultCandidates = makeCandidates(0);
 export const crewCandidates = studio => studio.candidates ?? defaultCandidates;
 export const studioWorker = (studio, id) => crewCandidates(studio).find(worker => worker.id === id);
 
+export const minProjectDeadline = project => project.type === 'Заказ' && !project.urgentRate ? 3 : 1;
+
 export function maxProjectDeadline(project, availableShifts = Infinity) {
   const limit = project.urgentRate ? 2 : project.type === 'Заказ' ? 5 : Infinity;
   return Math.min(project.maxDeadline ?? project.deadline, availableShifts, limit);
@@ -116,12 +118,13 @@ export function makeBrief(id, changes = {}, availableShifts = Infinity) {
   const project = projectById[id];
   if (!project) return null;
   const { required = project.scope[0], hours = project.hours } = changes;
-  const clientDeadline = project.type === 'Заказ';
+  const clientDeadline = project.type === 'Заказ' || project.type === 'Учебный заказ';
+  const minDeadline = minProjectDeadline(project);
   const maxDeadline = maxProjectDeadline(project, availableShifts);
   const fixedDeadline = !!project.urgentRate && maxDeadline === 1;
-  const defaultDeadline = Math.min(project.deadline, maxDeadline);
+  const defaultDeadline = Math.max(minDeadline, Math.min(project.deadline, maxDeadline));
   const deadline = changes.deadline ?? defaultDeadline;
-  if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < 1 || deadline > maxDeadline ||
+  if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < minDeadline || deadline > maxDeadline ||
     !Number.isInteger(hours) || hours < 1 || hours > maxShiftLength) return null;
   const payment = project.urgentRate
     ? roundToTen((project.price + project.urgentRate) * required / 1.5)
