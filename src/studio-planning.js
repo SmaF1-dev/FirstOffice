@@ -110,9 +110,17 @@ function solveOption(model, index, mode, title, balancedCap) {
   return { index, mode, title, trace, dev, qa };
 }
 
-function shiftOptions(model, recordedIndex) {
-  const testing = solveOption(model, 0, 'qa', 'Больше тестирования');
-  const development = solveOption(model, 1, 'dev', 'Больше разработки');
+function shiftOptions(model, recordedIndex, statistics) {
+  const solve = (index, mode, title, balancedCap) => {
+    const option = solveOption(model, index, mode, title, balancedCap);
+    if (statistics) {
+      statistics.simplexSolves += 1;
+      statistics.simplexIterations += option.trace.length - 1;
+    }
+    return option;
+  };
+  const testing = solve(0, 'qa', 'Больше тестирования');
+  const development = solve(1, 'dev', 'Больше разработки');
   const tradeoff = development.dev > testing.dev + epsilon && testing.qa > development.qa + epsilon;
   if (!tradeoff) {
     testing.mode = testing.dev && testing.qa ? 'both' : testing.dev ? 'dev' : testing.qa ? 'qa' : null;
@@ -120,17 +128,17 @@ function shiftOptions(model, recordedIndex) {
       : testing.mode === 'dev' ? 'Только разработка' : testing.mode === 'qa' ? 'Только тестирование' : 'Без работ по блокам';
   }
   const alternatives = tradeoff
-    ? [development, solveOption(model, 5, 'both', 'Разработка и тестирование',
+    ? [development, solve(5, 'both', 'Разработка и тестирование',
       { a: [-1, 0], max: -(development.dev + testing.dev) / 2 })]
-    : [solveOption(model, 3, 'dev', 'Только разработка'), solveOption(model, 4, 'qa', 'Только тестирование')];
+    : [solve(3, 'dev', 'Только разработка'), solve(4, 'qa', 'Только тестирование')];
   const options = [testing, ...alternatives.filter(option => option.dev || option.qa)];
   if (planModes[recordedIndex] && !options.some(option => option.index === recordedIndex)) {
-    options.push(solveOption(model, recordedIndex, null, 'План сыгранной смены'));
+    options.push(solve(recordedIndex, null, 'План сыгранной смены'));
   }
   return options;
 }
 
-export function shiftPlans(brief, progress, resources, recordedPlanId) {
+export function shiftPlans(brief, progress, resources, recordedPlanId, statistics) {
   const orders = progress.express ? [false, true] : [false];
   const reviews = progress.left === 1 || brief.clientDeadline ? [true, false] : [false];
   const plans = [];
@@ -141,7 +149,7 @@ export function shiftPlans(brief, progress, resources, recordedPlanId) {
       const seen = new Set();
       const prefix = [Number(express), Number(accept)].join('-') + '-';
       const recordedIndex = recordedPlanId?.startsWith(prefix) ? Number(recordedPlanId.slice(prefix.length)) : -1;
-      for (const { index, mode, title: focus, trace, dev, qa } of shiftOptions(model, recordedIndex)) {
+      for (const { index, mode, title: focus, trace, dev, qa } of shiftOptions(model, recordedIndex, statistics)) {
         const key = [dev, qa].join('/');
         if (seen.has(key) && index !== recordedIndex) continue;
         seen.add(key);
@@ -237,13 +245,15 @@ export function bestBranch(node) {
   return node.branches.find(branch => branch.value === node.value);
 }
 
-export function forecastProject(brief, start, studio, recordedPlanId) {
+export function forecastProject(brief, start, studio, recordedPlanId, statistics) {
   const resources = shiftResources(studio, brief.hours);
   const cache = new Map();
   const node = bellman(start, start.left,
     state => {
       const key = [state.left, state.dev, state.qa, state.reviewPrep, state.express].join('/');
-      if (!cache.has(key)) cache.set(key, shiftPlans(brief, state, resources, state === start ? recordedPlanId : undefined));
+      if (!cache.has(key)) {
+        cache.set(key, shiftPlans(brief, state, resources, state === start ? recordedPlanId : undefined, statistics));
+      }
       return cache.get(key);
     },
     (state, plan) => advanceShift(brief, state, plan),

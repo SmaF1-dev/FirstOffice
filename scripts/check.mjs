@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 
 const files = ['index.html', 'package.json', 'README.md', '.github/workflows/pages.yml'];
-for (const directory of ['src', 'scripts', 'tests']) {
+for (const directory of ['src', 'scripts', 'tests', 'app/src']) {
   for (const name of await readdir(directory)) {
     if (/^[a-z\d.-]+\.(js|mjs|css)$/.test(name)) files.push(`${directory}/${name}`);
   }

@@ -370,16 +370,16 @@ export function settleStudioShift(studio, now) {
   return revealOffers(missed.length ? { ...next, missedChanges: missed } : next);
 }
 
-export function controlExample(strategy, hours = 6, required = 6) {
+export function controlExample(strategy, hours = 6, required = 6, statistics) {
   const studio = { staff: ['dev', 'qa'], assigned: ['dev', 'qa'], office: 1, bench: false };
   const brief = makeBrief('fair', { required, hours });
   const start = initialProgress(brief, 1250);
   const expanded = staffChange({ ...studio, contracts: [projectById.fair] }, 'hire', 'qa-extra');
-  if (strategy === 'early') return { brief, ...forecastProject(brief, start, expanded) };
-  const first = forecastProject(brief, start, studio);
+  if (strategy === 'early') return { brief, ...forecastProject(brief, start, expanded, undefined, statistics) };
+  const first = forecastProject(brief, start, studio, undefined, statistics);
   if (strategy !== 'late') return { brief, ...first };
   const [shift] = first.route;
   if (!shift?.child.state.left) return { brief, ...first };
-  const next = forecastProject(brief, shift.child.state, expanded);
+  const next = forecastProject(brief, shift.child.state, expanded, undefined, statistics);
   return { brief, ...first, next, route: [shift, ...next.route], result: next.result };
 }

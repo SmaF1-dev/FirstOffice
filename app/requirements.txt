@@ -1,0 +1,2 @@
+# Среда исполнения: Node.js >= 22 (см. engines.node в package.json).
+# Внешних зависимостей Python и npm нет.
