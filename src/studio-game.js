@@ -26,38 +26,25 @@ const dialog = $('#dialog');
 const key = 'first-office-studio-v1';
 const preferenceKey = 'first-office-options-v1';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const settings = { motion: !reducedMotion.matches, music: true, clickSounds: true, ...read(preferenceKey) };
-const audio = makeStudioAudio(settings);
-const scaleControl = document.createElement('label');
-scaleControl.className = 'studio-scale';
-const interfaceControls = document.createElement('div');
-interfaceControls.className = 'studio-interface-controls';
-const audioControls = document.createElement('div');
-audioControls.className = 'studio-audio-controls';
-audioControls.setAttribute('role', 'group');
-audioControls.setAttribute('aria-label', 'Звук');
-audioControls.innerHTML = `<button type="button" class="icon-button" data-studio="music" aria-pressed="${settings.music}"
-  aria-label="Фоновая музыка" title="Фоновая музыка">${icon('music', 17)}</button>
-  <button type="button" class="icon-button" data-studio="click-sounds" aria-pressed="${settings.clickSounds}"
-  aria-label="Звуки кликов" title="Звуки кликов">${icon('speaker', 17)}</button>`;
-const scales = [70, 85, 100, 110];
-scaleControl.innerHTML = 'Масштаб <input type="range" min="0" max="3" step="1" aria-label="Масштаб игры">';
-const scaleInput = scaleControl.querySelector('input');
-const savedScale = Number.isFinite(settings.scale) ? settings.scale : 100;
-scaleInput.value = scales.reduce((best, value, index) =>
-  Math.abs(value - savedScale) < Math.abs(scales[best] - savedScale) ? index : best, 0);
-function applyScale() {
-  settings.scale = scales[scaleInput.valueAsNumber];
-  document.documentElement.style.fontSize = settings.scale + '%';
+const settings = {
+  motion: !reducedMotion.matches, music: true, clickSounds: true, musicVolume: 100, clickVolume: 50, ...read(preferenceKey),
+};
+for (const [setting, fallback] of [['musicVolume', 100], ['clickVolume', 50]]) {
+  const saved = settings[setting];
+  settings[setting] = Number.isFinite(saved) ? Math.min(100, Math.max(0, Math.round(saved))) : fallback;
 }
-applyScale();
-scaleInput.addEventListener('change', () => {
-  applyScale();
-  write(preferenceKey, settings);
-});
+const audio = makeStudioAudio(settings);
+const scales = [70, 85, 100, 110];
+const savedScale = Number.isFinite(settings.scale) ? settings.scale : 100;
+function applyScale(scale) {
+  settings.scale = scale;
+  document.documentElement.style.fontSize = scale + '%';
+}
+applyScale(scales.reduce((closest, scale) => Math.abs(scale - savedScale) < Math.abs(closest - savedScale) ? scale : closest));
 const motion = () => settings.motion && !reducedMotion.matches;
 const awardKey = 'first-office-achievements-v1';
-const awards = makeAwards({ ...read(awardKey) }, value => write(awardKey, value), motion, () => settings.clickSounds);
+const awards = makeAwards({ ...read(awardKey) }, value => write(awardKey, value), motion,
+  () => settings.clickSounds ? settings.clickVolume / 50 : 0);
 let studio = restoreStudio(read(key));
 let title = true;
 let transitioning = false;
@@ -176,9 +163,9 @@ function save(next) {
   awards.award(studioAwards(next), !!next.ending);
 }
 
-function button(text, action, { value = '', style = 'secondary', disabled = false, pressed, accept } = {}) {
+function button(text, action, { value = '', style = 'secondary', disabled = false, pressed, accept, label } = {}) {
   return `<button type="button" class="${style}" data-studio="${action}" data-value="${value}"${accept === undefined ? '' : ` data-accept="${accept}"`}${disabled ? ' disabled' : ''}
-    ${pressed === undefined ? '' : `aria-pressed="${pressed}"`}>${text}</button>`;
+    ${pressed === undefined ? '' : `aria-pressed="${pressed}"`}${label ? ` aria-label="${label}"` : ''}>${text}</button>`;
 }
 
 const textGroup = (...parts) => `<span class="studio-text-group">${parts.filter(Boolean).map(part => `<span>${part}</span>`).join(' ')}</span>`;
@@ -232,9 +219,7 @@ function updateShiftDisplay(now) {
 
 const shiftCounter = id => `<dd id="${id}"><span data-shift-from></span>${icon('arrow', 19)}<span data-shift-to></span></dd>`;
 
-function motionButton() {
-  return toolbar(motion() ? 'Анимация вкл.' : 'Анимация выкл.', 'motion', motion());
-}
+const settingsButton = () => button(icon('settings', 19), 'settings', { style: 'icon-button', label: 'Настройки' });
 
 function renderTitle() {
   dismissEventToast();
@@ -245,8 +230,7 @@ function renderTitle() {
   $('#studio-title-actions').innerHTML = (studio
     ? primary('Продолжить', 'title-continue') + button('Новая игра', 'title-new')
     : primary('Начать игру', 'title-new')) + button(cup + 'Достижения', 'achievements')
-    + button('Презентация', 'presentation') + motionButton();
-  $('#studio-title-actions').append(audioControls);
+    + button('Презентация', 'presentation') + settingsButton();
   office({ scenario: 'studio', director: resolveHero('lera'), state: demoScene,
     title: true, animated: motion(), duration: shiftDuration });
 }
@@ -388,11 +372,8 @@ function renderOffice() {
       <dl class="studio-shift-count"><div><dt>Блоков разработано</dt>${shiftCounter('shift-developed')}</div>
       <div><dt>Блоков протестировано</dt>${shiftCounter('shift-tested')}</div></dl>`
     : (!opening && nextAction()[1] === 'orders' ? '' : primary(...nextAction())) + (opening && !motion() && opening.scene !== 'purchase' ? button('Пропустить вступление', 'skip-intro') : '');
-  const restartControl = studio?.ending ? toolbar('В главное меню', 'ending-menu') : studio ? toolbar('Начать заново', 'restart') : '';
-  $('#footer').innerHTML = `${restartControl}
-    ${motionButton()}`;
-  interfaceControls.append(scaleControl, audioControls);
-  $('#footer').prepend(interfaceControls);
+  const restartControl = studio?.ending ? toolbar('В главное меню', 'main-menu') : studio ? toolbar('Начать заново', 'restart') : '';
+  $('#footer').innerHTML = restartControl + settingsButton();
   office({ scenario: 'studio', director: person(), state: sceneState, introScene: opening?.scene, introSpeech: opening?.speech, introTempo,
     shiftEndsAt: studio?.pending?.endsAt,
     animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
@@ -427,10 +408,13 @@ function close() {
   plot = undefined;
   awards.attach(document.body);
   dialog.close();
+  const closedView = view;
   view = '';
   if (notice === 'bench' || notice === 'rush') notice = '';
   renderHelper();
-  if (title) {
+  if (closedView === 'settings') {
+    $(title ? '#studio-title [data-studio="settings"]' : '#footer [data-studio="settings"]')?.focus({ preventScroll: true });
+  } else if (title) {
     const target = returningFocus?.isConnected && returningFocus.closest('#studio-title')
       ? returningFocus : $('#studio-title-actions button');
     target?.focus({ preventScroll: true });
@@ -481,7 +465,7 @@ function renderHelper() {
   highlighted?.removeAttribute('data-guide-focus');
   highlighted = null;
   dialog.removeAttribute('data-guide-tip');
-  helper.hidden = !active || view === 'event';
+  helper.hidden = !active || view === 'event' || view === 'settings';
   if (helper.hidden) return;
   const root = view ? dialog : app;
   const hint = currentHint();
@@ -1194,19 +1178,53 @@ function endingView() {
   const end = studioEnding(studio.ending, money);
   const paid = studio.contracts.filter(contract => contract.result.payment > 0).length;
   return layout(end.title, `<p>${end.summary} Проектов закрыто: ${studio.contracts.length}, оплачено: ${paid}. Касса ${money(studio.cash)}.</p>
-    ${reportBody(studio.ending.report)}`, button('К отчётам', 'archive') + button('Повторить сцену', 'replay') + primary('В главное меню', 'ending-menu'));
+    ${reportBody(studio.ending.report)}`, button('К отчётам', 'archive') + button('Повторить сцену', 'replay') + primary('В главное меню', 'main-menu'));
 }
 
 function restartView() {
-  return layout('Начать заново?', '<p>Текущая кампания «Островной почты» будет сброшена.</p>',
-    button('Продолжить игру', 'close') + primary('Начать заново', 'reset'));
+  return layout('Начать заново?', '<p>В главном меню выбери «Новая игра». Текущая кампания сохранится до начала новой.</p>',
+    button('Продолжить игру', 'close') + primary('В главное меню', 'main-menu'));
+}
+
+const settingStatus = enabled => enabled ? 'Вкл.' : 'Выкл.';
+
+function updateSettingToggle(action, enabled) {
+  const toggle = dialog.querySelector(`[data-studio="${action}"]`);
+  toggle.setAttribute('aria-pressed', enabled);
+  toggle.textContent = settingStatus(enabled);
+}
+
+function settingsView() {
+  const toggle = (action, label, enabled) => button(settingStatus(enabled), action, { label, pressed: enabled });
+  const volume = (action, label, symbol, key, volumeLabel, enabled) => `<div class="studio-setting">
+    <strong>${icon(symbol, 18)} ${label}</strong>
+    ${toggle(action, label, enabled)}
+    <label class="studio-setting-range">
+      <input type="range" min="0" max="100" step="1" value="${settings[key]}" data-audio-volume="${key}"
+        aria-label="${volumeLabel}" aria-valuetext="${settings[key]}%">
+      <output aria-hidden="true">${settings[key]}%</output>
+    </label>
+  </div>`;
+  return layout('Настройки', `<div class="studio-settings">
+    <div class="studio-setting"><strong>Анимация</strong>${toggle('motion', 'Анимация', motion())}</div>
+    ${volume('music', 'Музыка', 'music', 'musicVolume', 'Громкость музыки', settings.music)}
+    ${volume('click-sounds', 'Звуки кликов', 'speaker', 'clickVolume', 'Громкость кликов', settings.clickSounds)}
+    <div class="studio-setting">
+      <strong>Масштаб</strong>
+      <label class="studio-setting-range">
+        <input type="range" min="0" max="${scales.length - 1}" step="1" value="${scales.indexOf(settings.scale)}" data-studio-scale
+          aria-label="Масштаб игры" aria-valuetext="${settings.scale}%">
+        <output aria-hidden="true">${settings.scale}%</output>
+      </label>
+    </div>
+  </div>`, primary('Готово', 'close'));
 }
 
 const views = {
   achievements: () => layout('Достижения', awards.html()),
   setup: setupView, orders: projectsView, brief: briefView, team: teamView, staff: staffCheckView,
   investments: investmentsView, shift: shiftView, report: reportView, archive: archiveView, analytics: analyticsView,
-  ending: endingView, restart: restartView, desk: deskView, build: buildView, problems: problemsView, event: eventView,
+  ending: endingView, restart: restartView, settings: settingsView, desk: deskView, build: buildView, problems: problemsView, event: eventView,
   rearrange: rearrangeView,
 };
 
@@ -1293,7 +1311,7 @@ function showEnding() {
   playEnding(studioEnding(studio.ending, money), motion(), () => { renderOffice(); open('ending'); });
 }
 
-function restart({ toMenu = false } = {}) {
+function returnToMenu() {
   close();
   clearInterval(shiftClock);
   const reset = () => {
@@ -1302,8 +1320,7 @@ function restart({ toMenu = false } = {}) {
     office.position('board');
     title = true;
     renderTitle();
-    if (toMenu) $('#studio-title-actions button').focus({ preventScroll: true });
-    else showEditor();
+    $('#studio-title-actions button').focus({ preventScroll: true });
   };
   if (!motion() || studio.phase === 'intro') return reset();
   app.inert = true;
@@ -1315,7 +1332,7 @@ document.addEventListener('click', event => {
   if (!event.isTrusted || event.target.closest('#defense')) return;
   const control = event.target.closest('button:not(:disabled), a[href], summary, input:not(:disabled), select:not(:disabled), #scene');
   const action = control?.dataset.studio;
-  if (action === 'music' || action === 'click-sounds') return;
+  if (action === 'music' || action === 'click-sounds' || control?.matches('[data-audio-volume]')) return;
   if (action !== 'presentation') audio.syncMusic();
   if (control) audio.playClick();
 }, { capture: true });
@@ -1344,19 +1361,12 @@ $('#office').addEventListener('keydown', event => {
 
 function handleAction(action, value) {
   switch (action) {
-    case 'title-new':
-      if (!studio || studio.ending || studio.phase === 'intro' || !motion()) { showEditor(); return; }
-      title = false;
-      app.removeAttribute('data-studio-title');
-      renderOffice();
-      app.inert = true;
-      requestAnimationFrame(() => requestAnimationFrame(restart));
-      return;
+    case 'title-new': showEditor(); return;
     case 'achievements': open('achievements'); return;
     case 'presentation': audio.pauseMusic(); present(motion()); return;
     case 'title-continue': resumeCampaign(); return;
     case 'office-activity': officeActivity(value); return;
-    case 'ending': case 'restart':
+    case 'ending': case 'restart': case 'settings':
       open(action); return;
     case 'build':
       open('build'); return;
@@ -1468,7 +1478,7 @@ function handleAction(action, value) {
       const setting = action === 'music' ? 'music' : 'clickSounds';
       settings[setting] = !settings[setting];
       write(preferenceKey, settings);
-      audioControls.querySelector(`[data-studio="${action}"]`).setAttribute('aria-pressed', settings[setting]);
+      updateSettingToggle(action, settings[setting]);
       audio.syncMusic();
       audio.playClick();
       return;
@@ -1477,11 +1487,8 @@ function handleAction(action, value) {
       settings.motion = !settings.motion; write(preferenceKey, settings);
       if (!motion()) office.cancelWalk();
       if (!title && studio?.phase === 'intro') renderIntro();
-      else {
-        const onTitle = title;
-        renderOffice();
-        $(onTitle ? '#studio-title [data-studio="motion"]' : '#footer [data-studio="motion"]')?.focus({ preventScroll: true });
-      }
+      else renderOffice();
+      updateSettingToggle(action, motion());
       return;
     case 'intro-next': advanceIntro(); return;
     case 'skip-intro': finishIntro(); return;
@@ -1554,12 +1561,25 @@ function handleAction(action, value) {
       renderDialog(); return;
     case 'replay-plot': plot?.replay(motion()); return;
     case 'replay': showEnding(); return;
-    case 'ending-menu': restart({ toMenu: true }); return;
-    case 'reset': restart(); return;
+    case 'main-menu': returnToMenu(); return;
   }
 }
 
 dialog.addEventListener('input', event => {
+  if (view === 'settings') {
+    const slider = event.target;
+    if (!slider.matches('input[type="range"]')) return;
+    const { audioVolume } = slider.dataset;
+    const value = audioVolume ? slider.valueAsNumber : scales[slider.valueAsNumber];
+    if (audioVolume) {
+      settings[audioVolume] = value;
+      if (audioVolume === 'musicVolume') audio.syncMusic();
+    } else applyScale(value);
+    const percent = value + '%';
+    slider.setAttribute('aria-valuetext', percent);
+    slider.nextElementSibling.value = percent;
+    return;
+  }
   const field = event.target.dataset.briefTerm;
   if (!field || view !== 'brief' || !draft) return;
   const next = makeBrief(draft.id, { ...draft, [field]: event.target.valueAsNumber });
@@ -1573,6 +1593,12 @@ dialog.addEventListener('input', event => {
   preview.innerHTML = briefPreview(draft);
   preview.querySelector('.studio-payroll').open = showPayroll;
   if (updateHint) renderHelper();
+});
+
+dialog.addEventListener('change', event => {
+  if (view !== 'settings' || !event.target.matches('input[type="range"]')) return;
+  write(preferenceKey, settings);
+  if (event.target.dataset.audioVolume === 'clickVolume') audio.playClick();
 });
 
 dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });

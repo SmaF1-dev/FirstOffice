@@ -78,7 +78,7 @@ export function collection(earned) {
     }).join('')}</div></section>`).join('');
 }
 
-function chime() {
+function chime(volume) {
   if (!window.AudioContext) return;
   const audio = new AudioContext();
   for (const [offset, frequency] of [[0, 660], [.1, 880]]) {
@@ -86,7 +86,7 @@ function chime() {
     const gain = audio.createGain();
     const start = audio.currentTime + offset;
     tone.frequency.value = frequency;
-    gain.gain.setValueAtTime(.035, start);
+    gain.gain.setValueAtTime(.035 * volume, start);
     gain.gain.exponentialRampToValueAtTime(.0001, start + .28);
     tone.connect(gain).connect(audio.destination);
     tone.start(start);
@@ -95,7 +95,7 @@ function chime() {
   setTimeout(() => audio.close(), 650);
 }
 
-export function makeAwards(earned, persist, motion, soundEnabled) {
+export function makeAwards(earned, persist, motion, soundVolume) {
   const queue = [];
   let deferred = false;
   const toast = document.createElement('aside');
@@ -108,8 +108,9 @@ export function makeAwards(earned, persist, motion, soundEnabled) {
     const [, title, detail] = catalog.get(queue.shift());
     toast.innerHTML = `${cup}<div><small>Достижение получено</small><strong>${title}</strong>${detail}</div>`;
     (document.querySelector('dialog[open]') ?? document.body).append(toast);
-    if (soundEnabled()) {
-      try { chime(); } catch { /* Sound is optional. */ }
+    const volume = soundVolume();
+    if (volume > 0) {
+      try { chime(volume); } catch { /* Sound is optional. */ }
     }
     const fade = motion() ? 300 : 0;
     const frames = [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }];

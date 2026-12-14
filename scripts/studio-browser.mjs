@@ -23,6 +23,14 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     await until(() => evaluate(`document.querySelector('#dialog[open][data-view="studio-${name}"]') !== null`), 'окно ' + name);
     assert.doesNotMatch(await dialogText(), /[·•]/);
   };
+  const setMotion = async enabled => {
+    await until(() => evaluate('!document.querySelector("#app").inert'), 'настройки доступны после перехода');
+    await clickAt('#app[data-studio-title] #studio-title [data-studio=settings], #app:not([data-studio-title]) #footer [data-studio=settings]');
+    await openView('settings');
+    const pressed = await evaluate('document.querySelector("#dialog [data-studio=motion]").getAttribute("aria-pressed") === "true"');
+    if (enabled === undefined || enabled !== pressed) await inDialog('motion');
+    await inDialog('close');
+  };
   const laptop = async () => { await clickAt('#laptop-pin'); await openView('orders'); };
   const rushPin = () => evaluate('document.querySelector("#board-pin").classList.contains("has-rush")');
   const titleReady = () => until(() => evaluate('!!document.querySelector("#studio-title-actions button")'), 'титульный экран');
@@ -183,7 +191,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       await send('Page.reload', { ignoreCache: true });
       await ready();
       assert.deepEqual(await state(), current);
-      await action('motion');
+      await setMotion();
       await evaluate(`(() => {
         const canvas = document.querySelector('#scene'), bounds = canvas.getBoundingClientRect();
         canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: bounds.width * .49, clientY: bounds.height * .64 }));
@@ -226,7 +234,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       await ready();
       assert.equal((await state()).reportDue, true);
       assert.equal((await state()).cash, 523);
-      await action('motion');
+      await setMotion();
     } else await advanceClock();
     await until(() => evaluate('document.querySelector("#control button").dataset.studio === "shift-result"'), 'итоги ждут нажатия');
     await control();
@@ -246,7 +254,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await until(() => evaluate('[...document.fonts].some(font => font.family === "Rubik" && font.status === "loaded")'), 'локальный Rubik');
   assert.ok(await evaluate('document.querySelector("canvas").width > 400'));
   assert.ok(await evaluate('!document.querySelector("[data-studio=sound]")'));
-  if (await evaluate('document.querySelector("[data-studio=motion]").getAttribute("aria-pressed") === "false"')) await action('motion');
+  await setMotion(true);
   await viewport(1366, 768);
   await capture('studio-title');
   await viewport(390, 844);
@@ -261,17 +269,21 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.equal(await evaluate('document.querySelectorAll(".award-card.locked").length'), 24);
   await inDialog('close');
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await action('settings');
+  await openView('settings');
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#dialog [data-audio-volume]")].map(slider => slider.valueAsNumber)'), [100, 50]);
   for (const pressed of ['false', 'true']) {
     const [x, y] = await evaluate(`(() => {
-      const {x, y, width, height} = document.querySelector('#studio-title [data-studio=motion]').getBoundingClientRect();
+      const {x, y, width, height} = document.querySelector('#dialog [data-studio=motion]').getBoundingClientRect();
       return [x + width / 2, y + height / 2];
     })()`);
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await until(() => evaluate(`document.querySelector('#studio-title [data-studio=motion]').getAttribute('aria-pressed') === '${pressed}'`),
+    await until(() => evaluate(`document.querySelector('#dialog [data-studio=motion]').getAttribute('aria-pressed') === '${pressed}'`),
       'переключатель обработал касание');
   }
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await inDialog('close');
   await viewport(1280, 720);
   await evaluate(`(() => {
     const button = document.querySelector('[data-studio=title-new]');
@@ -279,7 +291,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   })()`);
   const started = performance.now();
   await begin('misha', true);
-  await action('motion');
+  await setMotion();
   assert.equal(await evaluate('document.querySelectorAll("[data-guide-focus]").length'), 1);
   assert.equal(await evaluate('document.querySelector("#laptop-pin").hasAttribute("data-guide-focus")'), true);
   await capture('studio-garage');
@@ -469,7 +481,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await action('guide-back');
   assert.ok(await tourHighlights('#shop-pin'));
   for (const selector of ['#monitor-pin', '#board-pin', '#archive-pin', '#team-pin', '#desk0-pin', '#laptop-pin',
-    '[data-studio="motion"]', '[data-studio="restart"]', '#rearrange-pin']) {
+    '[data-studio="settings"]', '[data-studio="restart"]', '#rearrange-pin']) {
     await action('guide-next');
     assert.ok(await tourHighlights(selector), selector);
   }
@@ -622,7 +634,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('select-project', 'radio');
   assert.ok(await evaluate('!document.querySelector("#dialog [data-studio=sign]").disabled'));
   await inDialog('close');
-  await action('motion');
+  await setMotion();
   await project('demo');
   assert.equal(await rushPin(), false);
   await inDialog('sign');
@@ -689,7 +701,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await openView('shift');
   assert.equal(await evaluate('document.querySelector("#dialog [data-studio=run]").dataset.value'), '0-0-1');
   await inDialog('close');
-  await action('motion');
+  await setMotion();
   await control();
   await finishProject(true);
   assert.ok((await state()).reports.some(report => report.id === 'demo' && report.income === 185));
@@ -709,11 +721,11 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   console.log(`Студия: самостоятельный релиз за 16 смен, браузерный маршрут ${Math.round((performance.now() - started) / 1000)} с.`);
 
   await inDialog('close');
-  await action('motion');
+  await setMotion();
   await control();
   await openView('ending');
   const previousCampaign = await state();
-  await inDialog('ending-menu');
+  await inDialog('main-menu');
   assert.deepEqual(await state(), previousCampaign);
   assert.equal(await evaluate('document.querySelector("#app").inert'), true);
   assert.equal(await evaluate('document.querySelector("#office").classList.contains("restarting")'), true);
@@ -728,7 +740,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('close');
   await action('title-new');
   await begin('lera');
-  await action('motion');
+  await setMotion();
   await project('fair');
   await inDialog('team');
   await person('hire', 'dev');
@@ -774,7 +786,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     await evaluate(`localStorage.setItem('first-office-studio-v1', ${saved})`);
     await send('Page.reload', { ignoreCache: true });
     await ready();
-    if (await evaluate('document.querySelector("[data-studio=motion]").getAttribute("aria-pressed") === "true"')) await action('motion');
+    await setMotion(false);
     await control();
     await inDialog('choose-plan', '0-1-0');
     await inDialog('run');
@@ -881,7 +893,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await send('Page.reload', { ignoreCache: true });
   await ready();
   assert.deepEqual((await state()).furniture[2].desk1, movedDesk);
-  if (await evaluate('document.querySelector("[data-studio=motion]").getAttribute("aria-pressed") === "false"')) await action('motion');
+  await setMotion(true);
   await clickAt('#laptop-pin');
   assert.equal(await evaluate('document.querySelector("#scene").dataset.walking'), 'true');
   await openView('orders');
