@@ -201,15 +201,35 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       assert.match(await evaluate('document.querySelector("#shift-developed").getAttribute("aria-label")'), /^Было 0, стало [123]$/);
       await clickAt('#monitor-pin');
       await openView('build');
-      await evaluate(`(() => {
+      await viewport(600, 740);
+      assert.ok(await evaluate(`(() => {
+        const board = document.querySelector('.studio-postal').getBoundingClientRect();
+        const controls = document.querySelector('.studio-postal-controls').getBoundingClientRect();
+        const body = document.querySelector('#dialog .dialog-body');
+        return controls.left > board.right && controls.top < board.bottom && body.scrollHeight === body.clientHeight;
+      })()`));
+      await viewport(390, 844);
+      assert.ok(await evaluate(`(() => {
+        const map = document.querySelector('.studio-postal-map').getBoundingClientRect();
+        const controls = document.querySelector('.studio-postal-controls').getBoundingClientRect();
+        return controls.top > map.bottom;
+      })()`));
+      await viewport(1280, 720);
+      const route = await evaluate(`(() => {
         const dialog = document.querySelector('#dialog');
         const reefs = dialog.querySelectorAll('.reef').length;
         const direction = reefs > 1 ? ['Down', 'Down'] : reefs ? ['Up'] : [];
         const finish = reefs > 1 ? ['Up', 'Up'] : reefs ? ['Down'] : [];
-        for (const directionKey of [...direction, ...new Array(6).fill('Right'), ...finish]) {
-          dialog.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Arrow' + directionKey }));
-        }
+        dialog.querySelector('#dialog-title').focus();
+        return [...direction, ...new Array(6).fill('Right'), ...finish];
       })()`);
+      const arrowCodes = { Left: 37, Up: 38, Right: 39, Down: 40 };
+      for (const direction of route) {
+        const key = 'Arrow' + direction;
+        const params = { key, code: key, windowsVirtualKeyCode: arrowCodes[direction] };
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', ...params });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
+      }
       assert.match(await dialogText(), /Доставлено 1 из/);
       await capture('studio-working-build');
       if (await evaluate('document.querySelector(".postal-review")?.open === false')) {

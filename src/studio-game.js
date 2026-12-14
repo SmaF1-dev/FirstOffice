@@ -452,6 +452,9 @@ function renderDialog(keepPosition = true) {
     [...dialog.querySelectorAll('button')].find(item => !item.disabled && item.dataset.studio === focused.studio &&
       item.dataset.value === focused.value)?.focus({ preventScroll: true });
   }
+  if (view === 'build' && dialog.open && !dialog.contains(document.activeElement)) {
+    dialog.querySelector('#dialog-title').focus({ preventScroll: true });
+  }
   const tree = dialog.querySelector('[data-tree]');
   const treeDetails = dialog.querySelector('.studio-bellman-details');
   if (treeDetails && treeOpen) treeDetails.open = true;
@@ -1009,11 +1012,15 @@ function buildView() {
   const message = game.status === 'won' ? 'Все посылки доставлены.' : game.status === 'lost' ? 'Ходы закончились.'
     : game.bumped ? 'Там пройти нельзя.' : game.loaded ? 'Вези посылку к выделенному острову.' : 'Вернись в порт за следующей посылкой.';
   return layout('Игра «Островная почта»', `<p>Сыграйте в текущую версию. Новые блоки открывают острова и рифы.</p><p>Маршрут ${game.stage}. Управляйте стрелками на экране или клавиатуре.</p>
-    <div class="studio-postal" aria-hidden="true">${cells.join('')}</div>
-    <p class="studio-postal-key">⚓ Порт</p>
+    <div class="studio-postal-layout">
+      <div class="studio-postal-map">
+        <div class="studio-postal" aria-hidden="true">${cells.join('')}</div>
+        <p class="studio-postal-key">⚓ Порт</p>
+      </div>
+      <div class="studio-postal-controls">${[['up', '↑', 'Вверх'], ['left', '←', 'Влево'], ['down', '↓', 'Вниз'], ['right', '→', 'Вправо']]
+        .map(([value, symbol, label]) => button(`${symbol}<span class="visually-hidden">${label}</span>`, 'sail-postal', { value, disabled: game.status !== 'sailing' })).join('')}</div>
+    </div>
     <p class="studio-postal-status" aria-live="polite">${message} Доставлено ${game.delivered} из ${game.stage}. Осталось ходов ${game.limit - game.turns}.</p>
-    <div class="studio-postal-controls">${[['up', '↑', 'Вверх'], ['left', '←', 'Влево'], ['down', '↓', 'Вниз'], ['right', '→', 'Вправо']]
-      .map(([value, symbol, label]) => button(`${symbol}<span class="visually-hidden">${label}</span>`, 'sail-postal', { value, disabled: game.status !== 'sailing' })).join('')}</div>
     ${postalReview ? postalReviewView(game, postalReview) : ''}`,
   button('Начать маршрут заново', 'reset-postal') +
     (postalStage(count) > game.stage ? button(`Открыть маршрут ${postalStage(count)}`, 'postal-next') : ''));

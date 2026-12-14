@@ -233,11 +233,14 @@
 .studio-laptop-event { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #e6ca90; border-radius: 9px; background: #f9edcf; }
 .studio-laptop-event .secondary { color: #614421; background: #fff8e6; border-color: #e6ca90; }
 .studio-laptop-event p { margin: 5px 0 0; font-size: var(--studio-body); color: #654d34; }
-.studio-postal { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; max-width: 31rem; padding: 5px; border-radius: 10px; background: #b6dadd; }
+.studio-postal-layout { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
+.studio-postal-map { flex: 1 1 14rem; min-width: 0; max-width: 31rem; }
+.studio-postal { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; padding: 5px; border-radius: 10px; background: #b6dadd; }
 .studio-postal span { display: grid; place-items: center; aspect-ratio: 1; border-radius: 6px; background: #d7eff0; font-size: var(--studio-card); }
 .studio-postal span:is(.island, .delivered) { background: #d2e3a8; color: #344c35; }
 .studio-postal span.port { background: #ebd6a5; font-weight: 600; }
-.studio-dialog .dialog-body > .studio-postal-key {
+.studio-postal-key {
+  margin: 5px 0 0;
   color: var(--studio-muted);
   font-size: var(--studio-note);
   font-weight: 500;
