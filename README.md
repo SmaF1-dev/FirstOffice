@@ -53,6 +53,8 @@ npm run preview -- --base=/FirstOffice/
 
 Замеры кадров, снимки, записи и проверки по 14 заданиям собраны в [отчёте о релизе](docs/release/verification.md).
 
+Для голосов персонажей использован [Text/Dialogue Bleeps Pack](https://dmochas-assets.itch.io/dmochas-bleeps-pack) от dmochas, лицензия [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## Публикация на GitHub Pages
 
 В настройках Pages выберите GitHub Actions как источник сборки. Workflow `Deploy First Office` запускается вручную или при отправке изменений в `main`. После выполнения задания `deploy` адрес сайта появится в окружении `github-pages`.

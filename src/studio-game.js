@@ -127,7 +127,7 @@ const footstepOffsets = [.008, .356, .706, 1.076];
 const playFootstep = (step, pan, strength) => {
   void audio.play('footstep', { pan, strength, offset: footstepOffsets[step % footstepOffsets.length], duration: .165 });
 };
-const office = makeOffice($('#scene'), pins, $('#office-speech'), { arrangePins, onFootstep: playFootstep });
+const office = makeOffice($('#scene'), pins, $('#office-speech'), { arrangePins, onFootstep: playFootstep, onSpeech: audio.speak });
 const playEnding = makeEndingPlayer(office, {
   variant: 'studio',
   onStart: () => audio.setMusicLevel(.45),

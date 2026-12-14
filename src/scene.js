@@ -1340,7 +1340,7 @@ function introDream(director, time) {
   return { mesh, floorFaces };
 }
 
-export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep } = {}) {
+export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep, onSpeech } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
     const replacement = canvas.cloneNode();
@@ -1373,6 +1373,14 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   let activity;
   let activityFrame;
   let crewFootstep = -1;
+  let voicedSpeaker = -1;
+  let voicedLine;
+  function voiceLine(speaker = -1, line, pan) {
+    if (!onSpeech || (speaker === voicedSpeaker && line === voicedLine)) return;
+    voicedSpeaker = speaker;
+    voicedLine = line;
+    onSpeech(line, speaker, pan);
+  }
   const pinnedFurniture = id => ({ monitor: 'desk0', rearrange: 'sofa', 'event-toast': 'laptop' })[id] ?? id;
   function place(element, x, y) {
     const left = `${x}px`, top = `${y}px`;
@@ -1393,6 +1401,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       canvas.height = Math.round(height * ratio);
     }
     if (settings.introScene) {
+      voiceLine();
       speech.hidden = true;
       if (settings.introScene === 'purchase') return;
       const dreaming = ['dream', 'forum'].includes(settings.introScene);
@@ -1501,6 +1510,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     }
     arrangePins?.(anchors, width, height);
     if (prologue) {
+      voiceLine();
       speech.hidden = prologue.phase !== 'thought';
       if (!speech.hidden) {
         const [x, z] = prologue.pose.position;
@@ -1525,6 +1535,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
         ['Закончил работу.', 'Тестирование завершено!', 'Можно отправлять.', 'Отправляю заказ.', 'Сохраняю отчёт.'],
       ];
       speech.textContent = conversation?.text ?? lines[(settings.state?.index ?? 0) % 3][speaker];
+      if (!title) voiceLine(speaker, speech.textContent, Math.max(-.55, Math.min(.55, dot(head, X) / 8)));
       if (conversation) {
         const half = speech.offsetWidth / 2 + 6;
         const x = parseFloat(speech.style.left);
@@ -1533,6 +1544,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
         place(speech, left, Math.max(speech.offsetHeight + 8, parseFloat(speech.style.top)));
       }
     }
+    if (speaker < 0 || title) voiceLine();
   }
   function scheduleFrame() {
     if (!frame && !rendering) frame = requestAnimationFrame(renderFrame);

@@ -19,7 +19,21 @@ const cues = {
   drawer: ['39', .065, 1],
   paper: ['19', .12, 1],
   door: ['21', .055, 1],
+  voiceMidA: ['bleep003.wav', .055, 0, 'speech'],
+  voiceMidB: ['bleep006.wav', .055, 0, 'speech'],
+  voiceLowA: ['bleep013.wav', .055, 0, 'speech'],
+  voiceLowB: ['bleep016.wav', .055, 0, 'speech'],
+  voiceHighA: ['bleep023.wav', .055, 0, 'speech'],
+  voiceHighB: ['bleep026.wav', .055, 0, 'speech'],
 };
+
+const speechVoices = [
+  ['voiceLowA', 'voiceLowB', .97],
+  ['voiceMidA', 'voiceMidB', 1.07],
+  ['voiceMidA', 'voiceMidB', .91],
+  ['voiceHighA', 'voiceHighB', .95],
+  ['voiceHighA', 'voiceHighB', 1.10],
+];
 
 export function makeStudioAudio(settings) {
   const music = new Audio();
@@ -35,6 +49,7 @@ export function makeStudioAudio(settings) {
   const playing = new Map();
   const pending = new Map();
   const samples = new Map();
+  let speechTimer;
 
   function syncMusic() {
     if (!settings.music || !settings.musicVolume) {
@@ -69,7 +84,8 @@ export function makeStudioAudio(settings) {
   function sample(id) {
     if (!samples.has(id)) {
       const file = /^\d{2}$/.test(id) ? `DM-CGS-${id}.wav` : id;
-      const url = new URL(`../assets/dustyroom/${file}`, import.meta.url);
+      const directory = id.startsWith('bleep') ? 'dialogue-bleeps' : 'dustyroom';
+      const url = new URL(`../assets/${directory}/${file}`, import.meta.url);
       const data = fetch(url).then(response => {
         if (!response.ok) throw new Error('Sound unavailable');
         return response.arrayBuffer();
@@ -141,5 +157,45 @@ export function makeStudioAudio(settings) {
     source.start(0, offset, length);
   }
 
-  return { syncMusic, setMusicLevel, syncEffects, unlockEffects, play };
+  function speak(line, speaker, pan) {
+    clearTimeout(speechTimer);
+    pending.delete('speech');
+    const previous = playing.get('speech');
+    if (previous) {
+      playing.delete('speech');
+      previous.source.stop();
+    }
+    if (!line || !settings.clickSounds || !settings.clickVolume) return;
+
+    const [first, second, pitch] = speechVoices[speaker];
+    const tokens = line.toLowerCase().match(/[\p{L}\p{N}]+|[,.!?;:…—]+/gu) ?? [];
+    const beats = [];
+    let time = 0;
+    for (const token of tokens) {
+      if (!/^[\p{L}\p{N}]/u.test(token)) {
+        time += /[.!?…]/.test(token) ? 160 : 90;
+        if (token.includes('?') && beats.length) beats.at(-1).rate *= 1.12;
+        continue;
+      }
+      const syllables = token.match(/[аеёиоуыэюяaeiouy]/gu) ?? [token[0]];
+      for (const vowel of syllables) {
+        const variation = (vowel.codePointAt(0) + beats.length) % 5;
+        beats.push({ at: time, cue: variation < 3 ? first : second, rate: pitch * (.92 + variation * .04) });
+        time += 83 + variation * 5;
+      }
+      time += 38;
+    }
+    const pace = Math.min(1, 2000 / Math.max(1, time));
+    function next(index) {
+      const beat = beats[index];
+      if (!beat || document.hidden || !settings.clickSounds || !settings.clickVolume) return;
+      void play(beat.cue, { pan, rate: beat.rate, strength: index % 3 === 0 ? 1 : .82 });
+      if (beats[index + 1]) {
+        speechTimer = setTimeout(() => next(index + 1), (beats[index + 1].at - beat.at) * pace);
+      }
+    }
+    next(0);
+  }
+
+  return { syncMusic, setMusicLevel, syncEffects, unlockEffects, play, speak };
 }
