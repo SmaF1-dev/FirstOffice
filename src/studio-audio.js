@@ -11,7 +11,6 @@ const cues = {
   typing: ['20', .052, 0, 'work'],
   deskTap: ['34', .036, 0, 'work'],
   footstep: ['concrete-footsteps.mp3', .525, 0, 'steps'],
-  jump: ['30', .075, 0, 'jump'],
   eventRoll: ['04', .22, 3],
   water: ['watering.wav', .25, 2],
   bed: ['24', .032, 1],

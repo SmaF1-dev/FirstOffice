@@ -1826,7 +1826,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     directorFrame = enqueue(walk);
     return true;
   };
-  refresh.jumpOut = (arrive, onJump) => {
+  refresh.jumpOut = arrive => {
     if (settings.state?.deskCrew && lastPoses) {
       const runners = studioExitRoutes(settings.state, lastPoses);
       const runTime = Math.max(900, ...runners.map(({ route }) => route.distance * 215));
@@ -1835,17 +1835,11 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       stopDirector();
       openWindow = true;
       let start;
-      let previousElapsed = 0;
       function escape(time) {
         start ??= time;
         const elapsed = time - start;
         if (elapsed >= runTime + 680 + (runners.length - 1) * stagger) { arrive(); return; }
-        exiting = runners.map((runner, i) => {
-          const takeoffTime = runTime + i * stagger;
-          if (previousElapsed < takeoffTime && elapsed >= takeoffTime) onJump?.(runner.worker);
-          return [runner.worker, exitPose(runner, elapsed, takeoffTime)];
-        });
-        previousElapsed = elapsed;
+        exiting = runners.map((runner, i) => [runner.worker, exitPose(runner, elapsed, runTime + i * stagger)]);
         invalidate();
         directorFrame = enqueue(escape);
       }
@@ -1865,7 +1859,6 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const runTime = 800;
     const jumpTime = 520;
     let departure;
-    let jumped = false;
     function run(time) {
       departure ??= time;
       const elapsed = time - departure;
@@ -1882,10 +1875,6 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       } else {
         const progress = (elapsed - runTime) / jumpTime;
         if (progress >= 1) { arrive(); return; }
-        if (!jumped) {
-          jumped = true;
-          onJump?.(2);
-        }
         director = windowJumpPose(progress);
       }
       invalidate();

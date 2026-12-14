@@ -1438,11 +1438,7 @@ function returnToMenu() {
   if (!motion() || studio.phase === 'intro') return reset();
   app.inert = true;
   $('#office').classList.add('restarting');
-  office.jumpOut(reset, worker => {
-    void audio.play('jump', {
-      voice: `jump-${worker}`, pan: -.42, rate: .94 + worker * .04, strength: worker === 2 ? 1 : .58,
-    });
-  });
+  office.jumpOut(reset);
 }
 
 const actionsWithSound = new Set(['intro-next', 'skip-intro', 'sign', 'staff-commit', 'invest', 'run', 'shift-result', 'replay', 'activate-event']);
