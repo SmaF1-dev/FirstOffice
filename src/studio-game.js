@@ -31,14 +31,20 @@ const minScale = 70;
 const maxScale = 110;
 const roundSetting = (value, min, max) => Math.min(max, Math.max(min, Math.round(value / settingsStep) * settingsStep));
 const volumeLevels = [0, 1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
-const settings = {
-  motion: !reducedMotion.matches, music: true, clickSounds: true, musicVolume: 100, clickVolume: 50, ...read(preferenceKey),
+const audioSettings = {
+  music: { enabled: 'music', volume: 'musicVolume', defaultVolume: 100 },
+  'click-sounds': { enabled: 'clickSounds', volume: 'clickVolume', defaultVolume: 50 },
 };
-for (const [setting, fallback] of [['musicVolume', 100], ['clickVolume', 50]]) {
-  const saved = settings[setting];
-  settings[setting] = Number.isFinite(saved)
+const settings = {
+  motion: !reducedMotion.matches, music: true, clickSounds: true, ...read(preferenceKey),
+};
+for (const { enabled, volume, defaultVolume } of Object.values(audioSettings)) {
+  const saved = settings[volume];
+  const level = Number.isFinite(saved)
     ? volumeLevels.reduce((closest, level) => Math.abs(level - saved) <= Math.abs(closest - saved) ? level : closest)
-    : fallback;
+    : defaultVolume;
+  if (level === 0) settings[enabled] = false;
+  settings[volume] = level || defaultVolume;
 }
 const audio = makeStudioAudio(settings);
 const savedScale = Number.isFinite(settings.scale) ? settings.scale : 100;
@@ -1376,19 +1382,23 @@ function updateSettingToggle(action, enabled) {
 
 function settingsView() {
   const toggle = (action, label, enabled) => button(settingStatus(enabled), action, { label, pressed: enabled });
-  const volume = (action, label, symbol, key, volumeLabel, enabled) => `<div class="studio-setting">
-    <strong>${icon(symbol, 18)} ${label}</strong>
-    ${toggle(action, label, enabled)}
-    <label class="studio-setting-range">
-      <input type="range" min="0" max="${volumeLevels.length - 1}" step="1" value="${volumeLevels.indexOf(settings[key])}" data-audio-volume="${key}"
-        aria-label="${volumeLabel}" aria-valuetext="${settings[key]}%">
-      <output aria-hidden="true">${settings[key]}%</output>
-    </label>
-  </div>`;
+  const volumeSetting = (action, label, symbol, volumeLabel) => {
+    const { enabled, volume } = audioSettings[action];
+    const level = settings[enabled] ? settings[volume] : 0;
+    return `<div class="studio-setting">
+      <strong>${icon(symbol, 18)} ${label}</strong>
+      ${toggle(action, label, settings[enabled])}
+      <label class="studio-setting-range">
+        <input type="range" min="0" max="${volumeLevels.length - 1}" step="1" value="${volumeLevels.indexOf(level)}" data-audio-volume="${action}"
+          aria-label="${volumeLabel}" aria-valuetext="${level}%">
+        <output aria-hidden="true">${level}%</output>
+      </label>
+    </div>`;
+  };
   return layout('Настройки', `<div class="studio-settings">
     <div class="studio-setting"><strong>Анимация</strong>${toggle('motion', 'Анимация', motion())}</div>
-    ${volume('music', 'Музыка', 'music', 'musicVolume', 'Громкость музыки', settings.music)}
-    ${volume('click-sounds', 'Звуковые эффекты', 'speaker', 'clickVolume', 'Громкость эффектов', settings.clickSounds)}
+    ${volumeSetting('music', 'Музыка', 'music', 'Громкость музыки')}
+    ${volumeSetting('click-sounds', 'Звуковые эффекты', 'speaker', 'Громкость эффектов')}
     <div class="studio-setting">
       <strong>Масштаб</strong>
       <label class="studio-setting-range">
@@ -1709,14 +1719,10 @@ function handleAction(action, value) {
       return;
     case 'close': close(); return;
     case 'music': case 'click-sounds': {
-      const setting = action === 'music' ? 'music' : 'clickSounds';
-      settings[setting] = !settings[setting];
-      write(preferenceKey, settings);
-      updateSettingToggle(action, settings[setting]);
-      audio.syncMusic();
-      audio.unlockEffects();
-      audio.syncEffects();
-      if (setting === 'clickSounds') void audio.play('click');
+      const { enabled, volume } = audioSettings[action];
+      const slider = dialog.querySelector(`[data-audio-volume="${action}"]`);
+      slider.valueAsNumber = settings[enabled] ? 0 : volumeLevels.indexOf(settings[volume]);
+      commitSettingsSlider(slider);
       return;
     }
     case 'motion':
@@ -1814,6 +1820,22 @@ function handleAction(action, value) {
   }
 }
 
+function commitSettingsSlider(slider) {
+  slider.dispatchEvent(new Event('input', { bubbles: true }));
+  slider.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+dialog.addEventListener('wheel', event => {
+  if (view !== 'settings' || !event.deltaY || event.ctrlKey) return;
+  const slider = event.target.closest('.studio-setting-range')?.querySelector('input');
+  if (!slider) return;
+  event.preventDefault();
+  const previous = slider.value;
+  if (event.deltaY < 0) slider.stepUp();
+  else slider.stepDown();
+  if (slider.value !== previous) commitSettingsSlider(slider);
+}, { passive: false });
+
 dialog.addEventListener('input', event => {
   if (view === 'settings') {
     const slider = event.target;
@@ -1821,8 +1843,11 @@ dialog.addEventListener('input', event => {
     const { audioVolume } = slider.dataset;
     const value = audioVolume ? volumeLevels[slider.valueAsNumber] : slider.valueAsNumber;
     if (audioVolume) {
-      settings[audioVolume] = value;
-      if (audioVolume === 'musicVolume') audio.syncMusic();
+      const { enabled, volume } = audioSettings[audioVolume];
+      settings[enabled] = value > 0;
+      if (value > 0) settings[volume] = value;
+      updateSettingToggle(audioVolume, settings[enabled]);
+      if (audioVolume === 'music') audio.syncMusic();
       else audio.syncEffects();
     } else applyScale(value);
     const percent = value + '%';
@@ -1848,7 +1873,7 @@ dialog.addEventListener('input', event => {
 dialog.addEventListener('change', event => {
   if (view !== 'settings' || !event.target.matches('input[type="range"]')) return;
   write(preferenceKey, settings);
-  if (event.target.dataset.audioVolume === 'clickVolume') {
+  if (event.target.dataset.audioVolume === 'click-sounds') {
     audio.unlockEffects();
     void audio.play('click');
   }

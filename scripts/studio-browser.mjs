@@ -338,6 +338,45 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       'переключатель обработал касание');
   }
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  const musicVolume = '[data-audio-volume="music"]';
+  const effectsVolume = '[data-audio-volume="click-sounds"]';
+  const scale = '[data-studio-scale]';
+  const slider = selector => `document.querySelector(${JSON.stringify('#dialog ' + selector)})`;
+  const wheel = async (selector, deltaY, percent) => {
+    const [x, y] = await evaluate(`(() => {
+      const {x, y, width, height} = ${slider(selector)}.getBoundingClientRect();
+      return [x + width / 2, y + height / 2];
+    })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+    await until(() => evaluate(`${slider(selector)}.getAttribute('aria-valuetext') === '${percent}%'`),
+      `ползунок ${selector} изменился колесом до ${percent}%`);
+  };
+  const pressed = name => evaluate(`document.querySelector('#dialog [data-studio="${name}"]').getAttribute('aria-pressed')`);
+  await wheel(musicVolume, 100, 95);
+  await inDialog('music');
+  assert.equal(await pressed('music'), 'false');
+  assert.equal(await evaluate(`${slider(musicVolume)}.nextElementSibling.value`), '0%');
+  await inDialog('music');
+  assert.equal(await pressed('music'), 'true');
+  assert.equal(await evaluate(`${slider(musicVolume)}.nextElementSibling.value`), '95%');
+
+  await evaluate(`${slider(effectsVolume)}.focus()`);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', windowsVirtualKeyCode: 36 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', windowsVirtualKeyCode: 36 });
+  assert.equal(await pressed('click-sounds'), 'false');
+  await wheel(effectsVolume, -100, 1);
+  assert.equal(await pressed('click-sounds'), 'true');
+  await wheel(effectsVolume, 100, 0);
+  assert.equal(await pressed('click-sounds'), 'false');
+  assert.deepEqual(await evaluate(`(() => {
+    const { clickSounds, clickVolume } = JSON.parse(localStorage.getItem('first-office-options-v1'));
+    return [clickSounds, clickVolume];
+  })()`), [false, 1]);
+  await inDialog('click-sounds');
+  assert.equal(await evaluate(`${slider(effectsVolume)}.nextElementSibling.value`), '1%');
+  await wheel(musicVolume, -100, 100);
+  await wheel(scale, -100, 105);
+  await wheel(scale, 100, 100);
   await inDialog('close');
   await viewport(1280, 720);
   await evaluate(`(() => {
