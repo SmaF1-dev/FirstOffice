@@ -139,7 +139,7 @@ export function studioEnding(ending, money) {
     cue: { kind: 'studio', confirmed: !!releaseLines[id], external: report.id === 'publisher' } };
 }
 
-export function makeEndingPlayer(office, { variant } = {}) {
+export function makeEndingPlayer(office, { variant, onStart, onIllustration } = {}) {
   const screen = document.createElement('dialog');
   screen.className = 'ending-screen';
   screen.classList.toggle('studio-ending', variant === 'studio');
@@ -212,6 +212,7 @@ export function makeEndingPlayer(office, { variant } = {}) {
     clearTimeout(current.timer);
     const { step, scene } = current;
     const illustrated = step === current.lastStep;
+    if (illustrated) onIllustration?.(scene);
     const line = scene.dialogue?.[step];
     screen.classList.toggle('office-conversation', !!line);
     if (scene.dialogue) office.say(line);
@@ -256,6 +257,7 @@ export function makeEndingPlayer(office, { variant } = {}) {
     void asset.decoded.then(() => updateArt(current));
     document.body.dataset.ending = scene.bankrupt ? 'closed' : 'open';
     if (!scene.bankrupt) office.outcomeShot(scene.cue, motion);
+    onStart?.();
     show();
     screen.showModal();
     next.focus({ preventScroll: true });

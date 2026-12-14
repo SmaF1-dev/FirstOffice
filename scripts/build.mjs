@@ -15,5 +15,9 @@ await mkdir('dist/assets/ending-scenes', { recursive: true });
 for (const name of await readdir('assets/ending-scenes')) {
   if (/^[a-z-]+\.webp$/.test(name)) await copyFile(`assets/ending-scenes/${name}`, `dist/assets/ending-scenes/${name}`);
 }
+await mkdir('dist/assets/dustyroom', { recursive: true });
+for (const name of await readdir('assets/dustyroom')) {
+  if (/^(DM-CGS-\d{2}\.wav|license\.pdf)$/.test(name)) await copyFile(`assets/dustyroom/${name}`, `dist/assets/dustyroom/${name}`);
+}
 await writeFile('dist/.nojekyll', '');
 console.log('Готова статическая сборка dist.');

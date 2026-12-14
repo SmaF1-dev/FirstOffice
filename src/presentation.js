@@ -24,7 +24,7 @@ const team = [
   ]],
 ];
 
-export function present(animated) {
+export function present(animated, onClose) {
   const deck = document.createElement('dialog');
   deck.id = 'defense';
   deck.setAttribute('aria-label', 'Презентация игры Первый офис');
@@ -220,6 +220,7 @@ export function present(animated) {
     if (!wasFullscreen && document.fullscreenElement) document.exitFullscreen();
     plot?.dispose();
     deck.remove();
+    onClose?.();
   };
   deck.showModal();
   show(0);

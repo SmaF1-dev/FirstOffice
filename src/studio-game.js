@@ -46,8 +46,9 @@ function applyScale(scale) {
 applyScale(roundSetting(savedScale, minScale, maxScale));
 const motion = () => settings.motion && !reducedMotion.matches;
 const awardKey = 'first-office-achievements-v1';
+let quietEndingSummary = false;
 const awards = makeAwards({ ...read(awardKey) }, value => write(awardKey, value), motion,
-  () => settings.clickSounds ? settings.clickVolume / 50 : 0);
+  () => { if (!quietEndingSummary) void audio.play('award'); });
 let studio = restoreStudio(read(key));
 let title = true;
 let transitioning = false;
@@ -118,7 +119,14 @@ helper.setAttribute('aria-label', 'ИИ-помощник');
 app.append(helper);
 const arrangePins = studioPinLayout(app, pins, () => office.invalidate());
 const office = makeOffice($('#scene'), pins, $('#office-speech'), { arrangePins });
-const playEnding = makeEndingPlayer(office, { variant: 'studio' });
+const playEnding = makeEndingPlayer(office, {
+  variant: 'studio',
+  onStart: () => audio.setMusicLevel(.45),
+  onIllustration: scene => {
+    if (scene.bankrupt) audio.setMusicLevel(0);
+    else void audio.play(scene.cue.confirmed ? 'release' : 'delayed');
+  },
+});
 const person = () => resolveHero(studio?.director, studio?.profile);
 const demoStudio = newStudio('lera', 16);
 const demoScene = {
@@ -552,6 +560,7 @@ function playIntro() {
 function renderIntro() {
   clearTimeout(timer);
   const opening = intro[introStep];
+  audio.setMusicLevel(opening.speech ? .45 : .65);
   renderOffice();
   announce(opening.announcement?.replace('{name}', () => person().name) ?? opening.speech ?? (opening.scene === 'forum' ? 'На форуме игроки обсуждают «Островную почту».' : opening.label));
   if (!transitioning) $('#control button').focus({ preventScroll: true });
@@ -575,12 +584,14 @@ function swapIntro() {
   if (introStep + 1 >= intro.length) return finishIntro();
   introStep += 1;
   save({ ...studio, introStep });
+  void audio.play(intro[introStep].scene === 'purchase' ? 'confirm' : 'dialogue');
   renderIntro();
 }
 
 function finishIntro() {
   if (title || studio?.phase !== 'intro') return;
   clearTimeout(timer);
+  audio.setMusicLevel(1);
   const { introStep: previousStep, ...campaign } = studio;
   save({ ...campaign, phase: 'office' });
   office.closingShot(false);
@@ -1211,7 +1222,7 @@ function settingsView() {
   return layout('Настройки', `<div class="studio-settings">
     <div class="studio-setting"><strong>Анимация</strong>${toggle('motion', 'Анимация', motion())}</div>
     ${volume('music', 'Музыка', 'music', 'musicVolume', 'Громкость музыки', settings.music)}
-    ${volume('click-sounds', 'Звуки кликов', 'speaker', 'clickVolume', 'Громкость кликов', settings.clickSounds)}
+    ${volume('click-sounds', 'Звуковые эффекты', 'speaker', 'clickVolume', 'Громкость эффектов', settings.clickSounds)}
     <div class="studio-setting">
       <strong>Масштаб</strong>
       <label class="studio-setting-range">
@@ -1245,6 +1256,9 @@ function notifyEvent() {
   shownSignal = signalKey;
   eventToast.hidden = false;
   eventToastTimer = setTimeout(dismissEventToast, 2050);
+  setTimeout(() => {
+    if (!title && shownSignal === signalKey && !eventToast.hidden) void audio.play('notice');
+  }, 250);
   announce('Новое событие. Откройте «Заказы» до следующей смены.');
 }
 
@@ -1291,7 +1305,9 @@ function tickShift() {
   office.cancelWalk();
   const newFurniture = next.office !== studio.office || next.bench !== studio.bench;
   clearInterval(shiftClock);
+  const arrivals = next.knownOffers.length > studio.knownOffers.length;
   completeShift(next);
+  if (arrivals && !next.ending) void audio.play('notice');
   renderOffice();
   if (view === 'rearrange' && newFurniture) {
     furnitureDrag = undefined;
@@ -1311,13 +1327,19 @@ function watchShift() {
 
 function showEnding() {
   close();
-  playEnding(studioEnding(studio.ending, money), motion(), () => { renderOffice(); open('ending'); });
+  playEnding(studioEnding(studio.ending, money), motion(), () => {
+    audio.setMusicLevel(1);
+    quietEndingSummary = true;
+    try { renderOffice(); open('ending'); }
+    finally { quietEndingSummary = false; }
+  });
 }
 
 function returnToMenu() {
   close();
   clearInterval(shiftClock);
   const reset = () => {
+    audio.setMusicLevel(1);
     app.inert = false;
     $('#office').classList.remove('restarting');
     office.position('board');
@@ -1331,13 +1353,26 @@ function returnToMenu() {
   office.jumpOut(reset);
 }
 
+const actionsWithSound = new Set(['intro-next', 'skip-intro', 'sign', 'staff-commit', 'invest', 'run', 'shift-result', 'replay']);
+
+function showPresentation() {
+  audio.setMusicLevel(.4);
+  present(motion(), () => audio.setMusicLevel(1));
+}
+
 document.addEventListener('click', event => {
-  if (!event.isTrusted || event.target.closest('#defense')) return;
-  const control = event.target.closest('button:not(:disabled), a[href], summary, input:not(:disabled), select:not(:disabled), #scene');
+  if (!event.isTrusted) return;
+  if (event.target.closest('#defense')) {
+    audio.syncMusic();
+    return;
+  }
+  if (event.target.closest('input[type="range"]')) return;
+  const control = event.target.closest('button:not(:disabled), a[href], summary, input:not(:disabled):not([type="range"]), select:not(:disabled)');
   const action = control?.dataset.studio;
   if (action === 'music' || action === 'click-sounds' || control?.matches('[data-audio-volume]')) return;
+  audio.unlockEffects();
   if (action !== 'presentation') audio.syncMusic();
-  if (control) audio.playClick();
+  if (control && !actionsWithSound.has(action)) void audio.play('click');
 }, { capture: true });
 
 document.addEventListener('click', event => {
@@ -1366,7 +1401,7 @@ function handleAction(action, value) {
   switch (action) {
     case 'title-new': showEditor(); return;
     case 'achievements': open('achievements'); return;
-    case 'presentation': audio.pauseMusic(); present(motion()); return;
+    case 'presentation': showPresentation(); return;
     case 'title-continue': resumeCampaign(); return;
     case 'office-activity': officeActivity(value); return;
     case 'ending': case 'restart': case 'settings':
@@ -1483,7 +1518,9 @@ function handleAction(action, value) {
       write(preferenceKey, settings);
       updateSettingToggle(action, settings[setting]);
       audio.syncMusic();
-      audio.playClick();
+      audio.unlockEffects();
+      audio.syncEffects();
+      if (setting === 'clickSounds') void audio.play('click');
       return;
     }
     case 'motion':
@@ -1505,17 +1542,26 @@ function handleAction(action, value) {
       const signedStudio = signBrief(studio, draft.id, draft);
       if (signedStudio === studio) return;
       save(tutorialAction(signedStudio, signedStudio.active.progress.left === 1 ? 'last-shift' : 'signed'));
+      void audio.play('confirm');
       draft = choice = undefined; renderOffice();
       if (studio.reportDue) handleAction('shift-result');
       else open('shift');
       return;
     }
     case 'staff-check': choice = value; open('staff'); return;
-    case 'staff-commit': {
-      const [change, id] = value.split('/');
-      save(deferChange(studio, change, id)); choice = undefined; renderOffice(); open('team'); return;
+    case 'staff-commit': case 'invest': {
+      const [change, id] = action === 'invest' ? ['invest', value] : value.split('/');
+      const next = deferChange(studio, change, id);
+      if (next !== studio) {
+        save(next);
+        void audio.play('confirm');
+      }
+      choice = undefined;
+      renderOffice();
+      if (action === 'invest') renderDialog();
+      else open('team');
+      return;
     }
-    case 'invest': save(deferChange(studio, 'invest', value)); choice = undefined; renderOffice(); renderDialog(); return;
     case 'shift':
       if (studio.pending || !studio.active) return;
       if (studio.reportDue) return handleAction('shift-result');
@@ -1525,6 +1571,7 @@ function handleAction(action, value) {
       const next = startStudioShift(studio, value, Date.now());
       if (next === studio) return;
       save(next);
+      void audio.play('shiftStart');
       if (next.pending.ending) playEnding.preload(studioEnding(next.pending.ending, money));
       close(); notifyEvent(); renderOffice(); watchShift();
       return;
@@ -1533,7 +1580,7 @@ function handleAction(action, value) {
       if (!studio.reportDue) return;
       save({ ...studio, reportDue: false });
       if (studio.ending) showEnding();
-      else { renderOffice(); open('report'); }
+      else { renderOffice(); open('report'); void audio.play('shiftReport'); }
       return;
     case 'archive': archive = {}; open('archive'); return;
     case 'archive-project': archive = { id: value }; renderDialog(false); return;
@@ -1577,6 +1624,7 @@ dialog.addEventListener('input', event => {
     if (audioVolume) {
       settings[audioVolume] = value;
       if (audioVolume === 'musicVolume') audio.syncMusic();
+      else audio.syncEffects();
     } else applyScale(value);
     const percent = value + '%';
     slider.setAttribute('aria-valuetext', percent);
@@ -1601,7 +1649,10 @@ dialog.addEventListener('input', event => {
 dialog.addEventListener('change', event => {
   if (view !== 'settings' || !event.target.matches('input[type="range"]')) return;
   write(preferenceKey, settings);
-  if (event.target.dataset.audioVolume === 'clickVolume') audio.playClick();
+  if (event.target.dataset.audioVolume === 'clickVolume') {
+    audio.unlockEffects();
+    void audio.play('click');
+  }
 });
 
 dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
@@ -1689,4 +1740,4 @@ reducedMotion.addEventListener('change', () => {
   else renderOffice();
 });
 renderTitle();
-if (new URLSearchParams(location.search).has('presentation')) present(motion());
+if (new URLSearchParams(location.search).has('presentation')) showPresentation();

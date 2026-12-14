@@ -7,7 +7,7 @@ const port = Number(process.env.FIRST_OFFICE_PORT ?? 5173);
 const base = process.argv.find(value => value.startsWith('--base='))?.slice(7) ?? '/';
 if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw new Error('Префикс должен начинаться и заканчиваться косой чертой.');
 const types = { '.webm': 'video/webm', '.mp4': 'video/mp4', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.wav': 'audio/wav', '.mp3': 'audio/mpeg',
+  '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.pdf': 'application/pdf',
   '.webp': 'image/webp', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
 const allowed = /^(index\.html|src\/[a-z\d-]+\.(?:js|css)|assets\/(?:[a-z\d-]+\.(?:png|wav|ttf|txt)|team-[a-z]+\.webp|ending-scenes\/[a-z-]+\.webp))$/;
 
@@ -21,8 +21,9 @@ createServer(async (req, res) => {
     const path = decodeURIComponent(url.pathname.slice(base.length)) || 'index.html';
     const file = resolve(root, path);
     const video = path === 'assets/gameplay.mp4' || path === 'assets/gameplay.webm';
-    const audio = path === 'assets/zephiramusic-lo-fi-opener-598428.mp3';
-    if (!(allowed.test(path) || video || audio || path === 'assets/studio-cover.webp') || !file.startsWith(root + sep)) {
+    const audio = path === 'assets/zephiramusic-lo-fi-opener-598428.mp3' || /^assets\/dustyroom\/DM-CGS-\d{2}\.wav$/.test(path);
+    if (!(allowed.test(path) || video || audio || path === 'assets/dustyroom/license.pdf' ||
+        path === 'assets/studio-cover.webp') || !file.startsWith(root + sep)) {
       res.writeHead(404).end();
       return;
     }

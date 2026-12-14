@@ -78,24 +78,7 @@ export function collection(earned) {
     }).join('')}</div></section>`).join('');
 }
 
-function chime(volume) {
-  if (!window.AudioContext) return;
-  const audio = new AudioContext();
-  for (const [offset, frequency] of [[0, 660], [.1, 880]]) {
-    const tone = audio.createOscillator();
-    const gain = audio.createGain();
-    const start = audio.currentTime + offset;
-    tone.frequency.value = frequency;
-    gain.gain.setValueAtTime(.035 * volume, start);
-    gain.gain.exponentialRampToValueAtTime(.0001, start + .28);
-    tone.connect(gain).connect(audio.destination);
-    tone.start(start);
-    tone.stop(start + .3);
-  }
-  setTimeout(() => audio.close(), 650);
-}
-
-export function makeAwards(earned, persist, motion, soundVolume) {
+export function makeAwards(earned, persist, motion, playSound) {
   const queue = [];
   let deferred = false;
   const toast = document.createElement('aside');
@@ -108,10 +91,7 @@ export function makeAwards(earned, persist, motion, soundVolume) {
     const [, title, detail] = catalog.get(queue.shift());
     toast.innerHTML = `${cup}<div><small>Достижение получено</small><strong>${title}</strong>${detail}</div>`;
     (document.querySelector('dialog[open]') ?? document.body).append(toast);
-    const volume = soundVolume();
-    if (volume > 0) {
-      try { chime(volume); } catch { /* Sound is optional. */ }
-    }
+    playSound();
     const fade = motion() ? 300 : 0;
     const frames = [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }];
     if (fade) toast.animate(frames, fade);
