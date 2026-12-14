@@ -1094,36 +1094,72 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await action('title-continue');
   await until(() => evaluate('!document.querySelector("#app").inert && !document.querySelector("#flower-pin").hidden'), 'смена со стульями');
   await evaluate(`window.chairClock = ${chairShiftEnd - 6400}; Date.now = () => window.chairClock; void 0;`);
-  const chairClick = await evaluate(`(() => {
-    const canvas = document.querySelector('#scene');
-    const { left, top, width, height } = canvas.getBoundingClientRect();
-    const [sx, sz] = ${JSON.stringify(studioSeats[0])};
-    const zoom = Math.min(width / 12.6, height / 9.8);
-    const x = left + width * .495 + (.83 * sx - .56 * sz) * zoom;
-    const y = top + height * .62 - (-.29 * sx + .854 * .75 - .43 * sz) * zoom;
-    if (document.elementFromPoint(x, y) !== canvas) throw new Error('Стул закрыт интерфейсом');
-    return { x, y };
-  })()`);
-  for (const type of ['mousePressed', 'mouseReleased']) {
-    await send('Input.dispatchMouseEvent', { type, ...chairClick, button: 'left', clickCount: 1 });
-  }
-  await until(() => evaluate('document.querySelector("#scene").dataset.walking === "true"'), 'герой подходит к стулу');
-  await until(() => evaluate('!document.querySelector("#scene").hasAttribute("data-walking")'), 'герой дошёл до стула');
-  const asksForChair = () => evaluate(`(() => {
+  const clickChair = async (seat = 0) => {
+    const chairClick = await evaluate(`(() => {
+      const canvas = document.querySelector('#scene');
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      const [sx, sz] = ${JSON.stringify(studioSeats[seat])};
+      const zoom = Math.min(width / 12.6, height / 9.8);
+      const x = left + width * .495 + (.83 * sx - .56 * sz) * zoom;
+      const y = top + height * .62 - (-.29 * sx + .854 * .75 - .43 * sz) * zoom;
+      if (document.elementFromPoint(x, y) !== canvas) throw new Error('Стул закрыт интерфейсом');
+      return { x, y };
+    })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, ...chairClick, button: 'left', clickCount: 1 });
+    }
+  };
+  const sitDuringShift = async () => {
+    await evaluate(`window.chairClock = ${chairShiftEnd - 6400}`);
+    await clickChair();
+    await until(() => evaluate('document.querySelector("#scene").dataset.walking === "true"'), 'герой подходит к стулу');
+    await until(() => evaluate('!document.querySelector("#scene").hasAttribute("data-walking")'), 'герой дошёл до стула');
+  };
+  const chairLine = () => evaluate(`(() => {
     const speech = document.querySelector('#office-speech');
-    return !speech.hidden && speech.textContent === 'Освободишь мой стул, пожалуйста?';
+    return speech.hidden ? '' : speech.textContent;
   })()`);
+  await sitDuringShift();
   const returnTime = await evaluate(`window.chairClock = ${chairShiftEnd - 500}; performance.now()`);
   await delay(1000);
-  assert.equal(await asksForChair(), false);
-  await evaluate(`window.chairClock = ${chairShiftEnd + 500}`);
-  await until(async () => (await state()).reportDue, 'смена закончилась, герой ещё на стуле');
-  await until(asksForChair, 'сотрудник попросил освободить стул');
+  assert.equal(await chairLine(), '');
+  await until(async () => (await chairLine()) === 'Освободишь мой стул, пожалуйста?', 'сотрудник вежливо попросил освободить стул');
   assert.ok(await evaluate(`performance.now() - ${returnTime}`) >= 3000);
   await evaluate('document.querySelector("#scene").focus(); void 0;');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
-  await until(async () => !(await asksForChair()), 'герой освободил стул');
+  await until(async () => (await chairLine()) === '', 'герой освободил стул после первой просьбы');
+  await until(() => evaluate('!document.querySelector("#scene").hasAttribute("data-walking")'), 'герой отошёл от стула');
+
+  await sitDuringShift();
+  await evaluate(`window.chairClock = ${chairShiftEnd + 500}`);
+  await until(async () => (await state()).reportDue, 'смена закончилась, герой ещё на стуле');
+  for (const line of ['Можно мне обратно на стул?', 'Это мой стул. Освободи место.', 'Встань с моего стула!']) {
+    await until(async () => (await chairLine()) === line, line);
+  }
+  const sceneFrame = () => evaluate('document.querySelector("#scene").toDataURL()');
+  const finalWarning = await evaluate('performance.now()');
+  await delay(4000);
+  assert.equal(await chairLine(), 'Встань с моего стула!');
+  const beforePush = await sceneFrame();
+  await until(async () => (await chairLine()) === '', 'сотрудник освободил свой стул');
+  assert.ok(await evaluate(`performance.now() - ${finalWarning}`) >= 4700);
+  await until(async () => (await sceneFrame()) !== beforePush, 'началась анимация отталкивания');
+  await delay(800);
+  assert.notEqual(await sceneFrame(), beforePush);
+
+  await loadFixture({ ...team, staff: ['dev'], assigned: ['dev'], seats: ['dev', null] }, false);
+  await action('title-continue');
+  await until(() => evaluate('!document.querySelector("#app").inert && getComputedStyle(document.querySelector("#desk1-pin")).left !== "auto"'), 'свободный стул вне смены');
+  const beforeSitting = await sceneFrame();
+  await clickChair(1);
+  const seated = await until(async () => {
+    const frame = await sceneFrame();
+    return frame !== beforeSitting && frame;
+  }, 'герой сел на свободный стул');
+  await clickChair(1);
+  await until(async () => (await sceneFrame()) !== seated, 'герой встал со свободного стула');
+  assert.equal(await chairLine(), '');
 
   await loadFixture({ ...timed, furniture: { 0: { plant0: [-4.17, -.75] } },
     pending: { ...timed.pending, endsAt: Date.now() + 10_000 } }, false);

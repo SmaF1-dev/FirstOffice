@@ -456,7 +456,7 @@ function renderOffice() {
   office({ scenario: 'studio', director: person(), state: sceneState, introScene: opening?.scene, introSpeech: opening?.speech,
     introMoment, introOffset,
     shiftEndsAt: studio?.pending?.endsAt,
-    animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
+    motion: motion(), animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
   updateShiftDisplay(Date.now());
   renderHelper();
 }

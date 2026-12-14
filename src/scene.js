@@ -667,12 +667,20 @@ export function studioCrewScene(day, state) {
   return { scenario, crew };
 }
 
-function chairIsFree(member, progress) {
+const chairWarnings = [
+  ['Освободишь мой стул, пожалуйста?', 'Можно мне обратно на стул?'],
+  ['Это моё место. Встань.', 'Это мой стул. Освободи место.'],
+  ['Уйди отсюда!', 'Встань с моего стула!'],
+];
+
+function workerIsAway(member, progress) {
   if (!member.approach || progress === null || progress < member.start || progress >= member.finish) return false;
   if (progress <= member.leave) return true;
   const returning = (member.finish - progress) / (member.finish - member.leave);
   return ease(returning) * member.route.distance > member.approachDistance;
 }
+
+const chairSidePoints = ([x, z], side) => [[x + side * .53, z], [x, z + .76], [x - side * .53, z]];
 
 function walkPose(route, progress, time, returning, startAngle, endAngle) {
   const { path, lengths, distance } = route;
@@ -1541,6 +1549,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   let director;
   let borrowedChair;
   let chairTimer;
+  let chairWarningVariant = 0;
   let visiting = false;
   let directorFrame = 0;
   let openWindow = false;
@@ -1581,14 +1590,70 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const chair = borrowedChair;
     if (chair.waiting) return;
     chair.waiting = true;
-    chairTimer = setTimeout(() => {
-      chair.speaking = true;
+    const variant = chairWarningVariant++ % 2;
+    function warn(stage) {
+      chair.line = chairWarnings[stage][variant];
       invalidate();
-      chairTimer = setTimeout(() => {
-        chair.speaking = false;
-        invalidate();
-      }, 2400);
-    }, 3000);
+      chairTimer = stage === chairWarnings.length - 1
+        ? setTimeout(() => pushFromChair(chair), 5000)
+        : setTimeout(() => warn(stage + 1), 3000);
+    }
+    chairTimer = setTimeout(() => warn(0), 3000);
+  }
+
+  function pushFromChair(chair) {
+    const { member, approach } = chair;
+    const { position, seat } = member;
+    const { level, furniture: positions } = settings.state;
+    const desk = `desk${seat}`;
+    const clear = studioWalkable(level, furnitureObstacles(furniture, positions));
+    const obstacles = furnitureObstacles(furniture, positions, undefined, item =>
+      item.id === desk ? item.collisions.slice(0, 1) : item.collisions);
+    const side = Math.sign(position[0] - approach[0]);
+    let path;
+    for (const point of [...chairSidePoints(position, side), approach]) {
+      if (!clear(point)) continue;
+      const candidate = walkAround(level, position, point, obstacles);
+      if (candidate.at(-1) !== point) continue;
+      path = candidate;
+      break;
+    }
+    const destination = path?.at(-1) ?? approach;
+    const facing = facingAt(position, destination);
+    const finish = () => {
+      stopDirector();
+      director = { position: destination, facing };
+      invalidate();
+    };
+    if (!settings.motion || !path) return finish();
+    const route = pathMetrics(path);
+    chair.line = undefined;
+    chair.push = 0;
+    let start;
+    function shove(time) {
+      start ??= time;
+      chair.push = clamp((time - start) / 760);
+      if (!settings.motion || chair.push >= 1) return finish();
+      if (chair.push >= .22) {
+        const recoil = clamp((chair.push - .22) / .56);
+        const strength = Math.sin(Math.PI * recoil);
+        director = { ...walkPose(route, recoil, time, false, facing, facing), pitch: .44 * strength };
+      }
+      invalidate();
+      directorFrame = enqueue(shove);
+    }
+    directorFrame = enqueue(shove);
+  }
+
+  function waitingWorkerPose(chair) {
+    const { approach, member: { position }, push, line } = chair;
+    const facing = facingAt(approach, position);
+    if (push === undefined) return { position: approach, facing, talking: !!line };
+    const reach = Math.sin(Math.PI * clamp(push / .56));
+    const sit = ease(clamp((push - .47) / .47));
+    return { position: approach.map((value, axis) => value + (position[axis] - value) * sit),
+      facing: turnToward(facing, Math.PI, sit), reaching: .64 * reach, armLift: .31 * reach,
+      pitch: .17 * reach, sitting: push >= .94 };
   }
 
   function draw(timestamp) {
@@ -1648,12 +1713,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
     if (choreography) for (const member of choreography.crew) {
       const current = title ? (settings.animated ? .04 : null) : progress;
-      if (borrowedChair?.member.worker === member.worker && (borrowedChair.waiting || !chairIsFree(member, shift))) {
+      if (member.occupied && borrowedChair?.member.worker === member.worker && (borrowedChair.waiting || !workerIsAway(member, shift))) {
         waitForChair();
-        const { approach, position } = borrowedChair.member;
-        poses[member.worker] = { position: approach, facing: facingAt(approach, position),
-          talking: borrowedChair.speaking };
-      } else if (!settings.animated && chairIsFree(member, shift)) {
+        poses[member.worker] = waitingWorkerPose(borrowedChair);
+      } else if (!settings.animated && workerIsAway(member, shift)) {
         poses[member.worker] = { position: member.route.path.at(-1), facing: member.angle };
       } else poses[member.worker] = studioCrewPose(member, title ? 'title' : choreography.scenario, current, time);
     }
@@ -1733,7 +1796,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       return;
     }
     const staffCount = (state?.workstations ?? expansion + 2) + 1;
-    const chairSpeaker = borrowedChair?.speaking ? borrowedChair.member.worker : undefined;
+    const chairSpeaker = borrowedChair?.line ? borrowedChair.member.worker : undefined;
     const speaker = conversation?.speaker ?? (outcome || exiting ? -1 :
       chairSpeaker ?? poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden));
     speech.hidden = speaker < 0;
@@ -1742,8 +1805,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       const head = [x, 2.17, z];
       speech.style.left = `${width / 2 + center[0] + dot(head, X) * zoom}px`;
       speech.style.top = `${height / 2 - center[1] - dot(head, Y) * zoom}px`;
-      speech.textContent = conversation?.text ?? (speaker === chairSpeaker
-        ? 'Освободишь мой стул, пожалуйста?' : shiftLine(settings.state, speaker));
+      speech.textContent = conversation?.text ?? (speaker === chairSpeaker ? borrowedChair.line : shiftLine(settings.state, speaker));
       if (!title) voiceLine(speaker, speech.textContent, Math.max(-.55, Math.min(.55, dot(head, X) / 8)));
       if (conversation) {
         const half = speech.offsetWidth / 2 + 6;
@@ -1833,7 +1895,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   }
   function standDirector() {
     if (!borrowedChair) return;
-    const { approach } = borrowedChair.member;
+    const { approach } = borrowedChair;
     const facing = director.facing;
     stopDirector();
     director = { position: approach, facing };
@@ -1941,13 +2003,13 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     });
   };
   refresh.step = (offset, motion) => {
-    const position = borrowedChair?.member.approach ?? director?.position ?? stationPosition(location);
+    const position = borrowedChair?.approach ?? director?.position ?? stationPosition(location);
     refresh.walk(position.map((axis, i) => axis + offset[i]), motion);
   };
   refresh.walk = (destination, motion, arrive = () => {}) => {
-    if (!settings?.state?.deskCrew || !destination) return;
+    if (!settings?.state?.deskCrew || !destination || borrowedChair?.push !== undefined) return;
     const station = typeof destination === 'string' ? stations[destination] : null;
-    const from = borrowedChair?.member.approach ?? director?.position ?? stationPosition(location);
+    const from = borrowedChair?.approach ?? director?.position ?? stationPosition(location);
     const facing = director?.facing ?? stations[location].facing;
     const offset = station ? furnitureOffset(furniture, pinnedFurniture(destination), settings.state.furniture) : null;
     const target = station ? station.position.map((value, i) => value + offset[i]) : destination;
@@ -2004,11 +2066,11 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const pixel = [event.clientX - left, event.clientY - top];
     const floor = projectFloor(...pixel);
     const progress = shiftProgress();
-    if (choreography && progress !== null) {
+    if (choreography) {
       const seatTop = projectFloor(...pixel, chairSeatTop);
       const atOne = projectFloor(...pixel, 1);
       const member = choreography.crew.find(candidate => {
-        if (!chairIsFree(candidate, progress) || candidate.worker === borrowedChair?.member.worker) return false;
+        if ((candidate.occupied && !workerIsAway(candidate, progress)) || candidate.seat === borrowedChair?.member.seat) return false;
         const [x, z] = candidate.position;
         if (Math.abs(seatTop[0] - x) <= .285 && Math.abs(seatTop[1] - z) <= .26) return true;
         // Intersect the click ray with the rear face of the backrest.
@@ -2017,12 +2079,21 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
         return backY >= .62 && backY <= 1.15 && Math.abs(backX - x) <= .26;
       });
       if (member) {
-        const { shiftEndsAt } = settings;
-        refresh.walk(member.approach, motion, () => {
-          if (director.position !== member.approach || settings.shiftEndsAt !== shiftEndsAt ||
-            choreography?.crew[member.seat] !== member || !chairIsFree(member, shiftProgress())) return;
-          borrowedChair = { member };
-          director = { position: member.position, facing: Math.PI, sitting: true };
+        const { level, furniture: positions } = settings.state;
+        const { seat, position, occupied } = member;
+        const from = borrowedChair?.approach ?? director?.position ?? stationPosition(location);
+        const side = Math.sign(from[0] - position[0]) || 1;
+        const obstacles = furnitureObstacles(furniture, positions);
+        const approach = member.approach ?? chairSidePoints(position, side)
+          .find(point => walkAround(level, from, point, obstacles).at(-1) === point);
+        if (!approach) return;
+        refresh.walk(approach, motion, () => {
+          const current = choreography?.crew[seat];
+          if (director.position !== approach || !current || current.occupied !== occupied ||
+            !current.position.every((value, axis) => value === position[axis]) ||
+            (occupied && !workerIsAway(current, shiftProgress()))) return;
+          borrowedChair = { member: current, approach };
+          director = { position, facing: Math.PI, sitting: true };
           invalidate();
         });
         return;
