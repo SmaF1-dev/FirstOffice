@@ -375,7 +375,8 @@ function renderOffice() {
       <dl class="studio-shift-count"><div><dt>Блоков разработано</dt>${shiftCounter('shift-developed')}</div>
       <div><dt>Блоков протестировано</dt>${shiftCounter('shift-tested')}</div></dl>`
     : (!opening && nextAction()[1] === 'orders' ? '' : primary(...nextAction())) + (opening && !motion() && opening.scene !== 'purchase' ? button('Пропустить вступление', 'skip-intro') : '');
-  $('#footer').innerHTML = `${studio ? toolbar('Начать заново', 'restart') : ''}
+  const restartControl = studio?.ending ? toolbar('В главное меню', 'ending-menu') : studio ? toolbar('Начать заново', 'restart') : '';
+  $('#footer').innerHTML = `${restartControl}
     ${motionButton()}`;
   $('#footer').prepend(scaleControl);
   office({ scenario: 'studio', director: person(), state: sceneState, introScene: opening?.scene, introSpeech: opening?.speech, introTempo,
@@ -1179,7 +1180,7 @@ function endingView() {
   const end = studioEnding(studio.ending, money);
   const paid = studio.contracts.filter(contract => contract.result.payment > 0).length;
   return layout(end.title, `<p>${end.summary} Проектов закрыто: ${studio.contracts.length}, оплачено: ${paid}. Касса ${money(studio.cash)}.</p>
-    ${reportBody(studio.ending.report)}`, button('К отчётам', 'archive') + button('Повторить сцену', 'replay') + primary('Начать заново', 'restart'));
+    ${reportBody(studio.ending.report)}`, button('К отчётам', 'archive') + button('Повторить сцену', 'replay') + primary('В главное меню', 'ending-menu'));
 }
 
 function restartView() {
@@ -1278,7 +1279,7 @@ function showEnding() {
   playEnding(studioEnding(studio.ending, money), motion(), () => { renderOffice(); open('ending'); });
 }
 
-function restart() {
+function restart({ toMenu = false } = {}) {
   close();
   clearInterval(shiftClock);
   const reset = () => {
@@ -1287,7 +1288,8 @@ function restart() {
     office.position('board');
     title = true;
     renderTitle();
-    showEditor();
+    if (toMenu) $('#studio-title-actions button').focus({ preventScroll: true });
+    else showEditor();
   };
   if (!motion() || studio.phase === 'intro') return reset();
   app.inert = true;
@@ -1320,7 +1322,7 @@ $('#office').addEventListener('keydown', event => {
 function handleAction(action, value) {
   switch (action) {
     case 'title-new':
-      if (!studio || studio.phase === 'intro' || !motion()) { showEditor(); return; }
+      if (!studio || studio.ending || studio.phase === 'intro' || !motion()) { showEditor(); return; }
       title = false;
       app.removeAttribute('data-studio-title');
       renderOffice();
@@ -1520,6 +1522,7 @@ function handleAction(action, value) {
       renderDialog(); return;
     case 'replay-plot': plot?.replay(motion()); return;
     case 'replay': showEnding(); return;
+    case 'ending-menu': restart({ toMenu: true }); return;
     case 'reset': restart(); return;
   }
 }

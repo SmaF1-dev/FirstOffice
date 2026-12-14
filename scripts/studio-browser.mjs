@@ -710,15 +710,15 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
 
   await inDialog('close');
   await action('motion');
-  await action('restart');
+  await control();
+  await openView('ending');
   const previousCampaign = await state();
-  await inDialog('reset');
+  await inDialog('ending-menu');
   assert.deepEqual(await state(), previousCampaign);
   assert.equal(await evaluate('document.querySelector("#app").inert'), true);
   assert.equal(await evaluate('document.querySelector("#office").classList.contains("restarting")'), true);
-  await openView('setup');
-  await until(() => evaluate('!document.querySelector("#app").inert'), 'редактор готов');
-  await inDialog('close');
+  await until(() => evaluate('document.querySelector("#app[data-studio-title]:not([inert])") !== null'), 'главное меню после прыжка');
+  assert.equal(await evaluate('document.querySelector("#dialog").open'), false);
   assert.deepEqual(await state(), previousCampaign);
   assert.equal(await evaluate('document.activeElement.dataset.studio'), 'title-continue');
   await action('achievements');
