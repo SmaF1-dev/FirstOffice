@@ -1,4 +1,7 @@
-import { directors } from './scenarios.js';
+const directors = [
+  { id: 'lera', name: 'Лера', description: 'Директор студии', skin: '#e5a377', hair: '#442a29', shirt: '#e8a047' },
+  { id: 'misha', name: 'Миша', description: 'Директор студии', skin: '#e9b18b', hair: '#543932', shirt: '#5d8a85' },
+];
 
 export const heroOptions = {
   gender: { female: 'Женский', male: 'Мужской' },

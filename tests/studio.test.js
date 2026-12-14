@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { catalog, collection, studioAwards } from '../src/achievements.js';
-import { activateEvent, buyProjectAnalysis, canConsultAnalyst, controlExample, declineOrder, deferChange, flowerGrowth, forecastStudio, hasProjectAnalysis, inboxOffers, invest, newStudio, offers, orderCatalog, orderShiftsLeft,
-  projectAnalysisPrice, projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
+import { activateEvent, canConsultAnalyst, controlExample, declineOrder, deferChange, flowerGrowth, forecastStudio, hasProjectAnalysis, inboxOffers, invest, newStudio, offers, orderCatalog, orderShiftsLeft,
+  projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
   staffChange, startStudioShift, waterFlower } from '../src/studio-campaign.js';
 import { bellmanView, shiftAnalysis, simplexView } from '../src/studio-analysis.js';
 import { pickStudioEvent, randomFor, studioEvents } from '../src/studio-events.js';
@@ -10,7 +10,7 @@ import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene,
 import { heroNameError, resolveHero } from '../src/studio-hero.js';
 import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve, shiftPlans,
   shiftResources } from '../src/studio-planning.js';
-import { bench, clientOffers, clientOfferWindow, extraDesk, makeBrief, officeCapacity, offices, roundToTen } from '../src/studio-projects.js';
+import { analystShiftPay, bench, clientOffers, clientOfferWindow, extraDesk, makeBrief, officeCapacity, offices, roundToTen } from '../src/studio-projects.js';
 import { canPlaceFurniture, dragFurniture, studioFurniture, studioSafe, studioServer } from '../src/studio-layout.js';
 import { newPostalGame, postalAnalysis, postalMoves, restartPostalGame, sailPostalGame, shortestPostalRoute } from '../src/studio-postal.js';
 
@@ -274,43 +274,44 @@ test('Резерв покрывает зарплату перед выручко
   assert.equal(projectReserve(makeBrief('demo', { hours: 1 }), team), null);
 });
 
-test('Разбор открывает один проект, списывается один раз и переживает загрузку', () => {
+test('Аналитик занимает место, открывает разбор всех ТЗ и получает фиксированную зарплату за смену', () => {
   const first = finish(signBrief(pair(), 'fair'));
-  assert.equal(buyProjectAnalysis(first, 'fair'), first);
-  const second = finish(signBrief(first, 'museum'));
+  assert.equal(hire(invest(first, 'office'), 'analyst').staff.includes('analyst'), false);
+  const second = invest(finish(signBrief(first, 'museum')), 'office');
   const active = signBrief(second, 'festival');
-  const insufficient = { ...active, cash: projectAnalysisPrice - 1 };
-  assert.equal(buyProjectAnalysis(insufficient, 'festival'), insufficient);
-  assert.equal(buyProjectAnalysis(active, 'harbor'), active);
-  assert.equal(hire(active, 'analyst'), active);
-  const billed = buyProjectAnalysis(active, 'festival');
-  assert.equal(billed.cash, active.cash - projectAnalysisPrice);
-  assert.deepEqual(billed.staff, active.staff);
-  assert.deepEqual(billed.seats, active.seats);
-  assert.ok(hasProjectAnalysis(billed, 'festival'));
-  assert.ok(!hasProjectAnalysis(billed, 'museum'));
-  assert.ok(studioAwards(billed).includes('analyst'));
-  const restored = restoreStudio(JSON.parse(JSON.stringify(billed)));
-  assert.equal(buyProjectAnalysis(restored, 'festival'), restored);
-  assert.equal(restored.cashHistory.filter(entry => entry.amount === -projectAnalysisPrice).length, 1);
-  const pending = startStudioShift(restored, recommend(restored).id, 1000);
-  assert.equal(buyProjectAnalysis(pending, 'museum'), pending);
+  const staffed = hire(active, 'analyst');
+  assert.equal(staffed.cash, active.cash);
+  assert.deepEqual(staffed.seats, ['dev', 'qa', 'analyst']);
+  assert.ok(hasProjectAnalysis(staffed, 'festival'));
+  assert.ok(hasProjectAnalysis(staffed, 'museum'));
+  assert.ok(studioAwards(staffed).includes('analyst'));
+  for (const hours of [1, 8]) {
+    const before = shiftResources(active, hours);
+    const withAnalyst = shiftResources(staffed, hours);
+    assert.deepEqual([withAnalyst.dev, withAnalyst.qa, withAnalyst.shared], [before.dev, before.qa, before.shared]);
+    assert.equal(withAnalyst.wages - before.wages, analystShiftPay);
+  }
+  const pending = startStudioShift(staffed, recommend(staffed).id, 1000);
+  assert.equal(pending.pending.report.payroll.find(worker => worker.id === 'analyst').pay, analystShiftPay);
+  const former = staffChange({ ...staffed, analyzedProjects: ['museum'] }, 'fire', 'analyst');
+  assert.ok(!hasProjectAnalysis(former, 'festival'));
+  assert.ok(hasProjectAnalysis(former, 'museum'));
 });
 
-test('Старое сохранение освобождает место аналитика и сохраняет оплаченный расчёт смены', () => {
+test('Загрузка сохраняет место аналитика и уже рассчитанную зарплату смены', () => {
   const startOfProject = signBrief(pair(), 'fair');
   const old = { ...startOfProject, office: 1, staff: ['dev', 'qa', 'analyst'],
     assigned: ['dev', 'qa', 'analyst'], seats: ['dev', 'qa', 'analyst'] };
   const pending = startStudioShift(old, recommend(old).id, 1000);
   const restored = restoreStudio(JSON.parse(JSON.stringify(pending)));
-  assert.deepEqual(restored.staff, ['dev', 'qa']);
-  assert.deepEqual(restored.seats, ['dev', 'qa', null]);
+  assert.deepEqual(restored.staff, ['dev', 'qa', 'analyst']);
+  assert.deepEqual(restored.seats, ['dev', 'qa', 'analyst']);
   assert.ok(hasProjectAnalysis(restored, 'fair'));
   assert.equal(restored.cash, pending.cash);
   assert.deepEqual(restored.pending.report, pending.pending.report);
   const settled = settleStudioShift(restored, 1000 + shiftDuration);
   assert.equal(settled.cash, pending.pending.report.cash);
-  assert.equal(shiftResources(settled, 6).wages, 196);
+  assert.equal(shiftResources(settled, 6).wages, 296);
 });
 
 test('Кампания выходит на самостоятельный релиз и на издателя, возможна задержка', () => {

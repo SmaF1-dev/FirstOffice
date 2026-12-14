@@ -38,9 +38,9 @@
   min-width: 0; min-height: calc(31 * var(--u)); padding: calc(1.2 * var(--u)); border: 1px solid var(--line); border-radius: calc(1.25 * var(--u));
   background: #f5f7ef; text-align: center;
 }
-#defense .team-member img {
-  display: block; width: calc(10 * var(--u)); height: calc(10 * var(--u)); margin: 0 auto calc(1.15 * var(--u)); border-radius: 50%;
-  object-fit: cover; image-rendering: auto;
+#defense .team-avatar {
+  display: grid; place-items: center; width: calc(10 * var(--u)); height: calc(10 * var(--u)); margin: 0 auto calc(1.15 * var(--u));
+  border-radius: 50%; background: #dceade; color: #295642; font-size: clamp(24px, calc(3.2 * var(--u)), 56px); font-weight: 700;
 }
 #defense .team-member h4 { min-height: 2.45em; margin: 0; font-size: calc(1.62 * var(--u)); font-weight: 600; line-height: 1.2; }
 #defense .team-member span { display: block; margin-top: calc(.55 * var(--u)); color: var(--green); font-size: calc(1.26 * var(--u)); font-weight: 600; }
@@ -159,7 +159,7 @@
   #defense .team-member { min-height: 0; }
   #defense .team-member h4 { min-height: 0; font-size: 16px; }
   #defense .team-member p, #defense .team-member span { font-size: 13px; }
-  #defense .team-member img { max-width: 100%; width: 85px; height: 85px; }
+  #defense .team-avatar { max-width: 100%; width: 85px; height: 85px; }
   #defense .demo section { min-width: 0; overflow-x: auto; }
   #defense .demo table { min-width: 360px; font-size: 12px; }
   #defense .architecture section, #defense .architecture aside { font-size: 15px; }

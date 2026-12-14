@@ -15,8 +15,7 @@ for (const name of await readdir('src')) {
   if (entry.has(name) || /^[a-z\d-]+\.css$/.test(name)) await copyFile(`src/${name}`, `dist/src/${name}`);
 }
 for (const name of ['paper.png', 'rubik.ttf', 'rubik-ofl.txt', 'garage-purchase.png', 'zephiramusic-lo-fi-opener-598428.mp3',
-  'studio-cover.webp', 'repo.png', 'presentation-office.webp', 'presentation-plan.webp',
-  'team-savenok.webp', 'team-smetanin.webp', 'team-lyutyy.webp', 'team-trikula.webp']) {
+  'studio-cover.webp', 'repo.png', 'presentation-office.webp', 'presentation-plan.webp']) {
   await copyFile(`assets/${name}`, `dist/assets/${name}`);
 }
 await mkdir('dist/assets/ending-scenes', { recursive: true });
@@ -25,10 +24,11 @@ for (const name of await readdir('assets/ending-scenes')) {
 }
 await mkdir('dist/assets/dustyroom', { recursive: true });
 for (const name of await readdir('assets/dustyroom')) {
-  if (/^(DM-CGS-\d{2}\.wav|concrete-footsteps\.mp3|license\.pdf)$/.test(name)) await copyFile(`assets/dustyroom/${name}`, `dist/assets/dustyroom/${name}`);
+  if (/^(DM-CGS-\d{2}\.wav|license\.pdf)$/.test(name)) await copyFile(`assets/dustyroom/${name}`, `dist/assets/dustyroom/${name}`);
 }
 const obsolete = [
-  'gameplay.mp4', 'gameplay.webm', 'dustyroom/shift-report.wav', 'dustyroom/watering.wav',
+  'gameplay.mp4', 'gameplay.webm', 'dustyroom/concrete-footsteps.mp3', 'dustyroom/shift-report.wav', 'dustyroom/watering.wav',
+  'team-savenok.webp', 'team-smetanin.webp', 'team-lyutyy.webp', 'team-trikula.webp',
   ...(await readdir('dist/assets/ending-scenes')).filter(name => /^(classic|kontur|ryad)-[a-z-]+\.webp$/.test(name)).map(name => `ending-scenes/${name}`),
 ];
 for (const name of obsolete) await unlink(`dist/assets/${name}`).catch(error => { if (error.code !== 'ENOENT') throw error; });

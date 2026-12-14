@@ -106,11 +106,11 @@ export function mountLiveDemo(container, animated) {
     panel.classList.toggle('live-panel-wide', index === 2 || index === 3);
     switch (index) {
       case 0:
-        panel.innerHTML = `<small>Гараж · первый заказ</small><h3>Игра для ярмарки</h3><p>${brief.required} блоков за ${brief.deadline} смены</p>
+        panel.innerHTML = `<small>Учебный сценарий с подготовленной командой</small><h3>Игра для ярмарки</h3><p>${brief.required} блоков за ${brief.deadline} смены</p>
           <p>2 ч разработки и 1 ч тестирования на блок. Приёмка — 1 ч.</p><b>${money(brief.payment)} за заказ</b>`;
         break;
       case 1:
-        panel.innerHTML = `<small>Мастерская · расширение команды</small><h3>План смены</h3><p>Нанимаем второго тестировщика.</p>
+        panel.innerHTML = `<small>Мастерская · условия контрольного примера</small><h3>План смены</h3><p>Второй тестировщик работает с первой смены.</p>
           <div class="live-plan"><b>${number(first.dev)} блока</b> разработать<br><b>${number(first.qa)} блока</b> протестировать</div>`;
         break;
       case 2: {

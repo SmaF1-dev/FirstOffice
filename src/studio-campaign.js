@@ -7,7 +7,6 @@ import { findFurniturePosition, studioFurniture } from './studio-layout.js';
 export const openingCash = 1000;
 export const shiftDuration = 10_000;
 export const flowerStages = 5;
-export const projectAnalysisPrice = 120;
 const economyVersion = 3;
 const wateringsPerStage = 3;
 const maxFlowerWaterings = (flowerStages - 1) * wateringsPerStage;
@@ -79,16 +78,7 @@ export function restoreStudio(saved) {
   if (saved.profile != null) state.profile = heroProfile(state.director, saved.profile);
   delete state.deskItems;
   delete state.queue;
-  if (state.staff.includes('analyst')) {
-    state.analyzedProjects = [...new Set([
-      ...state.analyzedProjects, ...state.reports.map(report => report.id),
-      state.active?.brief.id,
-    ].filter(Boolean))];
-    state.staff = state.staff.filter(id => id !== 'analyst');
-    state.assigned = state.assigned.filter(id => id !== 'analyst');
-  }
-  state.seats = assignSeats(state.staff, officeCapacity(state), saved.seats?.map(id => id === 'analyst' ? null : id));
-  state.deferred = state.deferred.filter(change => change.id !== 'analyst');
+  state.seats = assignSeats(state.staff, officeCapacity(state), saved.seats);
   if (state.pending && state.pending.duration !== shiftDuration) {
     const startedAt = state.pending.endsAt - (state.pending.duration ?? 30_000);
     state.pending = { ...state.pending, endsAt: startedAt + shiftDuration, duration: shiftDuration };
@@ -140,19 +130,11 @@ export function orderCatalog(studio) {
 }
 
 export const canConsultAnalyst = studio => studio.contracts.length >= 2;
-export const hasProjectAnalysis = (studio, id) => studio.analyzedProjects?.includes(id) ?? false;
-
-export function buyProjectAnalysis(studio, id) {
-  if (!projectById[id] || hasProjectAnalysis(studio, id) || studio.pending || !canConsultAnalyst(studio) || studio.cash < projectAnalysisPrice ||
-    (studio.active?.brief.id !== id && !studio.reports.some(report => report.id === id))) return studio;
-  const next = { ...studio, cash: roundCash(studio.cash - projectAnalysisPrice),
-    analyzedProjects: [...(studio.analyzedProjects ?? []), id] };
-  return entry(next, `Разбор ТЗ «${projectById[id].title}»`, -projectAnalysisPrice);
-}
+export const hasProjectAnalysis = (studio, id) => studio.staff.includes('analyst') || !!studio.analyzedProjects?.includes(id);
 
 export const canHire = (studio, id) => {
   const worker = studioWorker(studio, id);
-  return !!worker && worker.skill !== 'analysis' && !studio.ending && !studio.staff.includes(id)
+  return !!worker && !studio.ending && !studio.staff.includes(id)
     && studio.staff.length < officeCapacity(studio) && studio.contracts.length >= (worker.unlock ?? 0);
 };
 

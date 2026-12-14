@@ -10,7 +10,7 @@ const candidates = [
   { id: 'senior', name: 'Тимур', role: 'Программист', grade: 'Старший', skill: 'dev', hours: 8, rate: 1.5, wage: 36, unlock: 1,
     help: 'Собирает блоки в полтора раза быстрее. Его смена дороже.' },
   { id: 'analyst', name: 'Аня', role: 'Аналитик', grade: 'Средний', skill: 'analysis', hours: 2, rate: 1, wage: 18, unlock: 2,
-    help: 'Открывает сравнение загрузки, график симплекса и дерево Беллмана.' },
+    help: 'Открывает графики симплекса и деревья Беллмана в текущем ТЗ и в отчётах. Не участвует в разработке и тестировании.' },
 ];
 
 export const offices = [
@@ -83,6 +83,8 @@ export const projectById = Object.fromEntries([...projects, ...clientOffers].map
 
 export const adjustedWage = wage => Math.round(wage * 13 / 10);
 export const roundToTen = amount => Math.round(amount / 10) * 10;
+export const analystShiftPay = 100;
+export const workerShiftPay = (worker, hours) => worker.skill === 'analysis' ? analystShiftPay : Math.min(worker.hours, hours) * worker.wage;
 
 export function makeCandidates(seed) {
   const names = [['Паша', 'Денис', 'Илья'], ['Соня', 'Катя', 'Оля'], ['Рома', 'Артур', 'Борис'],

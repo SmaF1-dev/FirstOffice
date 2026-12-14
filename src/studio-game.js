@@ -1,7 +1,7 @@
-import { activateEvent, buyProjectAnalysis, canConsultAnalyst, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasProjectAnalysis, newStudio, openingCash, orderCatalog, orderShiftsLeft,
-  projectAnalysisPrice, projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
+import { activateEvent, canConsultAnalyst, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasProjectAnalysis, newStudio, openingCash, orderCatalog, orderShiftsLeft,
+  projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
   shiftDuration, signBrief, staffChange, startStudioShift, waterFlower } from './studio-campaign.js';
-import { bench, crewCandidates, expressJob, extraDesk, makeBrief, maxProjectDeadline, maxShiftLength, officeCapacity, offices, projectById, studioWorker } from './studio-projects.js';
+import { analystShiftPay, bench, crewCandidates, expressJob, extraDesk, makeBrief, maxProjectDeadline, maxShiftLength, officeCapacity, offices, projectById, studioWorker, workerShiftPay } from './studio-projects.js';
 import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, deliveredBlocks, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve,
   rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 import { bellmanView, controlView, mountPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
@@ -72,6 +72,7 @@ let draft;
 let orderOrigin;
 let postalGame;
 let postalReview;
+let practicePlan;
 let layoutDraft;
 let furnitureDrag;
 let choice;
@@ -132,9 +133,8 @@ helper.className = 'studio-helper';
 helper.setAttribute('aria-label', 'ИИ-помощник');
 app.append(helper);
 const arrangePins = studioPinLayout(app, pins, () => office.invalidate());
-const footstepOffsets = [.008, .356, .706, 1.076];
 const playFootstep = (step, pan, strength) => {
-  void audio.play('footstep', { pan, strength, offset: footstepOffsets[step % footstepOffsets.length], duration: .165 });
+  void audio.play('footstep', { pan, strength, rate: step % 2 ? .72 : .64 });
 };
 const office = makeOffice($('#scene'), pins, $('#office-speech'), {
   arrangePins, onFootstep: playFootstep, onSpeech: audio.speak, onChairPush: () => awards.award(['ousted-from-chair']),
@@ -309,7 +309,7 @@ function renderTitle() {
   $('#studio-title-actions').innerHTML = (studio
     ? primary('Продолжить', 'title-continue') + button('Новая игра', 'title-new')
     : primary('Начать игру', 'title-new')) + button(cup + 'Достижения', 'achievements')
-    + button('Презентация', 'presentation') + settingsButton();
+    + button('Практика симплекса', 'simplex-practice') + button('Презентация', 'presentation') + settingsButton();
   office({ scenario: 'studio', director: resolveHero('lera'), state: demoScene,
     title: true, animated: motion(), duration: shiftDuration });
 }
@@ -931,7 +931,7 @@ function orderCosts(resources, shifts, launchFee) {
     <div class="tableau-scroll" tabindex="0" role="region" aria-label="Таблица зарплат"><table class="studio-table"><thead><tr>
       <th scope="col">Сотрудник</th><th scope="col">Часы оплаты</th><th scope="col">Ставка</th><th scope="col">За смену</th>
       </tr></thead><tbody>${people.map(worker => `<tr><th scope="row">${worker.name}${worker.assigned ? '' : ' — резерв'}</th>
-      <td>${number(worker.time)}</td><td>${rate(worker.wage, 'ч')}</td><td>${expense(worker.pay)}</td></tr>`).join('')}
+      <td>${number(worker.time)}</td><td>${worker.skill === 'analysis' ? rate(worker.pay, 'смена') : rate(worker.wage, 'ч')}</td><td>${expense(worker.pay)}</td></tr>`).join('')}
       </tbody></table></div><p>Оплата начисляется за длительность смены в пределах личного лимита сотрудника. Резерв тоже оплачивается.</p>
     </details>`;
 }
@@ -1006,33 +1006,33 @@ function briefView() {
 function workerCard(worker) {
   const employed = studio.staff.includes(worker.id);
   const assigned = studio.assigned.includes(worker.id);
-  const displayHours = Math.min(worker.hours, studio.active?.brief.hours ?? draft?.hours ?? 6);
+  const hours = studio.active?.brief.hours ?? draft?.hours ?? 6;
+  const analyst = worker.skill === 'analysis';
   const action = (label, id, disabled) => button(label, 'staff-check', { value: id + '/' + worker.id, disabled });
   return `<article data-candidate="${worker.id}"${employed ? ' class="studio-employed"' : ''}><span class="studio-meta">${worker.role} — ${worker.grade}${employed ? '<br>В команде' : ''}</span><h3>${worker.name}</h3>
-    <p class="candidate-hours">До ${worker.hours} ч за смену — ${rate(worker.wage, 'ч')}</p><p>${worker.help}</p>
-    ${employed && worker.skill !== 'analysis' ? `<p class="studio-meta">${assigned ? 'На проекте' : 'В резерве'}</p>` : ''}
+    <p class="candidate-hours">${analyst ? `${rate(analystShiftPay, 'смена')} при любой длительности` : `До ${worker.hours} ч за смену — ${rate(worker.wage, 'ч')}`}</p><p>${worker.help}</p>
+    ${employed && !analyst ? `<p class="studio-meta">${assigned ? 'На проекте' : 'В резерве'}</p>` : ''}
     <div class="studio-actions">${employed
-      ? action('Уволить', 'fire') + (worker.skill === 'analysis' ? '' : action(assigned ? 'В резерв' : 'На проект', 'assign'))
-      : action(`<span>Нанять за ${rate(displayHours * worker.wage, 'смена')}</span>`, 'hire', !canHire(studio, worker.id))}
-      ${!employed && studio.staff.length >= offices[studio.office].seats ? '<small>Все места заняты</small>' : ''}
+      ? action('Уволить', 'fire') + (analyst ? '' : action(assigned ? 'В резерв' : 'На проект', 'assign'))
+      : action(`<span>Нанять за ${rate(workerShiftPay(worker, hours), 'смена')}</span>`, 'hire', !canHire(studio, worker.id))}
+      ${!employed && studio.staff.length >= officeCapacity(studio) ? '<small>Все места заняты</small>' : ''}
       ${(studio.deferred ?? []).some(change => change.id === worker.id) ? '<small>Изменение запланировано</small>' : ''}</div></article>`;
 }
 
 function teamView() {
-  const list = crewCandidates(studio).filter(worker => worker.skill !== 'analysis' && (worker.unlock ?? 0) <= studio.contracts.length)
+  const list = crewCandidates(studio).filter(worker => studio.staff.includes(worker.id) || (worker.unlock ?? 0) <= studio.contracts.length)
     .sort((left, right) => Number(studio.staff.includes(right.id)) - Number(studio.staff.includes(left.id)));
   const hours = studio.active?.brief.hours ?? draft?.hours ?? 6;
   const place = offices[studio.office], next = offices[studio.office + 1];
-  return layout('Команда', `<p><strong>${textGroup(place.title, `Занято ${studio.seats.filter(Boolean).length} из ${place.seats}`)}</strong>.
-    Нанято ${studio.staff.length} из ${place.seats}.
+  const capacity = officeCapacity(studio);
+  return layout('Команда', `<p><strong>${textGroup(place.title, `Занято ${studio.seats.filter(Boolean).length} из ${capacity}`)}</strong>.
+    Нанято ${studio.staff.length} из ${capacity}.
     ${!studio.staff.length ? 'Откройте карточку кандидата. Перед наймом увидите, сколько часов он принесёт и сколько будет стоить смена.'
     : 'Сотрудники в резерве получают зарплату. Назначение определяет, чьи часы доступны проекту.'}</p>
-    ${studio.staff.length >= place.seats && next ? `<p>Все места заняты. ${next.title}: ${next.seats} места за ${expense(next.price)}.
+    ${studio.staff.length >= capacity && next ? `<p>Все места заняты. ${next.title}: ${next.seats} места за ${expense(next.price)}.
       Переезд доступен после первого заказа.</p>` : ''}
     ${studio.pending ? '<p>Изменения вступят в силу после завершения смены.</p>' : ''}
-    <p><strong>Аналитик.</strong> ${canConsultAnalyst(studio)
-      ? `Разбор одного ТЗ стоит ${expense(projectAnalysisPrice)}. Его можно заказать из плана смены или отчётов.`
-      : 'Разбор ТЗ доступен после двух закрытых заказов.'}</p>
+    ${canConsultAnalyst(studio) ? '' : '<p><strong>Аналитик.</strong> Доступен для найма после двух закрытых заказов.</p>'}
     ${studio.staff.length ? hoursStrip(shiftResources(studio, hours), hours) : ''}
     <div class="studio-cards">${list.map(workerCard).join('')}</div>`,
   studio.active || draft ? primary('К ТЗ', 'brief') : primary('К заказам', 'orders'));
@@ -1087,7 +1087,8 @@ function investmentsView() {
 function deskView() {
   const worker = studioWorker(studio, studio.seats[deskIndex]);
   const occupant = worker ? `<div class="studio-callout"><strong>${worker.name} — ${worker.role}</strong>
-      <p>${worker.help} До ${worker.hours} ч за смену, ставка ${expense(worker.wage)}/ч.</p></div>`
+      <p>${worker.help} ${worker.skill === 'analysis' ? `Зарплата ${rate(analystShiftPay, 'смена')}.`
+        : `До ${worker.hours} ч за смену, ставка ${rate(worker.wage, 'ч')}.`}</p></div>`
     : '<p>Место свободно. При найме сотрудник займёт свободный стол.</p>';
   return layout('Стол ' + (deskIndex + 1), occupant + (studio.staff.length ? `<h3>Кто будет сидеть здесь</h3>
     <div class="studio-actions studio-desk-assignment">${studio.staff.map(id => button(studioWorker(studio, id).name, 'seat-worker',
@@ -1325,20 +1326,26 @@ function reportBody(report) {
 
 function analysisButton(id, label, action, value) {
   if (hasProjectAnalysis(studio, id)) return button(label, action, { value });
-  if (!canConsultAnalyst(studio)) return '';
-  return button(`<span>Открыть разбор за ${expense(projectAnalysisPrice)}</span>`, action, {
-    value, disabled: !!studio.pending || studio.cash < projectAnalysisPrice,
-  });
+  return canConsultAnalyst(studio) ? button('Нанять аналитика', 'team') : '';
 }
 
-function openProjectAnalysis(id) {
-  if (!hasProjectAnalysis(studio, id)) {
-    const next = buyProjectAnalysis(studio, id);
-    if (next === studio) return false;
-    save(next);
-    renderOffice();
-  }
-  return true;
+function simplexPracticeView() {
+  const brief = makeBrief('festival', { hours: 5 });
+  const staff = ['dev', 'qa', 'generalist'];
+  const resources = shiftResources({ office: 1, bench: false, staff, assigned: staff }, brief.hours);
+  const plans = availableShiftPlans(brief, initialProgress(brief, 1000), resources, false);
+  const selected = plans.find(plan => plan.id === practicePlan);
+  const result = selected && (selected.dev >= 4 && selected.qa >= 2 ? 'Цель выполнена.' : selected.dev < 4
+    ? 'Для цели не хватило разработки.' : 'Для цели не хватило тестирования.');
+  const options = plans.map(plan => button(`<strong>${shiftPlanLabel(plan)}</strong>
+    <span>Разработать ${number(plan.dev)}<br>Протестировать ${number(plan.qa)}</span>`, 'simplex-practice-plan',
+  { style: 'simple-choice', value: plan.id, pressed: plan === selected })).join('');
+  return layout('Практика симплекса', `<p>За одну смену разработай не менее 4 блоков и протестируй не менее 2.
+    В команде программист, тестировщик и универсал. У универсала одни и те же часы на обе работы.</p>
+    <div class="studio-cards">${options}</div>
+    ${result ? `<p role="status"><strong>${result}</strong> Разработано ${number(selected.dev)}, протестировано ${number(selected.qa)}.</p>` : ''}
+    ${simplexView(plans, selected)}`,
+  button('В меню', 'close') + (selected ? primary('Попробовать снова', 'simplex-practice') : ''));
 }
 
 function reportView() {
@@ -1383,7 +1390,7 @@ function archiveView() {
     ${studio.cashHistory.slice().reverse().map(entry =>
     `<p>Смена ${entry.day} — ${entry.title} — ${changeCash(entry.amount)}</p>`).join('') || '<p>Записей пока нет.</p>'}
     </details><div class="studio-archive-detail">${content}</div>`,
-  (!analyst ? analysisButton(project.brief.id, '', 'archive-analysis', project.brief.id) : '') +
+  (!analyst ? analysisButton(project.brief.id) : '') +
   (canConsultAnalyst(studio) ? button('Контрольный пример', 'control-example', { value: 'base' }) : ''));
 }
 
@@ -1458,6 +1465,7 @@ function settingsView() {
 
 const views = {
   achievements: () => layout('Достижения', awards.html()),
+  'simplex-practice': simplexPracticeView,
   setup: setupView, orders: projectsView, brief: briefView, team: teamView, staff: staffCheckView,
   investments: investmentsView, shift: shiftView, report: reportView, archive: archiveView, analytics: analyticsView,
   ending: endingView, restart: restartView, settings: settingsView, desk: deskView, build: buildView, problems: problemsView, event: eventView,
@@ -1654,6 +1662,11 @@ function handleAction(action, value) {
     case 'achievements': open('achievements'); return;
     case 'presentation': showPresentation(); return;
     case 'title-continue': resumeCampaign(); return;
+    case 'simplex-practice':
+      practicePlan = undefined; open('simplex-practice'); return;
+    case 'simplex-practice-plan':
+      if (view === 'simplex-practice') { practicePlan = value; renderDialog(); }
+      return;
     case 'office-activity': officeActivity(value); return;
     case 'ending': case 'restart': case 'settings':
       open(action); return;
@@ -1835,20 +1848,14 @@ function handleAction(action, value) {
       return;
     case 'archive': archive = {}; open('archive'); return;
     case 'archive-project': archive = { id: value }; renderDialog(false); return;
-    case 'archive-analysis':
-      if (openProjectAnalysis(value)) {
-        renderDialog(false);
-        dialog.querySelector('#dialog-title').focus({ preventScroll: true });
-      }
-      return;
     case 'archive-shift': case 'report-analysis': {
       const report = studio.reports.find(entry => entry.day === Number(value));
-      if (!report || (action === 'report-analysis' && !openProjectAnalysis(report.id))) return;
+      if (!report || (action === 'report-analysis' && !hasProjectAnalysis(studio, report.id))) return;
       archive = { id: report.id, day: report.day };
       open('archive'); return;
     }
     case 'analytics':
-      if (!studio.active || !openProjectAnalysis(studio.active.brief.id)) return;
+      if (!studio.active || !hasProjectAnalysis(studio, studio.active.brief.id)) return;
       analytics = { from: view };
       open('analytics'); return;
     case 'analytics-back':

@@ -53,7 +53,7 @@ function bellmanReason(best, choice) {
 }
 
 export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
-  const width = 168, height = 94, stepX = 196, stepY = 108, top = 26;
+  const width = 176, height = 126, stepX = width + 28, stepY = height + 14, top = 26;
   const em = units => units / 16 + 'em';
   const cards = [], lines = [];
   const x = column => column * stepX;

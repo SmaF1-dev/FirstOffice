@@ -306,6 +306,18 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   }
 
   await ready();
+  const savedBeforePractice = await state();
+  await action('simplex-practice');
+  await openView('simplex-practice');
+  assert.ok(await evaluate('!!document.querySelector("#dialog [data-plot]") && !document.querySelector("#dialog [data-tree]")'));
+  await inDialog('simplex-practice-plan', '0-0-1');
+  assert.match(await dialogText(), /не хватило тестирования/);
+  await inDialog('simplex-practice');
+  await inDialog('simplex-practice-plan', '0-0-5');
+  assert.match(await dialogText(), /Цель выполнена/);
+  assert.deepEqual(await state(), savedBeforePractice);
+  await capture('studio-simplex-practice');
+  await inDialog('close');
   await until(() => evaluate('[...document.fonts].some(font => font.family === "Rubik" && font.status === "loaded")'), 'локальный Rubik');
   assert.ok(await evaluate('document.querySelector("canvas").width > 400'));
   assert.ok(await evaluate('!document.querySelector("[data-studio=sound]")'));
@@ -437,7 +449,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.match(await dialogText(), /В «Нужно» уже учтена приёмка.*1 ч на приёмку/);
   await inDialog('team');
   assert.match(await dialogText(), /Найми программиста/);
-  assert.match(await dialogText(), /Аналитик\. Разбор ТЗ доступен после двух закрытых заказов/);
+  assert.match(await dialogText(), /Аналитик\. Доступен для найма после двух закрытых заказов/);
   assert.deepEqual(await highlightedAction(), ['staff-check', 'hire/dev']);
   await inDialog('staff-check', 'hire/qa');
   assert.match(await dialogText(), /У стартового тестировщика до двух часов/);
@@ -725,11 +737,15 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await clickAt('#archive-pin');
   await openView('archive');
   await inDialog('archive-project', 'festival');
-  assert.match(await dialogText(), /Открыть разбор за\s+\$120/);
+  assert.match(await dialogText(), /Нанять аналитика/);
   assert.ok(await evaluate('!document.querySelector("#dialog [data-tree]")'));
-  await inDialog('archive-analysis', 'festival');
-  assert.deepEqual((await state()).analyzedProjects, ['festival']);
-  assert.equal((await state()).cash, 1404);
+  await inDialog('team');
+  assert.match(await dialogText(), /\$100\s*\/смена/);
+  await person('hire', 'analyst');
+  assert.equal((await state()).cash, 1524);
+  await inDialog('close');
+  await clickAt('#archive-pin');
+  await inDialog('archive-project', 'festival');
   const tree = await evaluate(`(() => {
     const positions = kind => [...document.querySelectorAll('.studio-tree-node.' + kind)].map(node =>
       [node.getBoundingClientRect().left, node.querySelector('strong').innerText]);
@@ -743,6 +759,12 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('tree-inspect', 'played:6');
   assert.match(await dialogText(), /Прогноз к сроку/);
   assert.ok(await evaluate('document.querySelectorAll(".studio-tree-node.alternative").length > 0'));
+  const treeFits = () => evaluate(`[...document.querySelectorAll('.studio-tree-node')].every(node =>
+    [...node.children].every(child => child.getBoundingClientRect().bottom <= node.getBoundingClientRect().bottom - 2))`);
+  assert.ok(await treeFits());
+  await viewport(390, 844);
+  assert.ok(await treeFits());
+  await viewport(1366, 768);
   await capture('studio-bellman-history');
   await inDialog('archive-shift', '6');
   assert.match(await dialogText(), /Сыгранный план/);
@@ -759,6 +781,9 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('control-example-back');
   await openView('archive');
   assert.ok(await evaluate(`!!document.querySelector('#dialog [data-studio=archive-shift][data-value="6"][aria-pressed=true]')`));
+  await inDialog('close');
+  await clickAt('#team-pin');
+  await person('fire', 'analyst');
   await inDialog('close');
   await laptop();
   assert.ok(await evaluate(`!!document.querySelector('.studio-story-order [data-value="demo"]') &&
@@ -793,6 +818,10 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.equal(await rushPin(), false);
   await inDialog('sign');
   assert.equal(await rushPin(), true);
+  await inDialog('team');
+  await person('hire', 'analyst');
+  await inDialog('brief');
+  await inDialog('shift');
   assert.match(await evaluate('document.querySelector("#board-pin").textContent'), /Срочная правка/);
   assert.equal(await evaluate('document.querySelector("#dialog [data-studio=run]").disabled'), true);
   assert.doesNotMatch(await dialogText(), /Касса к дедлайну|Предложение Беллмана/);
@@ -813,8 +842,8 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   const beforeAnalysis = (await state()).cash;
   await inDialog('analytics');
   await openView('analytics');
-  assert.deepEqual((await state()).analyzedProjects, ['festival', 'demo']);
-  assert.equal((await state()).cash, beforeAnalysis - 120);
+  assert.deepEqual((await state()).analyzedProjects, []);
+  assert.equal((await state()).cash, beforeAnalysis);
   assert.ok(await evaluate(`(() => {
     const example = document.querySelector('#dialog .dialog-foot [data-studio="control-example"]');
     const back = example.nextElementSibling;
@@ -858,8 +887,10 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await openView('shift');
   assert.equal(await evaluate('document.querySelector("#dialog [data-studio=run]").dataset.value'), '0-0-1');
   await inDialog('analytics');
-  assert.equal((await state()).cash, beforeAnalysis - 120);
+  assert.equal((await state()).cash, beforeAnalysis);
   await inDialog('analytics-back');
+  await inDialog('team');
+  await person('fire', 'analyst');
   await inDialog('close');
   await setMotion();
   await control();
@@ -877,7 +908,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await finishProject(true);
   await checkEnding('island-independent-release');
   assert.match(await dialogText(), /Игра вышла/);
-  assert.equal((await state()).cash, 276);
+  assert.equal((await state()).cash, 516);
   assert.equal((await state()).reports.length, 18);
   console.log(`Студия: самостоятельный релиз за ${(await state()).reports.length} смен, браузерный маршрут ${Math.round((performance.now() - started) / 1000)} с.`);
 

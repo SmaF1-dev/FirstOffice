@@ -1,5 +1,5 @@
 import { bellman, solveSimplex, vertices } from './optimization.js';
-import { bench, expressJob, offices, studioWorker } from './studio-projects.js';
+import { bench, expressJob, offices, studioWorker, workerShiftPay } from './studio-projects.js';
 
 const epsilon = 1e-7;
 const clean = value => Math.round(value * 1e9) / 1e9;
@@ -20,7 +20,7 @@ const planModes = [
 export function shiftResources(studio, hours) {
   const people = studio.staff.map(id => studioWorker(studio, id)).map(worker => {
     const time = Math.min(hours, worker.hours);
-    return { ...worker, time, pay: roundCash(time * worker.wage), assigned: studio.assigned.includes(worker.id) };
+    return { ...worker, time, pay: roundCash(workerShiftPay(worker, hours)), assigned: studio.assigned.includes(worker.id) };
   });
   const capacity = { dev: 0, qa: 0, shared: 0, analysis: 0 };
   const scheduled = { ...capacity };

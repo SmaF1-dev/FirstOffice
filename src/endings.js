@@ -1,81 +1,25 @@
 import { fadeThrough } from './scene-transition.js';
-import { storyEnding, storyGoal } from './story.js';
 import { eventById } from './studio-events.js';
 
-const endings = {
-  studio: {
-    'home-success': ['island-independent-release',
-      'Команда проверяет игру в магазине.',
-      '«Островная почта» вышла. Первая посылка доставлена!',
-      'Команда запускает опубликованную игру'],
-    'home-partial': ['island-release-delayed',
-      'Команда доходит до конца маршрута в демоверсии. Директор переносит карточку «Релиз» на следующую дату.',
-      'На одном экране остаётся рабочее демо. На другом уже открыт список сцен, которые предстоит закончить.',
-      'Рабочая демоверсия и список сцен для следующей сборки'],
-    'world-success': ['island-publisher-contract',
-      'Команда читает первые отзывы.',
-      'Издатель выпустил «Островную почту». Игроки уже ищут секретный остров.',
-      'Команда у страницы игры и подписанного договора с издателем'],
-    'world-partial': ['island-publisher-awaits-build',
-      'Издатель присылает замечания. Команда перематывает запись показа до проблемного момента.',
-      'На доске уже висит список правок «Следующая сборка». В открытом проекте курсор стоит на первом пункте.',
-      'Демонстрация игры и список правок издателя'],
-    bankrupt: ['island-bankruptcy', 'У погасшего монитора осталась коробка со сборкой игры и исходниками.',
-      'Пустая студия с сохранённой сборкой игры'],
-  },
-  social: {
-    'home-success': ['ryad-citywide-launch',
-      'Команда открывает доступ новым районам. На карте одно за другим появляются объявления.',
-      'Приходит первое событие от нового организатора. Кто-то узнаёт свою улицу и зовёт коллегу к карте.',
-      'Организаторы и объявления на карте всего города'],
-    'home-partial': ['ryad-district-service',
-      'Директор переносит городское открытие. Первые районы остаются активными на карте.',
-      'Команда помогает организатору опубликовать расписание встречи и возвращается к функциям, которых ждут новые районы.',
-      'Команда помогает организаторам первых районов'],
-    'world-success': ['ryad-second-city-launch',
-      'Организаторы из двух городов на связи. Партнёры подтверждают запуск.',
-      'На второй карте появляется первое опубликованное мероприятие. На звонке организатор показывает площадку встречи.',
-      'Две карты с мероприятиями и звонок с организаторами'],
-    'world-partial': ['ryad-second-city-pilot',
-      'Первый город работает в обычном режиме. На карте второго отмечены площадки пилота.',
-      'Организатор присылает отчёт о встрече. Команда отмечает выполненный заказ и оставляет рядом задачи до полного запуска.',
-      'Действующий сервис и площадки пилота на второй карте'],
-    bankrupt: ['ryad-bankruptcy', 'На стене осталась карта первых районов. Материалы сообществ сохранены.',
-      'Пустой офис сервиса с картой первых районов'],
-  },
-  lab: {
-    'home-success': ['kontur-factory-accepted',
-      'На мониторе заводская линия. Камера выделяет дефект, оператор снимает изделие с ленты и подтверждает результат.',
-      'Лаборатория получает подписанный акт. Учебный образец снимают со стенда, а заводская линия продолжает работать.',
-      'Приёмка камеры на заводской линии'],
-    'home-partial': ['kontur-repeat-acceptance',
-      'Оператор откладывает спорное изделие. Инженер пересматривает кадр и отмечает образец для повторной проверки.',
-      'Акт остаётся на столе без подписи. На стенд ставят следующую серию изделий.',
-      'Повторный просмотр образца у испытательного стенда'],
-    'world-success': ['kontur-foreign-pilot-accepted',
-      'Зарубежный партнёр проводит финальный прогон. Команда сверяет показания по каждому образцу.',
-      'Партнёр утверждает результаты. На доске появляется письмо с приглашением к следующему внедрению.',
-      'Подтверждённый прогон и видеосвязь с зарубежным партнёром'],
-    'world-partial': ['kontur-pilot-extended',
-      'Партнёр присылает снимки новых изделий, на которых камера ещё ошибается.',
-      'Инженер включает лампу на стенде. Рядом с проверенными образцами лежат новые снимки и согласованная дата проверки.',
-      'Новая серия образцов для продолжения испытаний'],
-    bankrupt: ['kontur-bankruptcy', 'На стенде остался контрольный образец. Модель и результаты испытаний сохранены.',
-      'Пустая лаборатория с контрольным образцом на стенде'],
-  },
-};
-
-const classic = {
-  stable: ['classic-stable-company',
-    'Команда подтверждает следующий заказ и расставляет задачи на доске.',
-    'Внутренние поставки продолжаются. Офис открывает расписание на следующую смену.',
-    'Работающий офис компании на внутреннем рынке'],
-  world: ['classic-international-company',
-    'На связи команда филиала. В офис приходит подтверждение первой зарубежной оплаты.',
-    'Головной офис и филиал сверяют следующие поставки.',
-    'Головной офис на видеосвязи с зарубежным филиалом'],
-  bankrupt: ['classic-bankruptcy', 'Рабочие места опустели. На стене осталось расписание закрытой компании.',
-    'Пустой офис классической кампании'],
+const studioScenes = {
+  'home-success': ['island-independent-release',
+    'Команда проверяет игру в магазине.',
+    '«Островная почта» вышла. Первая посылка доставлена!',
+    'Команда запускает опубликованную игру'],
+  'home-partial': ['island-release-delayed',
+    'Команда доходит до конца маршрута в демоверсии. Директор переносит карточку «Релиз» на следующую дату.',
+    'На одном экране остаётся рабочее демо. На другом уже открыт список сцен, которые предстоит закончить.',
+    'Рабочая демоверсия и список сцен для следующей сборки'],
+  'world-success': ['island-publisher-contract',
+    'Команда читает первые отзывы.',
+    'Издатель выпустил «Островную почту». Игроки уже ищут секретный остров.',
+    'Команда у страницы игры и подписанного договора с издателем'],
+  'world-partial': ['island-publisher-awaits-build',
+    'Издатель присылает замечания. Команда перематывает запись показа до проблемного момента.',
+    'На доске уже висит список правок «Следующая сборка». В открытом проекте курсор стоит на первом пункте.',
+    'Демонстрация игры и список правок издателя'],
+  bankrupt: ['island-bankruptcy', 'У погасшего монитора осталась коробка со сборкой игры и исходниками.',
+    'Пустая студия с сохранённой сборкой игры'],
 };
 
 function sceneData(entry, bankrupt, payment) {
@@ -84,24 +28,6 @@ function sceneData(entry, bankrupt, payment) {
     description: bankrupt ? last : description,
     beats: bankrupt ? [payment, 'Команда выключает мониторы и забирает вещи. За окном сменяются сезоны.', first] : [first, last],
     bankrupt };
-}
-
-export function campaignEnding(game, money) {
-  const [title, summary] = storyEnding(game);
-  const goal = storyGoal(game);
-  const outcome = game.bankrupt ? 'bankrupt' : game.location + (goal.met ? '-success' : '-partial');
-  const shortfall = Math.max(0, (game.due ?? game.cash) - game.cash);
-  const payment = game.due != null
-    ? `${game.obligation ?? 'Обязательный платёж'}: ${money(game.due)}. В кассе ${money(game.cash)}. Не хватает ${money(shortfall)}.`
-    : `Обязательный платёж сорвался. В кассе ${money(game.cash)}.`;
-  return { ...sceneData(endings[game.company][outcome], !!game.bankrupt, payment), title, summary, goal, shortfall,
-    cue: { kind: game.company, confirmed: goal?.met, external: game.location === 'world' } };
-}
-
-export function classicEnding(result, money) {
-  const payment = `Платёж «${result.obligation}» не проведён. В кассе ${money(result.cash)}. Не хватает ${money(result.shortfall)}.`;
-  return { ...sceneData(classic[result.id], result.id === 'bankrupt', payment),
-    cue: { kind: 'classic', confirmed: result.id !== 'bankrupt', external: result.id === 'world' } };
 }
 
 const releaseLines = {
@@ -123,7 +49,7 @@ export function studioEnding(ending, money) {
   const { id, report } = ending;
   if (id === 'disaster') {
     const event = eventById[ending.event];
-    return { ...sceneData(endings.studio.bankrupt, true, event.detail), title: 'Работа студии остановлена', summary: event.detail };
+    return { ...sceneData(studioScenes.bankrupt, true, event.detail), title: 'Работа студии остановлена', summary: event.detail };
   }
   const [outcome, title, summary] = {
     independent: ['home-success', 'Игра вышла', 'Студия опубликовала игру самостоятельно.'],
@@ -134,7 +60,7 @@ export function studioEnding(ending, money) {
   }[id];
   const payment = id === 'bankrupt'
     ? `Платёж «${report.obligation}» требует ${money(report.due)}. В кассе ${money(report.cash)}. Не хватает ${money(report.due - report.cash)}.` : '';
-  return { ...sceneData(endings.studio[outcome], id === 'bankrupt', payment), title, summary,
+  return { ...sceneData(studioScenes[outcome], id === 'bankrupt', payment), title, summary,
     dialogue: releaseLines[id],
     cue: { kind: 'studio', confirmed: !!releaseLines[id], external: report.id === 'publisher' } };
 }

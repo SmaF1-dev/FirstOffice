@@ -21,13 +21,13 @@ function demoResult({ brief, route, result }) {
 
 const team = [
   ['Преподаватели', [
-    ['savenok', 'Савенок Илья', 'Куратор игры', 'Курирование проекта и консультации по разработке игры.'],
-    ['smetanin', 'Сметанин Артём Алексеевич', 'Преподаватель практики', 'Разбор теории алгоритмов и её применение на практических занятиях.'],
+    ['СИ', 'Савенок Илья', 'Куратор игры', 'Курирование проекта и консультации по разработке игры.'],
+    ['СА', 'Сметанин Артём Алексеевич', 'Преподаватель практики', 'Разбор теории алгоритмов и её применение на практических занятиях.'],
   ]],
   ['Студенты', [
-    ['lyutyy', 'Лютый Никита Артёмович', 'Разработчик, K3340',
+    ['ЛН', 'Лютый Никита Артёмович', 'Разработчик, K3340',
       'Разработка концепции и визуального оформления игры. Интеграция метода Беллмана в механику планирования.'],
-    ['trikula', 'Трикула Артём Константинович', 'Разработчик, K3341',
+    ['ТА', 'Трикула Артём Константинович', 'Разработчик, K3341',
       'Интеграция симплекс-метода в механику планирования смен. Разработка анимаций и дополнительных действий игрока.'],
   ]],
 ];
@@ -60,9 +60,9 @@ export function present(animated, onClose) {
         <div class="team-groups">
           ${team.map(([group, members]) => `<section>
             <h3>${group}</h3>
-            <div class="team-members">${members.map(([image, name, role, duties]) => `
+            <div class="team-members">${members.map(([initials, name, role, duties]) => `
               <div class="team-member">
-                <img src="./assets/team-${image}.webp" width="320" height="320" alt="">
+                <div class="team-avatar" aria-hidden="true">${initials}</div>
                 <h4>${name}</h4>
                 <span>${role}</span>
                 <p>${duties}</p>
@@ -103,7 +103,7 @@ export function present(animated, onClose) {
           </form>
           <section aria-live="polite" data-demo-result></section>
         </div>
-        <p class="calculation-note">Две смены, 1 ч на приёмку, $180 за готовый блок.</p>
+        <p class="calculation-note">Две смены, 1 ч на приёмку. Оплата по $180 за блок поступает после сдачи всего согласованного объёма.</p>
       </article>
       <article class="gameplay-slide" hidden>
         <small>${icon('game')} Интерактивная демонстрация</small>
