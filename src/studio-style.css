@@ -146,7 +146,7 @@
 }
 .studio-ui.studio-intro:not(.no-motion) #office-outcome:not(:empty) { animation: studio-caption 900ms ease both; }
 .studio-ui.studio-intro .office-speech { width: max-content; }
-.studio-ui[data-intro-scene="purchase"] .workspace-heading { visibility: hidden; }
+.studio-ui[data-intro-scene="purchase"] :is(#scene, .workspace-heading) { visibility: hidden; }
 .studio-intro-frame { position: absolute; z-index: 2; inset: 0; pointer-events: none; background: inherit; }
 .studio-intro-frame .office-outcome { position: absolute; }
 .studio-ui[data-intro-scene="purchase"] #office-outcome:not(:empty) {
