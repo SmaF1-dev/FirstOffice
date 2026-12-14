@@ -4,9 +4,10 @@ import { advanceShift, availableShiftPlans, deliveredBlocks, forecastProject, in
 import { eventFromSignal, pickStudioEvent, randomFor } from './studio-events.js';
 import { findFurniturePosition, studioFurniture } from './studio-layout.js';
 
-export const openingCash = 877.5;
+export const openingCash = 1000;
 export const shiftDuration = 10_000;
 export const flowerStages = 5;
+const economyVersion = 3;
 const wateringsPerStage = 3;
 const maxFlowerWaterings = (flowerStages - 1) * wateringsPerStage;
 
@@ -30,7 +31,7 @@ export function newStudio(director, seed = 0, profile) {
   return {
     director: resolveHero(director).id, ...(profile ? { profile: heroProfile(director, profile) } : {}), phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
     active: null, reports: [], contracts: [], ending: null,
-    seed, candidates: makeCandidates(seed), economyVersion: 2, seats: [null, null], knownOffers: [], orderDeadlines: {}, declinedOrders: [], draftTerms: {},
+    seed, candidates: makeCandidates(seed), economyVersion, seats: [null, null], knownOffers: [], orderDeadlines: {}, declinedOrders: [], draftTerms: {},
     furniture: {}, extraDesk: false, flowerWaterings: 0,
     pending: null, reportDue: false, signal: null, seenEvents: [], cashHistory: [], deferred: [],
     guide: { step: 0, reached: 0, hidden: false, bench: false, rush: false }, rushDay: null,
@@ -64,8 +65,12 @@ function assignSeats(staff, capacity, previous = []) {
 export function restoreStudio(saved) {
   if (!saved) return saved;
   const state = { ...newStudio(saved.director, saved.seed ?? 0), ...saved };
-  if (!saved.economyVersion && saved.candidates) {
-    state.candidates = saved.candidates.map(worker => ({ ...worker, wage: adjustedWage(worker.wage) }));
+  const previousEconomy = saved.economyVersion ?? 1;
+  if (previousEconomy < economyVersion) {
+    state.candidates = saved.candidates?.map(worker => ({
+      ...worker, wage: previousEconomy < 2 ? adjustedWage(worker.wage) : Math.round(worker.wage),
+    })) ?? state.candidates;
+    state.economyVersion = economyVersion;
   }
   state.director = resolveHero(state.director).id;
   const previousWatering = Number(Number.isInteger(saved.wateredShift) && saved.wateredShift > 0);

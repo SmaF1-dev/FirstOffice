@@ -15,7 +15,7 @@ const candidates = [
 
 export const offices = [
   { title: 'Гараж', seats: 2, rent: 0, price: 0, qa: 6 },
-  { title: 'Мастерская', seats: 3, rent: 38, price: 560, qa: 8 },
+  { title: 'Мастерская', seats: 3, rent: 40, price: 560, qa: 8 },
   { title: 'Студия', seats: 4, rent: 80, price: 1080, qa: 10 },
 ];
 
@@ -58,7 +58,7 @@ export const clientOffers = [...projects.slice(1, 3),
     deadline: 2, hours: 6, feature: 'Раунды', dev: 3.5, qa: 0, acceptance: 1, price: 260, urgentRate: 240,
     brief: 'К ближайшему эфиру нужно добавить модуль раундов. После разработки достаточно проверить модуль на общей приёмке.' },
   { id: 'guide-qa', title: 'Тестирование мобильного гида', type: 'Заказ', client: 'Выставочный центр', scope: [4, 5, 6],
-    deadline: 3, maxDeadline: 4, hours: 5, feature: 'Маршруты гида', dev: 0, qa: 2.5, acceptance: 1, price: 255, clientBuild: true,
+    deadline: 3, maxDeadline: 4, hours: 5, feature: 'Маршруты гида', dev: 0, qa: 2.5, acceptance: 1, price: 260, clientBuild: true,
     brief: 'Гид уже собран. Проверьте маршруты на телефонах, в том числе при слабой связи и без интернета.' },
   { id: 'save-patch', title: 'Патч сохранений', type: 'Заказ', client: 'Студия «Берег»', scope: [5, 6],
     deadline: 2, hours: 6, feature: 'Сценарии сохранения', dev: 5, qa: 0, acceptance: 1, price: 290, urgentRate: 220,
@@ -77,11 +77,12 @@ export const clientOffers = [...projects.slice(1, 3),
     brief: 'Перенесите карты из старого редактора в новый. Проверьте импорт на контрольных картах и проведите приёмку.' },
 ];
 
-export const expressJob = { title: 'Срочная клиентская правка', dev: 2, qa: 1, payment: 185 };
+export const expressJob = { title: 'Срочная клиентская правка', dev: 2, qa: 1, payment: 190 };
 export const maxShiftLength = 8;
 export const projectById = Object.fromEntries([...projects, ...clientOffers].map(project => [project.id, project]));
 
-export const adjustedWage = wage => wage * 13 / 10;
+export const adjustedWage = wage => Math.round(wage * 13 / 10);
+export const roundToTen = amount => Math.round(amount / 10) * 10;
 
 export function makeCandidates(seed) {
   const names = [['Паша', 'Денис', 'Илья'], ['Соня', 'Катя', 'Оля'], ['Рома', 'Артур', 'Борис'],
@@ -120,9 +121,10 @@ export function makeBrief(id, changes = {}, availableShifts = Infinity) {
   const deadline = changes.deadline ?? defaultDeadline;
   if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < 1 || deadline > maxDeadline ||
     !Number.isInteger(hours) || hours < 1 || hours > maxShiftLength) return null;
-  const paymentFactor = project.urgentRate ? 1.5 : 1;
-  const payment = Math.round((project.price + (project.urgentRate ?? 0)) * required / paymentFactor);
-  const urgencyBonus = payment - Math.round(project.price * required / paymentFactor);
+  const payment = project.urgentRate
+    ? roundToTen((project.price + project.urgentRate) * required / 1.5)
+    : project.price * required;
+  const urgencyBonus = project.urgentRate ? payment - roundToTen(project.price * required / 1.5) : 0;
   return {
     id, required, extra: false, deadline, clientDeadline, fixedDeadline, clientBuild: !!project.clientBuild,
     hours, acceptance: project.acceptance, dev: project.dev, qa: project.qa,

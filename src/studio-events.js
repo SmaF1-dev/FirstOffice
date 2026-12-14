@@ -1,11 +1,12 @@
 import { campaignEvents } from './campaign-events.js';
+import { roundToTen } from './studio-projects.js';
 
 const ordinary = (sign, group) => campaignEvents.filter(event => !event.company && Math.sign(event.amount) === sign)
   .slice(0, 15).map(event => {
     const base = Math.abs(event.amount);
     const amount = base < 160 ? Math.max(50, Math.min(70, Math.round(base / 10) * 5))
       : Math.min(150, Math.round(base / 15) * 5 + 45);
-    return { ...event, group, amount: sign * amount };
+    return { ...event, group, amount: sign * roundToTen(amount) };
   });
 
 export const studioEvents = [

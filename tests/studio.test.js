@@ -10,7 +10,7 @@ import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene,
 import { heroNameError, resolveHero } from '../src/studio-hero.js';
 import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgress, projectHours, shiftPlans,
   shiftResources } from '../src/studio-planning.js';
-import { bench, clientOffers, clientOfferWindow, extraDesk, makeBrief, officeCapacity, offices } from '../src/studio-projects.js';
+import { bench, clientOffers, clientOfferWindow, extraDesk, makeBrief, officeCapacity, offices, roundToTen } from '../src/studio-projects.js';
 import { canPlaceFurniture, dragFurniture, studioFurniture, studioSafe, studioServer } from '../src/studio-layout.js';
 import { newPostalGame, postalAnalysis, postalMoves, restartPostalGame, sailPostalGame, shortestPostalRoute } from '../src/studio-postal.js';
 
@@ -31,9 +31,9 @@ function finish(studio) {
 
 test('Контрольный пример: симплекс и Беллман учитывают момент найма и час приёмки', () => {
   const cases = [
-    ['base', [2, 1], 3, 0, 778.8],
-    ['early', [3, 3], 6, 1080, 1739.2],
-    ['late', [2, 3], 5, 0, 719],
+    ['base', [2, 1], 3, 0, 778],
+    ['early', [3, 3], 6, 1080, 1738],
+    ['late', [2, 3], 5, 0, 718],
   ];
   for (const [strategy, schedule, ready, payment, cash] of cases) {
     const { route, result } = controlExample(strategy);
@@ -107,7 +107,7 @@ test('Сохранённая ярмарка на 4 смены сдаётся п�
   }
   assert.equal(studio.contracts[0].result.ready, 6);
   assert.equal(studio.contracts[0].result.payment, 1080);
-  assert.equal(studio.cash, 1447.9);
+  assert.equal(studio.cash, 1572);
 });
 
 test('С готовыми блоками можно пустить часы на обе работы или на одну', () => {
@@ -153,11 +153,11 @@ test('Срок, объём, загрузка и деньги влияют на �
   const studio = pair();
   const sensible = finish(signBrief(studio, 'fair', {}));
   const overpromised = finish(signBrief(studio, 'fair', { required: 6 }));
-  assert.equal(sensible.cash, 1022.3);
-  assert.equal(overpromised.cash, 482.3);
+  assert.equal(sensible.cash, 1148);
+  assert.equal(overpromised.cash, 608);
   assert.equal(overpromised.contracts[0].result.ready, 3);
   assert.equal(overpromised.contracts[0].result.payment, 0);
-  assert.equal(finish(signBrief(overpromised, 'museum', { hours: 4 })).cash, 1069.9);
+  assert.equal(finish(signBrief(overpromised, 'museum', { hours: 4 })).cash, 1198);
   const extended = signBrief(studio, 'fair', { required: 6, deadline: 4 });
   assert.equal(extended.active.brief.deadline, 4);
   assert.equal(finish(extended).contracts[0].result.ready, 6);
@@ -175,17 +175,17 @@ test('Оплата зависит от числа блоков, а зарпла�
   const long = makeBrief('fair', { hours: 6, deadline: 3 });
   assert.equal(short.payment, long.payment);
   assert.equal(makeBrief('fair', { required: 4 }).payment - short.payment, 180);
-  assert.equal(shiftResources(studio, 6).cost, 197.6);
+  assert.equal(shiftResources(studio, 6).cost, 196);
   const signed = signBrief(studio, 'fair', short);
   const first = runStudioShift(signed, recommend(signed).id);
-  assert.equal(first.cash, 703.3);
-  assert.equal(first.reports[0].cost, 174.2);
+  assert.equal(first.cash, 827);
+  assert.equal(first.reports[0].cost, 173);
   assert.equal(first.reports[0].brief.deadline, 2);
 });
 
 test('Новая экономика применяется к новым и сохранённым сотрудникам один раз', () => {
   const fresh = newStudio('misha', 0x123456);
-  assert.equal(fresh.cash, 877.5);
+  assert.equal(fresh.cash, 1000);
   assert.deepEqual(offices.map(office => office.price), [0, 560, 1080]);
   assert.deepEqual([bench.price, extraDesk.price], [480, 720]);
   const previous = { ...fresh, cash: 675, candidates: fresh.candidates.map((worker, index) => ({
@@ -195,6 +195,13 @@ test('Новая экономика применяется к новым и со
   const restored = restoreStudio(previous);
   assert.equal(restored.cash, 675);
   assert.deepEqual(restored.candidates, fresh.candidates);
+  const decimalSave = { ...previous, cash: 877.5, economyVersion: 2,
+    candidates: previous.candidates.map(worker => ({ ...worker, wage: worker.wage * 13 / 10 })),
+  };
+  const migrated = restoreStudio(decimalSave);
+  assert.equal(migrated.cash, 877.5);
+  assert.deepEqual(migrated.candidates, fresh.candidates);
+  assert.deepEqual(restoreStudio(migrated).candidates, fresh.candidates);
   assert.deepEqual(restoreStudio(JSON.parse(JSON.stringify(restored))).candidates, fresh.candidates);
 });
 
@@ -206,11 +213,11 @@ test('Обычный заказ можно подписать на одну см
   assert.equal(makeBrief('fair', { hours: 9 }), null);
   assert.equal(makeBrief('fair', { deadline: 5 }), null);
   const cost = length => shiftResources(studio, length).cost;
-  assert.deepEqual([cost(1), cost(2), cost(6), cost(8)], [90, 142, 235.6, 235.6]);
+  assert.deepEqual([cost(1), cost(2), cost(6), cost(8)], [92, 144, 236, 236]);
   const completed = finish(signed);
   const { payroll, wages, rent } = completed.reports[0];
-  assert.deepEqual(payroll.map(worker => [worker.id, worker.time, worker.pay]), [['dev', 1, 23.4], ['qa', 1, 28.6]]);
-  assert.deepEqual([wages, rent, studio.cash - completed.cash], [52, 38, 90]);
+  assert.deepEqual(payroll.map(worker => [worker.id, worker.time, worker.pay]), [['dev', 1, 23], ['qa', 1, 29]]);
+  assert.deepEqual([wages, rent, studio.cash - completed.cash], [52, 40, 92]);
 });
 
 test('История проекта хранит фактический выбор и восстанавливает его из предыдущего формата', () => {
@@ -250,7 +257,7 @@ function throughDemo() {
   assert.ok(calc.route.some(branch => branch.action.express));
   const rush = calc.node.branches.find(branch => branch.action.express);
   const focus = calc.node.branches.find(branch => !branch.action.express);
-  assert.equal(Math.round((rush.child.state.cash - focus.child.state.cash) * 100), 18500);
+  assert.equal(rush.child.state.cash - focus.child.state.cash, 190);
   assert.ok(rush.child.state.qa < focus.child.state.qa);
   return staffChange(finish(demo), 'fire', 'analyst');
 }
@@ -261,7 +268,7 @@ test('Кампания выходит на самостоятельный рел
   const independent = finish(signBrief(studio, 'independent'));
   assert.equal(independent.ending.id, 'independent');
   assert.equal(independent.ending.report.result.launchFee, 240);
-  assert.equal(independent.cash, 38.1);
+  assert.equal(independent.cash, 194);
   assert.equal(independent.reports.length, 18);
   const publisher = finish(signBrief(studio, 'publisher'));
   assert.equal(publisher.ending.id, 'publisher');
@@ -288,7 +295,7 @@ test('Расчёт кассы различает зарплату до смен�
   const calc = forecastProject(brief, progress, agency);
   const review = calc.node.branches.find(branch => branch.action.accept);
   assert.equal(review.outcome.obligation, 'Размещение игры');
-  assert.equal(review.outcome.state.cash, 92.8);
+  assert.equal(review.outcome.state.cash, 92);
   assert.equal(review.value.broke, true);
 });
 
@@ -297,7 +304,7 @@ test('Смена 10 секунд сохраняется, зарплата спи
   const opened = startStudioShift(signed, recommend(signed).id, 1000);
   assert.equal(opened.pending.endsAt, 1000 + shiftDuration);
   assert.equal(shiftDuration, 10_000);
-  assert.equal(opened.cash, 679.9);
+  assert.equal(opened.cash, 804);
   assert.equal(opened.active.progress.dev, 0);
   assert.equal(opened.reports.length, 0);
   const changed = deferChange(opened, 'fire', 'qa');
@@ -313,7 +320,7 @@ test('Смена 10 секунд сохраняется, зарплата спи
   assert.equal(finished.reports[0].qa, 2);
   assert.deepEqual(finished.staff, ['dev']);
   assert.equal(settleStudioShift(finished, 80_000), finished);
-  assert.equal(finished.cashHistory.filter(entry => entry.amount === -197.6).length, 1);
+  assert.equal(finished.cashHistory.filter(entry => entry.amount === -196).length, 1);
 });
 
 test('Рассадка, лимит найма и профиль сотрудника переживают сохранение и переезд', () => {
@@ -422,9 +429,9 @@ test('Первые шесть заявок окупаются в мастерс�
     const brief = makeBrief(id);
     const { result } = forecastProject(brief, initialProgress(brief, studio.cash), studio);
     assert.ok(result.requiredMet, id);
-    return Math.round((result.cash - studio.cash) * 100) / 100;
+    return result.cash - studio.cash;
   });
-  assert.deepEqual(profits, [230.8, 440.8, 637.6, 398.8, 706.2, 523.8]);
+  assert.deepEqual(profits, [228, 438, 634, 397, 702, 518]);
 
   const museum = signBrief(finish(signBrief(pair(), 'fair')), 'museum');
   const previous = { ...museum, active: { ...museum.active, brief: { ...museum.active.brief, payment: 760 } } };
@@ -435,12 +442,12 @@ test('Заказы на тестирование и срочную разраб�
   const testing = { ...start(), office: 1, bench: true, staff: ['qa', 'qa-extra', 'generalist'], assigned: ['qa', 'qa-extra', 'generalist'] };
   const development = { ...start(), office: 1, staff: ['senior', 'dev', 'qa'], assigned: ['senior', 'dev', 'qa'] };
   const profiles = [
-    ['guide-qa', 0, 11, 0, 1020],
+    ['guide-qa', 0, 11, 0, 1040],
     ['shop-qa', 0, 10, 0, 840],
     ['tournament-qa', 0, 12, 500, 1500],
-    ['save-patch', 25, 1, 733, 1700],
-    ['matchmaking-module', 25, 1.8, 746, 1733],
-    ['map-converter', 24, 1.6, 613, 1493],
+    ['save-patch', 25, 1, 730, 1700],
+    ['matchmaking-module', 25, 1.8, 740, 1730],
+    ['map-converter', 24, 1.6, 610, 1490],
   ];
   for (const [id, dev, qa, urgencyBonus, payout] of profiles) {
     const brief = makeBrief(id);
@@ -467,7 +474,7 @@ test('Срочные заказы дают выбор из 1 и 2 смен и п
     assert.equal(clientOfferWindow({ ...project, maxDeadline: 1 }), 2);
     const short = makeBrief(id, { deadline: 1 });
     const long = makeBrief(id, { deadline: 2 });
-    assert.deepEqual([short.deadline, long.deadline, long.fixedDeadline, long.urgencyBonus], [1, 2, false, Math.round((price + urgentRate) * long.required / 1.5) - Math.round(price * long.required / 1.5)], id);
+    assert.deepEqual([short.deadline, long.deadline, long.fixedDeadline, long.urgencyBonus], [1, 2, false, roundToTen((price + urgentRate) * long.required / 1.5) - roundToTen(price * long.required / 1.5)], id);
     assert.deepEqual([makeBrief(id, {}, 1).deadline, makeBrief(id, {}, 1).fixedDeadline], [1, true], id);
     assert.equal(makeBrief(id, { deadline: 3 }), null, id);
     assert.equal(makeBrief(id, {}, 0), null, id);
@@ -486,7 +493,7 @@ test('Срочные заказы дают выбор из 1 и 2 смен и п
   assert.equal(radio.deadline, 2);
   assert.ok(component.route.every(({ action }) => action.qa === 0));
   assert.deepEqual([component.route.at(-1).action.accept, component.result.ready, component.result.payment, radio.urgencyBonus],
-    [true, 4, 1333, 640]);
+    [true, 4, 1330, 640]);
   for (const urgent of [rail, radio]) {
     const weak = forecastProject(urgent, initialProgress(urgent, 1250), pair());
     assert.deepEqual([weak.result.requiredMet, weak.result.payment], [false, 0]);
@@ -502,12 +509,12 @@ test('Прогноз и расчёт досрочной сдачи остана�
   const team = hire(hire(start(), 'dev'), 'generalist');
   const signed = signBrief(team, 'fair', { hours: 5 });
   const saved = startStudioShift(signed, recommend(signed).id, 1000);
-  assert.equal(saved.cash, 591.5);
+  assert.equal(saved.cash, 715);
   const restored = restoreStudio(JSON.parse(JSON.stringify(saved)));
   const now = 1000 + shiftDuration;
   const completed = settleStudioShift(restored, now);
   assert.equal(settleStudioShift(completed, now), completed);
-  assert.equal(completed.cash, 1131.5);
+  assert.equal(completed.cash, 1255);
   assert.deepEqual([completed.contracts[0].result.early, completed.contracts[0].result.shiftsUsed, completed.active], [true, 1, null]);
   assert.equal(completed.cashHistory.filter(entry => entry.amount === 540).length, 1);
   const forecast = forecastStudio(signed);
@@ -527,18 +534,18 @@ test('Универсал выгоден на небольшом смешанно
   const cost = (id, studio, hours) => {
     const brief = makeBrief(id, { hours });
     const { route, result } = forecastProject(brief, initialProgress(brief, 1250), studio);
-    return [result.requiredMet, route.length, Math.round(route.reduce((sum, { action }) => sum + action.cost, 0) * 10) / 10];
+    return [result.requiredMet, route.length, route.reduce((sum, { action }) => sum + action.cost, 0)];
   };
-  assert.deepEqual(cost('garden', flexible), [true, 2, 338]);
-  assert.deepEqual(cost('garden', specialists), [false, 2, 348.4]);
-  assert.deepEqual(cost('garden', hybrid), [true, 2, 572]);
-  assert.deepEqual(cost('harbor', specialists), [true, 4, 790.4]);
-  assert.deepEqual(cost('harbor', flexible), [false, 4, 676]);
-  assert.deepEqual(cost('harbor', hybrid), [true, 3, 928.2]);
-  assert.deepEqual(cost('fair', hybrid, 3), [true, 2, 343.2]);
-  assert.deepEqual(cost('fair', hybrid, 5), [true, 1, 286]);
-  assert.deepEqual(cost('harbor', senior, 4), [true, 4, 977.6]);
-  assert.deepEqual(cost('harbor', senior, 5), [true, 4, 1164.8]);
+  assert.deepEqual(cost('garden', flexible), [true, 2, 340]);
+  assert.deepEqual(cost('garden', specialists), [false, 2, 346]);
+  assert.deepEqual(cost('garden', hybrid), [true, 2, 570]);
+  assert.deepEqual(cost('harbor', specialists), [true, 4, 784]);
+  assert.deepEqual(cost('harbor', flexible), [false, 4, 680]);
+  assert.deepEqual(cost('harbor', hybrid), [true, 3, 924]);
+  assert.deepEqual(cost('fair', hybrid, 3), [true, 2, 342]);
+  assert.deepEqual(cost('fair', hybrid, 5), [true, 1, 285]);
+  assert.deepEqual(cost('harbor', senior, 4), [true, 4, 984]);
+  assert.deepEqual(cost('harbor', senior, 5), [true, 4, 1172]);
 });
 
 test('События имеют 54 сюжета, редкие группы и сохраняемый одноразовый эффект', () => {
@@ -551,7 +558,7 @@ test('События имеют 54 сюжета, редкие группы и с
     const small = amount => amount >= 50 && amount <= 70;
     const standard = amount => amount >= 100 && amount <= 150;
     assert.ok(amounts.some(small) && amounts.some(standard));
-    assert.ok(amounts.every(amount => small(amount) || standard(amount)));
+    assert.ok(amounts.every(amount => amount % 10 === 0 && (small(amount) || standard(amount))));
   }
   assert.deepEqual(Object.fromEntries(counts.jackpot.map(({ id, amount }) => [id, amount])),
     { jam: 5000, grant: 8000, 'museum-prize': 2000, bundle: 2250, sponsor: 2500 });
@@ -595,7 +602,7 @@ test('События имеют 54 сюжета, редкие группы и с
 test('С ростом студии меняются суммы и сюжеты, а выпавшая сумма переживает переезд и загрузку', () => {
   const only = (id, studio) => pickStudioEvent(() => 0,
     studioEvents.filter(event => event.id !== id).map(event => event.id), studio);
-  for (const [id, base] of [['open-day', 115], ['office-utilities', -105]]) {
+  for (const [id, base] of [['open-day', 120], ['office-utilities', -110]]) {
     assert.deepEqual([0, 1, 2].map(office => only(id, { office }).amount), [base, 2 * base, 4 * base]);
   }
   for (const [id, amount] of [['regional-showcase', 700], ['compatibility-audit', -650]]) {
@@ -607,12 +614,12 @@ test('С ростом студии меняются суммы и сюжеты, 
   const first = signBrief(pair(), 'fair');
   const second = runStudioShift(first, recommend(first).id);
   const pending = startStudioShift({ ...second, office: 2, seed: 10 }, recommend(second).id, 1000);
-  assert.deepEqual(pending.signal, { id: 'open-day', amount: 460, day: 2 });
+  assert.deepEqual(pending.signal, { id: 'open-day', amount: 480, day: 2 });
   const saved = restoreStudio(JSON.parse(JSON.stringify(activateEvent(pending))));
   const done = settleStudioShift(saved, 1000 + shiftDuration);
-  assert.equal(done.eventReceipt.amount, 460);
-  assert.equal(done.cash, pending.pending.report.cash + 460);
-  assert.equal(done.cashHistory.filter(entry => entry.amount === 460).length, 1);
+  assert.equal(done.eventReceipt.amount, 480);
+  assert.equal(done.cash, pending.pending.report.cash + 480);
+  assert.equal(done.cashHistory.filter(entry => entry.amount === 480).length, 1);
 });
 
 test('Маршруты в новом офисе обходят мебель и границы помещения', () => {

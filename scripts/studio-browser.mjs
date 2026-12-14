@@ -139,7 +139,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       await introScene('purchase');
       await until(() => evaluate('document.querySelector(".studio-purchase img")?.naturalWidth > 0'), 'иллюстрация покупки гаража');
       assert.match(await evaluate('document.querySelector(".studio-purchase img").src'), /\/FirstOffice\/assets\/garage-purchase\.png$/);
-      assert.match(await evaluate('document.querySelector(".studio-purchase figcaption").textContent'), /\$877,5/);
+      assert.match(await evaluate('document.querySelector(".studio-purchase figcaption").textContent'), /\$1\s?000/);
       await until(() => evaluate('Number(getComputedStyle(document.querySelector("#office-outcome")).opacity) > .99'), 'кадр покупки открылся');
       await capture('studio-garage-purchase');
       await viewport(390, 844);
@@ -158,7 +158,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       await action('skip-intro');
     }
     assert.equal((await state()).phase, 'office');
-    assert.equal((await state()).cash, 877.5);
+    assert.equal((await state()).cash, 1000);
     assert.equal(await evaluate('document.querySelector("#office").dataset.level'), '1');
     assert.equal(await evaluate('document.querySelector(".studio-hero-name").textContent'), name);
     assert.equal(await evaluate('!!document.querySelector(".studio-hero-name k")'), false);
@@ -215,7 +215,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       assert.deepEqual(current.seats, ['dev', 'qa']);
       assert.equal(current.active.progress.dev, 0);
       assert.equal(current.reports.length, 0);
-      assert.equal(current.cash, 679.9);
+      assert.equal(current.cash, 804);
       assert.match(await evaluate('document.querySelector("#shift-time").innerText'), /10 с/);
       assert.ok(await evaluate(`(() => {
         const hud = document.querySelector('#control').getBoundingClientRect();
@@ -288,7 +288,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       await send('Page.reload', { ignoreCache: true });
       await ready();
       assert.equal((await state()).reportDue, true);
-      assert.equal((await state()).cash, 679.9);
+      assert.equal((await state()).cash, 804);
       await setMotion();
     } else await advanceClock();
     await until(() => evaluate('document.querySelector("#control button").dataset.studio === "shift-result"'), 'итоги ждут нажатия');
@@ -507,12 +507,12 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await range('hours', 1);
   assert.match(await dialogText(), /Расход: \$52 за 1 см\./);
   await clickAt('#dialog .studio-payroll summary');
-  assert.match(await dialogText(), /Соня\s+1\s+\$28,6\/ч\s+\$28,6/);
+  assert.match(await dialogText(), /Соня\s+1\s+\$29\/ч\s+\$29/);
   await range('deadline', 2);
   await range('hours', 6);
-  assert.match(await dialogText(), /Расход: \$395,2 за 2 см\./);
+  assert.match(await dialogText(), /Расход: \$392 за 2 см\./);
   await range('hours', 5);
-  assert.match(await dialogText(), /Расход: \$348,4 за 2 см\./);
+  assert.match(await dialogText(), /Расход: \$346 за 2 см\./);
   assert.match(await dialogText(), /\$540/);
   await range('hours', 6);
   assert.equal(await evaluate('document.querySelector("#office").dataset.staff'), '2');
@@ -532,7 +532,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await run(false, undefined, true);
   assert.match(await dialogText(), /Что получилось за смену/);
   const first = await state();
-  assert.equal(first.cash, 679.9);
+  assert.equal(first.cash, 804);
   assert.equal(first.active.progress.qa, 2);
   await send('Page.reload', { ignoreCache: true });
   await ready();
@@ -548,9 +548,9 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.ok(await evaluate('!document.querySelector("#dialog [data-accept=false]:enabled")'));
   await capture('studio-final-shift-plans');
   await run();
-  assert.equal((await state()).cash, 1022.3);
+  assert.equal((await state()).cash, 1148);
   assert.equal((await state()).contracts[0].result.payment, 540);
-  assert.match(await dialogText(), /\+\$144,8/);
+  assert.match(await dialogText(), /\+\$148/);
   assert.match(await dialogText(), /После двух закрытых заказов можно нанять аналитика/);
   assert.match(await dialogText(), /Обзор офиса/);
   await clickAt('#dialog .dialog-foot [data-studio="close"]');
@@ -603,7 +603,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await send('Page.reload', { ignoreCache: true });
   await ready();
   assert.deepEqual((await state()).furniture[0].safe, safe);
-  assert.equal((await state()).cash, 1022.3);
+  assert.equal((await state()).cash, 1148);
   await laptop();
   assert.match(await dialogText(), /Случайное событие/);
   await inDialog('event');
@@ -645,7 +645,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('close');
   await control();
   await finishProject();
-  assert.equal((await state()).cash, 1469.5);
+  assert.equal((await state()).cash, 1600);
   assert.ok((await state()).signal == null || (await state()).signal.id !== secondSignal.id);
   await inDialog('close');
   await laptop();
@@ -686,7 +686,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   const oldExpense = await plannedExpense();
   await range('hours', 3);
   assert.notEqual(await plannedExpense(), oldExpense);
-  assert.equal((await state()).cash, 1469.5);
+  assert.equal((await state()).cash, 1600);
   await capture('studio-inspect-order');
   await inDialog('decline-order');
   await openView('orders');
@@ -717,7 +717,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('shift');
   await finishProject();
   assert.equal((await state()).contracts[2].result.ready, 5);
-  assert.equal((await state()).cash, 1397.1);
+  assert.equal((await state()).cash, 1524);
   await inDialog('close');
   await clickAt('#team-pin');
   await person('fire', 'qa');
@@ -848,7 +848,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await setMotion();
   await control();
   await finishProject(true);
-  assert.ok((await state()).reports.some(report => report.id === 'demo' && report.income === 185));
+  assert.ok((await state()).reports.some(report => report.id === 'demo' && report.income === 190));
   await inDialog('close');
   await clickAt('#team-pin');
   await person('fire', 'analyst');
@@ -863,7 +863,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await finishProject(true);
   await checkEnding('island-independent-release');
   assert.match(await dialogText(), /Игра вышла/);
-  assert.equal((await state()).cash, 38.1);
+  assert.equal((await state()).cash, 194);
   assert.equal((await state()).reports.length, 18);
   console.log(`Студия: самостоятельный релиз за ${(await state()).reports.length} смен, браузерный маршрут ${Math.round((performance.now() - started) / 1000)} с.`);
 
@@ -902,7 +902,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.ok(await evaluate('!!document.querySelector("#dialog [data-accept=false]:enabled")'));
   assert.match(await dialogText(), /На весь объём работ и приёмку времени не хватает/);
   await run();
-  assert.equal((await state()).cash, 482.3);
+  assert.equal((await state()).cash, 608);
   assert.equal((await state()).contracts[0].result.payment, 0);
   assert.match(await dialogText(), /меньший объём/);
   await inDialog('close');
@@ -910,7 +910,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await range('hours', 4);
   await inDialog('sign');
   await finishProject();
-  assert.equal((await state()).cash, 1069.9);
+  assert.equal((await state()).cash, 1198);
   await inDialog('close');
   await clickAt('#shop-pin');
   await inDialog('invest', 'office');
@@ -926,13 +926,13 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await finishProject();
   await checkEnding('island-bankruptcy', { bankrupt: true });
   assert.match(await dialogText(), /Зарплата и аренда/);
-  assert.equal((await state()).cash, 29.9);
-  console.log('Студия: завышенное ТЗ, убыток $395,20, восстановление на меньшем заказе и отдельный кассовый разрыв.');
+  assert.equal((await state()).cash, 158);
+  console.log('Студия: завышенное ТЗ, убыток $392, восстановление на меньшем заказе и отдельный кассовый разрыв.');
 
   for (const [office, seed, amount, message, screenshot] of [
-    [2, 6, -540, 'Списание $540.', 'balance-late-event-cost'],
-    [2, 10, 460, 'Награда $460.', 'balance-late-event-reward'],
-    [0, 1, -105, 'Списание $105.'],
+    [2, 6, -560, 'Списание $560.', 'balance-late-event-cost'],
+    [2, 10, 480, 'Награда $480.', 'balance-late-event-reward'],
+    [0, 1, -110, 'Списание $110.'],
     [0, 5, 110, 'Награда $110.'],
   ]) {
     const saved = JSON.stringify(JSON.stringify({ ...first, office, seed }));
