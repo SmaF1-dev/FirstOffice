@@ -1530,7 +1530,7 @@ function introDream(director, time) {
   return { mesh, floorFaces };
 }
 
-export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep, onSpeech } = {}) {
+export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep, onSpeech, onChairPush } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
     const replacement = canvas.cloneNode();
@@ -1624,6 +1624,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       stopDirector();
       director = { position: destination, facing };
       invalidate();
+      onChairPush?.();
     };
     if (!settings.motion || !path) return finish();
     const route = pathMetrics(path);

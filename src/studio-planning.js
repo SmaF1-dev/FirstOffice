@@ -3,6 +3,7 @@ import { bench, expressJob, offices, studioWorker } from './studio-projects.js';
 
 const epsilon = 1e-7;
 const clean = value => Math.round(value * 1e9) / 1e9;
+export const roundCash = value => Math.round(value * 100) / 100;
 export const completeBlocks = value => Math.floor(value + epsilon);
 export const rushPayment = brief => brief.expressPayment ?? 225;
 export const acceptanceHoursLeft = (brief, progress) => clean(brief.acceptance - (progress?.reviewPrep ?? 0));
@@ -19,7 +20,7 @@ const planModes = [
 export function shiftResources(studio, hours) {
   const people = studio.staff.map(id => studioWorker(studio, id)).map(worker => {
     const time = Math.min(hours, worker.hours);
-    return { ...worker, time, pay: time * worker.wage, assigned: studio.assigned.includes(worker.id) };
+    return { ...worker, time, pay: roundCash(time * worker.wage), assigned: studio.assigned.includes(worker.id) };
   });
   const capacity = { dev: 0, qa: 0, shared: 0, analysis: 0 };
   const scheduled = { ...capacity };
@@ -28,9 +29,9 @@ export function shiftResources(studio, hours) {
     scheduled[worker.skill] += worker.time;
     capacity[worker.skill] += worker.time * worker.rate;
   }
-  const wages = people.reduce((sum, worker) => sum + worker.pay, 0);
+  const wages = roundCash(people.reduce((sum, worker) => sum + worker.pay, 0));
   const office = offices[studio.office];
-  return { people, ...capacity, scheduled, wages, rent: office.rent, cost: wages + office.rent,
+  return { people, ...capacity, scheduled, wages, rent: office.rent, cost: roundCash(wages + office.rent),
     bench: office.qa + Number(studio.bench) * bench.qa };
 }
 
@@ -208,7 +209,7 @@ export function advanceShift(brief, progress, plan) {
   };
   const state = {
     left: progress.left - 1, dev: plan.developed, qa: plan.tested,
-    cash: progress.cash - plan.cost + plan.income,
+    cash: roundCash(progress.cash - plan.cost + plan.income),
     accepted: plan.accept, reviewPrep: clean((progress.reviewPrep ?? 0) + (plan.reviewPrep ?? 0)),
     express: progress.express - Number(plan.express), broke: false,
   };
@@ -217,11 +218,11 @@ export function advanceShift(brief, progress, plan) {
   result.shiftsUsed = brief.deadline - state.left;
   result.early = state.left > 0;
   state.left = 0;
-  if (state.cash + result.payment < result.launchFee) {
+  if (roundCash(state.cash + result.payment) < result.launchFee) {
     state.broke = true;
     return { state, due: result.launchFee, obligation: 'Размещение игры', result };
   }
-  state.cash += result.profit;
+  state.cash = roundCash(state.cash + result.profit);
   return { state, result };
 }
 

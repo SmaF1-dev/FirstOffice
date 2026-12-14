@@ -12,6 +12,12 @@ export const studioEvents = [
   ...ordinary(1, 'income'),
   ...ordinary(-1, 'loss'),
   ...[
+    ['sound-license', 'Лицензия на саундтрек', 'Другая студия заплатила за право использовать музыку из прототипа.', 350, 1],
+    ['festival-stand', 'Стенд на выставке', 'Организаторы выставили счёт за дополнительное место для показа игры.', -350, 1],
+    ['regional-showcase', 'Показ на региональном фестивале', 'Организаторы оплатили серию публичных показов сборки.', 700, 2],
+    ['compatibility-audit', 'Проверка совместимости', 'Пришлось оплатить внеплановую проверку сборки на новых устройствах.', -650, 2],
+  ].map(([id, title, detail, amount, minTier]) => ({ id, title, detail, amount, minTier, group: amount > 0 ? 'income' : 'loss' })),
+  ...[
     ['jam', 'Победа на джеме', 'Жюри присудило студии денежную премию.', 5000],
     ['grant', 'Грант на прототип', 'Фонд выделил деньги на следующий этап игры.', 8000],
     ['museum-prize', 'Приз музея', 'Комиссия наградила студию за интерактивную работу.', 2000],
@@ -26,7 +32,7 @@ export const studioEvents = [
     ['goose', 'Гусь-продюсер', 'Сотрудник ушёл снимать документальную игру про гуся-продюсера.', 'leave'],
   ].map(([id, title, detail, effect]) => ({ id, title, detail, effect, amount: 0, group: 'absurd' })),
   ...[
-    ['used-rig', 'Подержанный стенд', 'Соседи продают рабочий стенд за $150. Он даст ещё 4 ч оборудования.', -150, 'bench'],
+    ['used-rig', 'Подержанный стенд', 'Соседи продают рабочий стенд. Он даст ещё 4 ч оборудования.', -300, 'bench'],
     ['tea', 'Чай от соседей', 'Соседи оставили коробку чая и записку с пожеланиями удачи.', 0],
     ['postcards', 'Открытки игроков', 'Участники выставки прислали в студию открытки.', 0],
     ['playtest', 'Совместный плейтест', 'Соседи предлагают обменяться комментариями к сборкам.', 0],
@@ -40,6 +46,11 @@ export const studioEvents = [
 ];
 
 export const eventById = Object.fromEntries(studioEvents.map(event => [event.id, event]));
+export function eventFromSignal(signal) {
+  const event = eventById[signal.id];
+  return { ...event, amount: signal.amount ?? (event.effect === 'bench' ? -150 : event.amount) };
+}
+
 const weights = { absurd: 15, jackpot: 35, income: 375, loss: 375, choice: 200 };
 
 export function randomFor(seed) {
@@ -52,8 +63,12 @@ export function randomFor(seed) {
   };
 }
 
-export function pickStudioEvent(random, used = [], { staff = [], bench = false } = {}) {
-  const eligible = studioEvents.filter(event => (event.effect !== 'leave' || staff.length) && (event.effect !== 'bench' || !bench));
+export function pickStudioEvent(random, used = [], { staff = [], bench = false, office = 0, contracts = [] } = {}) {
+  const fulfilled = contracts.filter(contract => contract.result?.requiredMet);
+  const tier = fulfilled.length >= 7 || fulfilled.some(contract => contract.id === 'demo') ? 2
+    : Math.max(office, Number(fulfilled.length >= 4));
+  const eligible = studioEvents.filter(event => (event.minTier ?? 0) <= tier &&
+    (event.effect !== 'leave' || staff.length) && (event.effect !== 'bench' || !bench));
   const fresh = eligible.filter(event => !used.includes(event.id));
   const pool = fresh.length ? fresh : eligible;
   const groups = Object.entries(weights).map(([group, weight]) => ({
@@ -61,5 +76,7 @@ export function pickStudioEvent(random, used = [], { staff = [], bench = false }
   })).filter(group => group.events.length);
   let roll = random() * groups.reduce((sum, group) => sum + group.weight, 0);
   const group = groups.find(entry => (roll -= entry.weight) < 0) ?? groups.at(-1);
-  return group.events[Math.floor(random() * group.events.length)];
+  const event = group.events[Math.floor(random() * group.events.length)];
+  return (event.group === 'income' || event.group === 'loss') && !event.minTier
+    ? { ...event, amount: event.amount * 2 ** tier } : event;
 }

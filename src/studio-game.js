@@ -14,7 +14,7 @@ import { heroNameError, heroOptions, heroProfile, resolveHero } from './studio-h
 import { fadeThrough } from './scene-transition.js';
 import { makeHeroPreview, makeOffice, officeActivityPoint } from './scene.js';
 import { studioPinLayout } from './studio-pins.js';
-import { eventById } from './studio-events.js';
+import { eventById, eventFromSignal } from './studio-events.js';
 import { guideStep, guideSteps, tutorialAction, tutorialHint } from './studio-guide.js';
 import { newPostalGame, postalAnalysis, postalHeight, postalMoves, postalStage, postalTile, postalWidth, restartPostalGame, sailPostalGame } from './studio-postal.js';
 import { canPlaceFurniture, dragFurniture, studioFloor, studioFurniture } from './studio-layout.js';
@@ -136,7 +136,9 @@ const footstepOffsets = [.008, .356, .706, 1.076];
 const playFootstep = (step, pan, strength) => {
   void audio.play('footstep', { pan, strength, offset: footstepOffsets[step % footstepOffsets.length], duration: .165 });
 };
-const office = makeOffice($('#scene'), pins, $('#office-speech'), { arrangePins, onFootstep: playFootstep, onSpeech: audio.speak });
+const office = makeOffice($('#scene'), pins, $('#office-speech'), {
+  arrangePins, onFootstep: playFootstep, onSpeech: audio.speak, onChairPush: () => awards.award(['ousted-from-chair']),
+});
 const playEnding = makeEndingPlayer(office, {
   variant: 'studio',
   onStart: () => audio.setMusicLevel(.45),
@@ -1197,14 +1199,14 @@ function eventView() {
       <span class="studio-event-die" aria-hidden="true"><span>${die}</span></span>
       <p role="status">Бросаем кубик…</p>
     </div>`);
-  const event = studio.signal && eventById[studio.signal.id];
+  const event = studio.signal && eventFromSignal(studio.signal);
   const receipt = studio.eventReceipt;
   const known = !event && receipt && eventById[receipt.id];
   const effect = (amount, type) => amount > 0 ? `<p>Награда ${income(amount)}.</p>`
     : amount < 0 ? `<p>${type === 'bench' ? 'Стоимость стенда' : 'Списание'} ${expense(-amount)}.</p>`
       : !type ? '<p>Касса не изменится.</p>' : '';
   if (studio.eventPending) {
-    const opened = eventById[studio.eventPending.id];
+    const opened = eventFromSignal(studio.eventPending);
     return layout(opened.title, `<p>${opened.detail}</p>${effect(opened.amount, opened.effect)}`, '', eventTones[opened.group]);
   }
   if (known) return layout(known.title, `<p>${known.detail}</p>
@@ -1217,6 +1219,7 @@ function eventView() {
   return layout('Активировать случайное событие?', `<p>${
     danger ? 'Событие может изменить состав команды или ход кампании.'
       : event.effect === 'bench' ? event.detail : 'Событие может изменить кассу студии.'}</p>
+    ${event.effect === 'bench' ? effect(event.amount, event.effect) : ''}
     ${studio.pending ? '<p>Эффект применится после смены.</p>' : ''}`,
   button('Отмена', 'orders') + primary(event.effect === 'bench' ? 'Купить стенд' : 'Активировать', 'activate-event'));
 }
