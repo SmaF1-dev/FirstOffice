@@ -392,8 +392,8 @@ function renderOffice() {
   renderHelper();
 }
 
-function layout(title, body, foot = '') {
-  return `<header class="dialog-head"><h2 id="dialog-title" tabindex="-1">${title}</h2>
+function layout(title, body, foot = '', eventTone = '') {
+  return `<header class="dialog-head"${eventTone ? ` data-event-tone="${eventTone}"` : ''}><h2 id="dialog-title" tabindex="-1">${title}</h2>
     ${button(icon('close', 22) + '<span class="visually-hidden">Закрыть</span>', 'close', { style: 'icon-button' })}</header>
     <div class="dialog-body">${body}</div>${foot ? `<footer class="dialog-foot">${foot}</footer>` : ''}`;
 }
@@ -1019,6 +1019,8 @@ function buildView() {
     (postalStage(count) > game.stage ? button(`Открыть маршрут ${postalStage(count)}`, 'postal-next') : ''));
 }
 
+const eventTones = { income: 'positive', jackpot: 'positive', loss: 'negative', absurd: 'negative', choice: 'neutral' };
+
 function eventView() {
   if (eventRevealTimer) return layout('Случайное событие',
     `<div class="studio-event-reveal">
@@ -1033,13 +1035,13 @@ function eventView() {
       : !type ? '<p>Касса не изменится.</p>' : '';
   if (studio.eventPending) {
     const opened = eventById[studio.eventPending.id];
-    return layout(opened.title, `<p>${opened.detail}</p>${effect(opened.amount, opened.effect)}`);
+    return layout(opened.title, `<p>${opened.detail}</p>${effect(opened.amount, opened.effect)}`, '', eventTones[opened.group]);
   }
   if (known) return layout(known.title, `<p>${known.detail}</p>
     ${receipt.worker ? `<p>Место освободил сотрудник ${receipt.worker}.</p>` : ''}
     ${!receipt.missed ? effect(receipt.amount, known.effect) : ''}
     ${receipt.missed ? '<p>Сделку провести не удалось.</p>' : ''}`,
-  studio.ending ? primary('Итог кампании', 'ending') : button('К заказам', 'orders'));
+  studio.ending ? primary('Итог кампании', 'ending') : button('К заказам', 'orders'), eventTones[known.group]);
   if (!event) return layout('Случайное событие', '<p>Это событие уже недоступно.</p>');
   const danger = event.group === 'absurd';
   return layout('Активировать случайное событие?', `<p>${

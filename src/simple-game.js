@@ -119,8 +119,8 @@ function paintOffice() {
     animated: phase === 'running' && settings.motion, duration: 3100 });
 }
 
-function layout(title, label, body, foot = '') {
-  return `<header class="dialog-head"><div><p class="eyebrow"><span></span>${label}</p><h2 id="dialog-title">${title}</h2></div>
+function layout(title, label, body, foot = '', eventTone = '') {
+  return `<header class="dialog-head"${eventTone ? ` data-event-tone="${eventTone}"` : ''}><div><p class="eyebrow"><span></span>${label}</p><h2 id="dialog-title">${title}</h2></div>
     ${button(icon('close', 22) + '<span class="visually-hidden">Закрыть</span>', 'close', '', 'icon-button')}</header>
     <div class="dialog-body">${body}</div>${foot ? `<footer class="dialog-foot">${foot}</footer>` : ''}`;
 }
@@ -488,7 +488,8 @@ function event() {
   const entry = stageEvent(game());
   return layout(entry.title, locationNames[game().location].toUpperCase(),
     `<p>${entry.detail} <strong>${signed(entry.amount)}</strong></p>`,
-    button(entry.amount > 0 ? 'Получить' : 'Оплатить', 'take-event', '', 'primary'));
+    button(entry.amount > 0 ? 'Получить' : 'Оплатить', 'take-event', '', 'primary'),
+    entry.amount > 0 ? 'positive' : entry.amount < 0 ? 'negative' : 'neutral');
 }
 
 function store() {

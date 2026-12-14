@@ -238,8 +238,8 @@ function phaseCard(title, label, glyph, content, footer) {
     <div class="control-content phase"><h2>${title}</h2>${content}</div><div class="control-foot">${footer}</div>`;
 }
 
-function modal(title, subtitle, content, foot = '') {
-  return `<header class="dialog-head"><div><p class="eyebrow"><span></span>${subtitle}</p><h2 id="dialog-title">${title}</h2></div>
+function modal(title, subtitle, content, foot = '', eventTone = '') {
+  return `<header class="dialog-head"${eventTone ? ` data-event-tone="${eventTone}"` : ''}><div><p class="eyebrow"><span></span>${subtitle}</p><h2 id="dialog-title">${title}</h2></div>
     <button class="icon-button" type="button" data-action="close" aria-label="Закрыть">${icon('close', 23)}</button></header>
     <div class="dialog-body">${content}</div>${foot ? `<footer class="dialog-foot">${foot}</footer>` : ''}`;
 }
@@ -890,7 +890,7 @@ function renderEvent() {
       `<p>${event.detail}</p><p>Сегодня ${signed(event.amount)}. В следующую смену ${impact}.</p>`,
       `${button('Пропустить', 'event-skip', { className: 'secondary' })}${button(event.label, 'event-accept', {
         className: 'primary', disabled: game.cash + event.amount < 0,
-      })}`);
+      })}`, 'neutral');
     return;
   }
   if (event.type === 'commission') {
@@ -898,7 +898,7 @@ function renderEvent() {
     dialog.innerHTML = modal(event.title, 'ПРЕДЛОЖЕНИЕ КЛИЕНТА',
       `<p>Клиент заплатит аванс ${money(event.advance)} сегодня. В следующем ходу нужно сдать ${event.minimum} ед. «${next.jobs[event.job].title}».</p>
        <p>После сдачи поступит ещё ${money(event.payout)}. При срыве срока списывается ${money(event.penalty)}.</p>`,
-      `${button('Отказаться', 'event-skip', { className: 'secondary' })}${button('Подписать договор', 'event-accept', { className: 'primary' })}`);
+      `${button('Отказаться', 'event-skip', { className: 'secondary' })}${button('Подписать договор', 'event-accept', { className: 'primary' })}`, 'neutral');
     return;
   }
   const arranging = event.type === 'order';
@@ -913,7 +913,8 @@ function renderEvent() {
           'event-offer', { value: i, pressed: offerChoice === i, disabled: game.cash < event.stake })).join('')}</div>`;
   dialog.innerHTML = modal(event.title, 'СОБЫТИЕ ПЕРИОДА', content,
     `${arranging ? '' : button('Пропустить предложение', 'event-skip', { className: 'secondary' })}
-    ${button('Подтвердить решение', 'event-confirm', { className: 'primary', glyph: 'arrow', disabled: arranging ? order.length !== event.items.length : offerChoice === null })}`);
+    ${button('Подтвердить решение', 'event-confirm', { className: 'primary', glyph: 'arrow', disabled: arranging ? order.length !== event.items.length : offerChoice === null })}`,
+    arranging ? 'negative' : 'neutral');
 }
 
 function startAnimation() {

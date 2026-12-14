@@ -160,6 +160,9 @@ dialog::backdrop { background: #2b46377a; backdrop-filter: blur(3px); }
 dialog[data-view="event"], dialog[data-view="restart"] { max-width: 560px; }
 .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 15px 20px 11px; border-bottom: 1px solid #e5e8dd; background: #f5f7ed; }
 .dialog-head h2 { font-size: clamp(25px, 4vw, 33px); line-height: 1.06; letter-spacing: -.052em; margin-top: 3px; }
+.dialog-head[data-event-tone="positive"] { background: #e2f5e6; border-bottom-color: #6bb37d; }
+.dialog-head[data-event-tone="negative"] { background: #fce4e4; border-bottom-color: #d77878; }
+.dialog-head[data-event-tone="neutral"] { background: #e1f2ff; border-bottom-color: #78b7df; }
 .dialog-body { overflow: auto; padding: 12px 20px 15px; min-height: 0; scrollbar-color: #b7c8bb transparent; }
 .dialog-body > p { font-size: 14px; line-height: 1.5; margin: 5px 0 12px; }
 .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; align-items: center; padding: 9px 20px; background: #f1f5eb; border-top: 1px solid #e0e7dc; }
