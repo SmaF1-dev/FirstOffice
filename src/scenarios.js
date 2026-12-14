@@ -94,10 +94,6 @@ export const growth = { title: 'Региональный офис', price: 500, 
 export const national = { title: 'Выйти на национальный рынок', price: 4200, salary: 610, rent: 240, hours: [5, 4], minimum: 16, from: 5 };
 export const globalLaunch = { minimum: 29, from: 8 };
 
-export const chapters = [
-  'Первый офис', 'Региональные клиенты', 'Национальный рынок', 'Выход за рубеж',
-];
-
 const stories = {
   studio: [
     ['Первое обновление', 'Игроки просят новый маршрут, а клиент готов доплатить за серию прототипов.', 'Маршруты на островах', 'Клиентские прототипы'],

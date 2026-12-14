@@ -747,7 +747,7 @@ const corridorExits = [
   [seats[3], [5.16, 1.50], [5.16, 3.78]],
 ];
 
-export function departurePose(worker, progress, from = corridorExits[2][0]) {
+function departurePose(worker, progress, from = corridorExits[2][0]) {
   const part = (progress - .10 - worker * .085) / .34;
   if (part <= 0) return null;
   if (part >= 1) return { position: corridorExits[worker].at(-1), hidden: true };

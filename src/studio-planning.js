@@ -190,7 +190,7 @@ export function availableShiftPlans(brief, progress, resources, rushAccepted) {
   return numberShiftPlans(progress.left === 1 ? finalShiftChoices(brief, plans) : plans);
 }
 
-export function settlement(brief, progress) {
+function settlement(brief, progress) {
   const ready = completeBlocks(progress.qa);
   const requiredMet = progress.accepted && ready >= brief.required;
   const complete = requiredMet && ready >= targetOf(brief);

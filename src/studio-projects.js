@@ -1,4 +1,4 @@
-export const candidates = [
+const candidates = [
   { id: 'dev', name: 'Паша', role: 'Программист', grade: 'Младший', skill: 'dev', hours: 6, rate: 1, wage: 18,
     help: 'Собирает блоки. Для тестирования сборки нужен коллега.' },
   { id: 'qa', name: 'Соня', role: 'Тестировщик', grade: 'Младший', skill: 'qa', hours: 2, rate: 1, wage: 22,
@@ -59,7 +59,6 @@ export const clientOffers = [...projects.slice(1, 3),
 
 export const expressJob = { title: 'Срочная клиентская правка', dev: 2, qa: 1, payment: 185 };
 export const maxShiftLength = 8;
-export const workerById = Object.fromEntries(candidates.map(worker => [worker.id, worker]));
 export const projectById = Object.fromEntries([...projects, ...clientOffers].map(project => [project.id, project]));
 
 export function makeCandidates(seed) {

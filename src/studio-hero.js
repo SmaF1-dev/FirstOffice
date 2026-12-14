@@ -8,7 +8,7 @@ export const heroOptions = {
   shirt: { '#e8a047': 'Горчичный', '#5d8a85': 'Бирюзовый', '#56749d': 'Синий', '#9c627c': 'Сливовый', '#548365': 'Зелёный' },
 };
 
-export const heroNameLimit = 20;
+const heroNameLimit = 20;
 const graphemes = new Intl.Segmenter('ru', { granularity: 'grapheme' });
 
 export function heroNameError(value) {

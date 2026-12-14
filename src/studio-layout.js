@@ -36,7 +36,7 @@ export function furnitureOffset(furniture, id, positions = {}) {
   return (entry && positions[id]?.every(Number.isFinite)) ? entry.bounds.slice(0, 2).map((value, i) => positions[id][i] - value) : [0, 0];
 }
 
-export const moveFootprint = ([x, z, width, depth], [dx, dz]) => [x + dx, z + dz, width, depth];
+const moveFootprint = ([x, z, width, depth], [dx, dz]) => [x + dx, z + dz, width, depth];
 
 export function furnitureObstacles(furniture, positions = {}, ignore, footprint = item => item.collisions) {
   return furniture.filter(entry => entry.id !== ignore).flatMap(entry => {

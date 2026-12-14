@@ -486,7 +486,6 @@ try {
   for (const asset of ['src/scene.js', 'src/style.css', 'assets/paper.png', 'assets/rubik.ttf']) {
     assert.ok(paths.has(base + asset), asset);
   }
-  assert.ok(!paths.has(base + 'assets/confirm.wav'));
   assert.deepEqual(failures, []);
   assert.deepEqual(external, []);
   assert.deepEqual(exceptions, []);

@@ -4,8 +4,8 @@ import { bestShift, makeTableau, repriceTableau, shortestPivotPath, tableauPlan 
 import { storyDestination } from './story.js';
 import { allocationVariant, developmentProblem, productionProblem, productionVariant, variantCount } from './exercise-variants.js';
 
-export const demosPerCampaign = 3;
-export const shiftsPerStage = 3;
+const demosPerCampaign = 3;
+const shiftsPerStage = 3;
 export const stageCount = 3;
 export const manualTokens = 2;
 export const extraPivotCost = 100;
