@@ -6,7 +6,7 @@
 
 **Авторы** — Лютый Никита Артёмович (K3340), Трикула Артём Константинович (K3341).
 
-[Играть на GitHub Pages](https://smaf1-dev.github.io/FirstOffice/) · [Открыть презентацию](https://smaf1-dev.github.io/FirstOffice/?presentation) · [Мини-ГДД](docs/mini-gdd.md)
+[Играть на GitHub Pages](https://smaf1-dev.github.io/FirstOffice/) · [Открыть презентацию](https://smaf1-dev.github.io/FirstOffice/?presentation) · [Мини-ГДД в PDF](docs/first-office-gdd-final-updated.pdf) · [Мини-ГДД в Markdown](docs/mini-gdd.md)
 
 ## Содержание
 
@@ -74,7 +74,7 @@ npm run preview -- --base=/FirstOffice/
 
 После запуска предпросмотра откройте [игру с префиксом репозитория](http://127.0.0.1:5173/FirstOffice/) или [интерактивную презентацию](http://127.0.0.1:5173/FirstOffice/?presentation). В `dist/` попадают модули текущей кампании и её ресурсы. Сохранение студии использует прежний ключ в браузере.
 
-См. [проверки итоговой версии](docs/release/acceptance.md), [исторические замеры](docs/release/verification.md) и [атрибуцию](docs/release/attribution.md).
+См. [проверки итоговой версии](docs/release/acceptance.md), [исторические замеры](https://github.com/SmaF1-dev/FirstOffice/blob/523f8ad069b133fc59dd0fd3092c0bfb63fcd1a7235cf20fca3d5cb039c36b62/docs/release/verification.md) и [атрибуцию](docs/release/attribution.md).
 
 ## Архив версий
 

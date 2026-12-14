@@ -94,7 +94,7 @@ let notice = '';
 let highlighted;
 let plot;
 
-app.classList.add('simple-ui', 'studio-ui');
+app.classList.add('studio-ui');
 dialog.classList.add('studio-dialog');
 const officeHud = document.createElement('div');
 officeHud.className = 'studio-office-hud';

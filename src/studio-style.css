@@ -313,7 +313,23 @@
 .studio-dialog .studio-offer-deadline { margin-block: .35rem; font-size: var(--studio-note); font-weight: 600; }
 .studio-shift-focus { font-size: var(--studio-card); }
 .studio-shift-cards { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
-.studio-shift-cards .simple-choice { align-content: start; }
+.studio-ui .metrics article:last-child { display: flex; }
+.simple-choice {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px;
+  text-align: left;
+  background: #f7faf1;
+  border: 1px solid #dce7d7;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.simple-choice[aria-pressed="true"], button.simple-choice:hover { border-color: #85a98b; background: #e7f1e1; }
+.simple-choice b { color: #37664c; font-size: 16px; }
+.simple-choice small { font-size: 11px; color: #617766; }
 .studio-shift-cards .simple-choice > strong { font-size: var(--studio-card); font-weight: 700; line-height: 1.2; }
 .studio-shift-cards .simple-choice b { color: var(--studio-muted); font-size: inherit; font-weight: 600; }
 .studio-shift-cards .simple-choice .studio-income { color: var(--studio-income); }
@@ -411,7 +427,7 @@
 .studio-table td, .studio-table th { padding: 5px 7px; text-align: left; border-bottom: 1px solid #dce6d7; }
 .studio-table th { background: #eaf2e5; font-size: var(--studio-note); font-weight: 600; }
 .studio-table td:not(:first-child) { white-space: nowrap; }
-.studio-dialog .tableau-scroll { max-inline-size: 100%; }
+.studio-dialog .tableau-scroll { max-inline-size: 100%; overflow-x: auto; }
 .studio-plot { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; gap: 16px; margin: 8px 0; }
 .studio-plot canvas { display: block; width: 100%; height: clamp(15rem, 34dvh, 23rem); font-size: var(--studio-note); color: var(--studio-muted); }
 .studio-plot-notes { min-width: 0; }

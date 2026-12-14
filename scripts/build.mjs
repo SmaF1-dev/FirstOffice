@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/p
 
 await mkdir('dist/src', { recursive: true });
 await mkdir('dist/assets', { recursive: true });
+await unlink('dist/src/simple-style.css').catch(error => { if (error.code !== 'ENOENT') throw error; });
 await copyFile('index.html', 'dist/index.html');
 const entry = new Set(['bootstrap.js']);
 for (const name of entry) {
@@ -28,6 +29,7 @@ for (const name of await readdir('assets/dustyroom')) {
 }
 const obsolete = [
   'gameplay.mp4', 'gameplay.webm', 'dustyroom/concrete-footsteps.mp3', 'dustyroom/shift-report.wav', 'dustyroom/watering.wav',
+  'dustyroom/DM-CGS-07.wav', 'dustyroom/DM-CGS-30.wav',
   'team-savenok.webp', 'team-smetanin.webp', 'team-lyutyy.webp', 'team-trikula.webp',
   ...(await readdir('dist/assets/ending-scenes')).filter(name => /^(classic|kontur|ryad)-[a-z-]+\.webp$/.test(name)).map(name => `ending-scenes/${name}`),
 ];
