@@ -126,8 +126,9 @@ helper.className = 'studio-helper';
 helper.setAttribute('aria-label', 'ИИ-помощник');
 app.append(helper);
 const arrangePins = studioPinLayout(app, pins, () => office.invalidate());
+const footstepOffsets = [.008, .356, .706, 1.076];
 const playFootstep = (step, pan, strength) => {
-  void audio.play('footstep', { pan, strength, rate: step % 2 ? .72 : .64 });
+  void audio.play('footstep', { pan, strength, offset: footstepOffsets[step % footstepOffsets.length], duration: .165 });
 };
 const office = makeOffice($('#scene'), pins, $('#office-speech'), { arrangePins, onFootstep: playFootstep, onSpeech: audio.speak });
 const playEnding = makeEndingPlayer(office, {

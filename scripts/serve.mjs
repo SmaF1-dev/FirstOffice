@@ -21,6 +21,7 @@ createServer(async (req, res) => {
     const path = decodeURIComponent(url.pathname.slice(base.length)) || 'index.html';
     const file = resolve(root, path);
     const audio = path === 'assets/zephiramusic-lo-fi-opener-598428.mp3' ||
+      path === 'assets/dustyroom/concrete-footsteps.mp3' ||
       /^assets\/dialogue-bleeps\/bleep\d{3}\.wav$/.test(path) ||
       /^assets\/dustyroom\/DM-CGS-\d{2}\.wav$/.test(path);
     if (!(allowed.test(path) || audio || path === 'assets/dustyroom/license.pdf' ||

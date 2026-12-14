@@ -25,10 +25,10 @@ for (const name of await readdir('assets/ending-scenes')) {
 }
 await mkdir('dist/assets/dustyroom', { recursive: true });
 for (const name of await readdir('assets/dustyroom')) {
-  if (/^(DM-CGS-\d{2}\.wav|license\.pdf)$/.test(name)) await copyFile(`assets/dustyroom/${name}`, `dist/assets/dustyroom/${name}`);
+  if (/^(DM-CGS-\d{2}\.wav|concrete-footsteps\.mp3|license\.pdf)$/.test(name)) await copyFile(`assets/dustyroom/${name}`, `dist/assets/dustyroom/${name}`);
 }
 const obsolete = [
-  'gameplay.mp4', 'gameplay.webm', 'dustyroom/concrete-footsteps.mp3', 'dustyroom/shift-report.wav', 'dustyroom/watering.wav',
+  'gameplay.mp4', 'gameplay.webm', 'dustyroom/shift-report.wav', 'dustyroom/watering.wav',
   ...(await readdir('dist/assets/ending-scenes')).filter(name => /^(classic|kontur|ryad)-[a-z-]+\.webp$/.test(name)).map(name => `ending-scenes/${name}`),
 ];
 for (const name of obsolete) await unlink(`dist/assets/${name}`).catch(error => { if (error.code !== 'ENOENT') throw error; });

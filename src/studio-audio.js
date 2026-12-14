@@ -10,7 +10,7 @@ const cues = {
   delayed: ['47', .095, 4],
   typing: ['20', .052, 0, 'work'],
   deskTap: ['34', .036, 0, 'work'],
-  footstep: ['34', .075, 0, 'steps'],
+  footstep: ['concrete-footsteps.mp3', .525, 0, 'steps'],
   eventRoll: ['04', .22, 3],
   water: ['41', .055, 2],
   bed: ['24', .032, 1],
