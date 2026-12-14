@@ -541,8 +541,11 @@ test('Профиль героя восстанавливает повреждё�
     assert.equal(resolveHero(restored.director, restored.profile).name, name);
     assert.equal(resolveHero(restored.director, restored.profile).hairstyle, hairstyle);
   }
-  const restored = restoreStudio({ ...saved, profile: { ...saved.profile, hair: 'red; invalid' } });
-  assert.deepEqual(restored.profile, { ...appearance, name: 'Лёва <К>-Север', hair: resolveHero('misha').hair });
+  const restored = restoreStudio({ ...saved, profile: { ...appearance, hair: 'red; invalid' } });
+  const { hair, trousers } = resolveHero('misha');
+  assert.deepEqual(restored.profile, { ...appearance, name: 'Лёва <К>-Север', hair, trousers });
+  const updated = newStudio('misha', 16, { ...appearance, hairstyle: 'long', hair: '#75caff', trousers: '#754054' });
+  assert.deepEqual(restoreStudio(updated).profile, updated.profile);
   assert.ok(heroNameError(' '.repeat(21)));
   assert.ok(heroNameError('я'.repeat(21)));
   assert.equal(heroNameError('я'.repeat(20)), '');

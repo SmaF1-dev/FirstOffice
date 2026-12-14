@@ -1,5 +1,6 @@
 import { furnitureObstacles, furnitureOffset, studioDesks as desks, studioFurniture, studioSafe,
   studioSeats as seats, studioServer } from './studio-layout.js';
+import { defaultTrousers } from './studio-hero.js';
 
 const X = [0.83, 0, -0.56];
 const Y = [-0.29, 0.854, -0.43];
@@ -172,7 +173,8 @@ function bobHair(mesh, height, hair) {
 }
 
 function person(scene, x, y, z, palette, pose = {}) {
-  const { skin, shirt, hair, id, gender, custom, hairstyle = id === 'lera' ? 'bun' : 'short' } = palette;
+  const { skin, shirt, hair, trousers = defaultTrousers, id, gender, custom,
+    hairstyle = id === 'lera' ? 'bun' : 'short' } = palette;
   const { sitting = false, facing = 0, stride = 0, talking = false, typing = 0, size = 1, pitch = 0,
     carrying = false, reaching = 0, armLift = 0 } = pose;
   const mesh = new Mesh();
@@ -197,17 +199,17 @@ function person(scene, x, y, z, palette, pose = {}) {
           mesh.faces.push({ points, normal: turn(face.normal), color: face.color, leg: true });
         }
       };
-      leg(0, 0, thigh, part => part.box(hip, -.44, 0, .20, .5, .20, '#414d53'));
+      leg(0, 0, thigh, part => part.box(hip, -.44, 0, .20, .5, .20, trousers));
       leg(...knee, shin, part => {
-        part.box(hip, -.34, 0, .19, .40, .19, '#414d53');
+        part.box(hip, -.34, 0, .19, .40, .19, trousers);
         part.box(hip, -.40, .045, .22, .095, .28, '#e4dfc8');
       });
     } else if (sitting) {
-      mesh.box(hip, .75, .15, .20, .17, .50, '#414d53');
-      mesh.box(hip, .12, .36, .19, .66, .18, '#414d53');
+      mesh.box(hip, .75, .15, .20, .17, .50, trousers);
+      mesh.box(hip, .12, .36, .19, .66, .18, trousers);
       mesh.box(hip, .04, .42, .22, .11, .27, '#e4dfc8');
     } else {
-      mesh.box(hip, .09 + Math.max(0, step) * .07, step * .24, .20, .75, .20, '#414d53');
+      mesh.box(hip, .09 + Math.max(0, step) * .07, step * .24, .20, .75, .20, trousers);
       mesh.box(hip, .028 + Math.max(0, step) * .10, .045 + step * .26, .22, .095, .28, '#e4dfc8');
     }
     const gesture = (talking && side > 0 ? .15 : 0) + typing * side * .055 + (side < 0 ? armLift : 0);
@@ -226,13 +228,18 @@ function person(scene, x, y, z, palette, pose = {}) {
   mesh.lathe(0, lift - .035 + sway, 0, [[0, .22], [.35, .27], [.45, .22]], shirt, 10, .72);
   mesh.box(0, lift + .38 + sway, 0, .15, .16, .15, skin);
   mesh.lathe(0, lift + .47 + sway, 0, [[0, .18], [.095, .26], [.34, .275], [.455, .21]], skin, 12, .94);
-  if (hairstyle === 'bob') bobHair(mesh, lift + sway, hair);
-  else mesh.lathe(0, lift + .74 + sway, -.02, [[0, .255], [.13, .285], [.23, .23], [.28, .12]], hair, 12);
+  if (hairstyle === 'bob' || hairstyle === 'long') bobHair(mesh, lift + sway, hair);
+  else if (hairstyle !== 'bald') mesh.lathe(0, lift + .74 + sway, -.02, [[0, .255], [.13, .285], [.23, .23], [.28, .12]], hair, 12);
   if (hairstyle === 'ponytail') {
     mesh.lathe(0, lift + .76 + sway, -.235, [[0, .081], [.075, .096], [.115, .072]], '#e5cc98', 10);
     mesh.lathe(0, lift + .34 + sway, -.29, [[0, .058], [.15, .108], [.34, .124], [.49, .09]], hair, 10, .84);
   } else if (hairstyle === 'bun') {
     mesh.lathe(-.10, lift + .89 + sway, -.23, [[0, .12], [.16, .166], [.24, .085]], hair);
+  } else if (hairstyle === 'long') {
+    mesh.lathe(0, lift - .30 + sway, -.23, [[0, .11], [.18, .24], [.55, .28], [.82, .25]], hair, 12, .46);
+    for (const side of [-1, 1]) {
+      mesh.lathe(side * .235, lift - .21 + sway, -.08, [[0, .028], [.16, .086], [.44, .092], [.81, .079]], hair, 10);
+    }
   }
   for (const side of [-1, 1]) mesh.box(side * .093, lift + .667 + sway, .247, .036, .036, .019, '#3b302f');
   mesh.box(0, lift + .581 + sway, .245, .075, talking ? .048 : .017, .014, '#a35f48');

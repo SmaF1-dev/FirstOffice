@@ -608,20 +608,26 @@ function finishIntro() {
 }
 
 function setupView() {
-  const options = Object.entries(heroOptions).map(([field, entries]) => {
-    const label = { gender: 'Пол', hairstyle: 'Причёска', hair: 'Цвет волос', skin: 'Оттенок кожи', shirt: 'Цвет одежды' }[field];
-    return `<fieldset class="hero-options"><legend>${label}</legend><div>${Object.entries(entries).map(([value, name]) =>
-      `<label class="hero-option"><input type="radio" name="${field}" value="${value}" data-hero="${field}"${heroDraft[field] === value ? ' checked' : ''}>
-        <span>${value.startsWith('#') ? `<i style="--swatch:${value}"></i>` : ''}${name}</span></label>`).join('')}</div></fieldset>`;
-  }).join('');
+  const options = (field, label, colors = false) => `<fieldset class="hero-options${colors ? ' hero-colors' : ''}">
+    <legend>${label}</legend><div>${Object.entries(heroOptions[field]).map(([value, name]) =>
+      `<label class="hero-option"${colors ? ` title="${name}"` : ''}>
+        <input type="radio" name="${field}" value="${value}" data-hero="${field}"${heroDraft[field] === value ? ' checked' : ''}>
+        <span>${colors ? `<i style="--swatch:${value}"></i>` : ''}<b>${name}</b></span></label>`).join('')}</div></fieldset>`;
   return layout('Создайте героя', `<form id="hero-form" class="hero-editor" novalidate>
-    <canvas id="hero-preview" class="hero-preview" width="270" height="300" aria-label="Трёхмерный вид героя">${portrait(resolveHero('lera', heroDraft))}</canvas>
     <div class="hero-fields">
-      ${studio ? '<p class="studio-callout">Начало новой игры заменит текущую кампанию.</p>' : ''}
+      <canvas id="hero-preview" class="hero-preview" width="270" height="300" aria-label="Трёхмерный вид героя">${portrait(resolveHero('lera', heroDraft))}</canvas>
       <label for="hero-name">Имя</label>
       <input id="hero-name" name="name" autocomplete="off" aria-describedby="hero-name-error" value="${escapeText(heroDraft.name)}">
       <small id="hero-name-error" aria-live="polite"></small>
-      ${options}
+      ${options('gender', 'Пол')}
+    </div>
+    <div class="hero-fields">
+      ${studio ? '<p class="studio-callout">Начало новой игры заменит текущую кампанию.</p>' : ''}
+      ${options('hairstyle', 'Причёска')}
+      ${options('hair', 'Цвет волос', true)}
+      ${options('skin', 'Оттенок кожи', true)}
+      ${options('shirt', 'Цвет одежды', true)}
+      ${options('trousers', 'Цвет брюк', true)}
     </div></form>`,
   button('Назад', 'close') + `<button type="submit" form="hero-form" class="primary">${studio ? 'Заменить кампанию и начать' : 'Начать игру'}</button>`);
 }

@@ -451,32 +451,36 @@
 .studio-title-leaving[data-studio-title] canvas { transform: scale(1.045); transition: transform 280ms ease-out; }
 .studio-ui:not(.no-motion) ~ #dialog[data-view="studio-setup"][open] { animation: studio-editor-in 220ms ease-out both; }
 @keyframes studio-editor-in { from { opacity: 0; translate: 0 7px; } }
-.hero-editor { display: grid; grid-template-columns: minmax(9rem, .65fr) minmax(0, 1.35fr); gap: clamp(12px, 3vw, 24px); align-items: start; }
-.hero-preview { width: 100%; max-height: 255px; object-fit: contain; background: #e3ebe0; border-radius: 14px; }
-.hero-fields { display: grid; gap: 7px; }
+.hero-editor { display: grid; grid-template-columns: minmax(9rem, .65fr) minmax(0, 1.35fr); gap: clamp(12px, 3vw, 24px); align-items: start; line-height: 1.25; }
+.hero-preview { width: 100%; height: clamp(100px, 31svh, 255px); object-fit: contain; background: #e3ebe0; border-radius: 14px; }
+.hero-fields { display: grid; gap: 6px; min-width: 0; }
 #hero-name { width: 100%; min-height: 42px; border: 1px solid #879a88; border-radius: 8px; padding: 8px 10px; font: inherit; color: var(--ink); }
 #hero-name[aria-invalid="true"] { border-color: #b94a36; }
 #hero-name-error { color: #932f22; }
 #hero-name-error:empty { display: none; }
-.hero-options { margin: 0; padding: 5px 0 6px; border: none; min-width: 0; }
+.hero-options { margin: 0; padding: 4px 0 2px; border: none; min-width: 0; }
 .hero-options legend, .hero-fields > label { font-weight: 600; color: var(--ink); }
 .hero-options > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .hero-option { position: relative; }
 .hero-option input { position: absolute; opacity: 0; }
 .hero-option span {
-  display: flex; align-items: center; gap: 6px; min-height: 2.375rem; padding: 5px 8px;
+  display: flex; align-items: center; gap: 6px; min-height: 2.125rem; padding: 4px 8px;
   border: 1px solid #aebdae; border-radius: 7px; cursor: pointer; color: var(--ink); background: #fbfbf3;
 }
 .hero-option input:checked + span { background: #d7e8d7; border-color: #386451; box-shadow: inset 0 0 0 1px #386451; }
 .hero-option input:focus-visible + span { outline: 2px solid #416e5b; outline-offset: 2px; }
 .hero-option i { width: 15px; height: 15px; border: 1px solid #29423880; border-radius: 4px; background: var(--swatch); }
-.portrait.lera:is([data-hairstyle="short"], [data-hairstyle="bob"], [data-hairstyle="ponytail"])::after { display: none; }
-.portrait[data-hairstyle="bob"]::before, .portrait[data-hairstyle="ponytail"]::before, .portrait[data-hairstyle="bun"]::before {
+.hero-option b { font-weight: inherit; }
+.hero-editor .studio-callout { line-height: 1.5; }
+.portrait.lera[data-hairstyle]:not([data-hairstyle="bun"])::after,
+.portrait[data-hairstyle="bald"] .portrait-hair { display: none; }
+.portrait:is([data-hairstyle="bob"], [data-hairstyle="ponytail"], [data-hairstyle="bun"], [data-hairstyle="long"])::before {
   position: absolute; content: ""; background: var(--hair);
 }
 .portrait[data-hairstyle="bob"]::before { width: 39px; height: 41px; top: 8px; left: 10px; border-radius: 45% 45% 18% 20%; }
 .portrait[data-hairstyle="ponytail"]::before { width: 14px; height: 31px; top: 11px; left: 7px; border-radius: 50%; transform: rotate(17deg); }
 .portrait[data-hairstyle="bun"]::before { width: 16px; height: 14px; top: 4px; left: 9px; border-radius: 50%; }
+.portrait[data-hairstyle="long"]::before { width: 41px; height: 57px; top: 8px; left: 10px; border-radius: 45% 45% 20% 20%; }
 .studio-text-group { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .studio-text-group > span + span { border-left: 1px solid #9aab9e; padding-inline-start: .5rem; }
 .studio-ui .office-caption .studio-text-group { display: inline-flex; gap: 4px 8px; }
@@ -530,7 +534,9 @@
 @media (max-width: 620px) {
   #app[data-studio-title] #studio-title { top: clamp(1rem, 8vh, 4rem); }
   .hero-editor, .studio-archive { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .hero-preview { max-height: 132px; }
+  .hero-preview { height: clamp(76px, 15svh, 132px); }
+  .hero-fields:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-fields:last-child > :not(.hero-colors) { grid-column: 1 / -1; }
   .studio-text-group, .studio-ui .office-caption .studio-text-group { display: grid; gap: 2px; }
   .studio-text-group > span + span { border: 0; padding: 0; }
   .studio-ui .office-caption { display: flex; }
@@ -561,7 +567,29 @@
   .studio-ui .footer .text-button { min-height: 2.25rem; }
   .studio-dialog .dialog-foot { justify-content: flex-start; }
   .studio-dialog .dialog-foot .primary { flex-shrink: 1; }
-  .studio-dialog .hero-option span { min-height: 2.625rem; }
+}
+@media (max-width: 620px), (max-height: 760px) {
+  .hero-editor { font-size: .875rem; line-height: 1.2; }
+  .hero-options > div { gap: 4px; }
+  .hero-option span { min-height: 1.875rem; padding: 4px 6px; }
+  .hero-colors b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 620px) and (max-height: 640px) {
+  #dialog[data-view="studio-setup"] { max-height: calc(100svh - 14px); }
+  .hero-editor { gap: 5px; }
+  .hero-preview { height: 64px; }
+  .hero-fields { gap: 3px; }
+  .hero-fields:first-child { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; }
+  .hero-fields:first-child > :not(label, input) { grid-column: 1 / -1; }
+  .hero-options { padding: 2px 0 0; }
+  .hero-option span { min-height: 26px; padding-block: 2px; }
+  .hero-colors .hero-option span { padding-inline: 2px; }
+  #hero-name { min-height: 32px; padding-block: 4px; }
+  .hero-editor .studio-callout { margin-block: 3px; padding-block: 5px; line-height: 1.25; }
+  #dialog[data-view="studio-setup"] :is(.dialog-head, .dialog-body, .dialog-foot) { padding-block: 6px; }
+  #dialog[data-view="studio-setup"] .dialog-foot { flex-wrap: nowrap; }
+  #dialog[data-view="studio-setup"] .dialog-foot button { font-size: .875rem; }
+  #dialog[data-view="studio-setup"] .dialog-foot .primary { min-width: 0; }
 }
 @media (max-height: 24em) {
   .studio-dialog[open] { display: block; overflow: auto; }

@@ -57,12 +57,26 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     await openView('setup');
     await until(() => evaluate('document.activeElement?.id === "hero-name"'), 'фокус имени');
     assert.ok(await evaluate('document.querySelector("#hero-preview").width > 200'));
+    for (const [width, height] of [[1280, 720], [1167, 1012], [390, 844], [320, 568]]) {
+      await viewport(width, height);
+      assert.deepEqual(await evaluate(`(() => {
+        const dialog = document.querySelector('#dialog');
+        const body = dialog.querySelector('.dialog-body');
+        const preview = dialog.querySelector('#hero-preview').getBoundingClientRect();
+        const name = dialog.querySelector('#hero-name').getBoundingClientRect();
+        const gender = dialog.querySelector('[name=gender]').getBoundingClientRect();
+        return [dialog, body, document.documentElement].map(element =>
+          [Math.max(0, element.scrollHeight - element.clientHeight), Math.max(0, element.scrollWidth - element.clientWidth)]
+        ).concat(preview.bottom <= name.top && name.bottom <= gender.top);
+      })()`), [[0, 0], [0, 0], [0, 0], true], `Редактор героя при ${width}×${height}`);
+    }
+    await viewport(1280, 720);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     assert.equal(await evaluate('document.activeElement.name'), 'gender');
     const name = director === 'misha' ? 'Миша-Север' : 'Лера <К>';
     const gender = director === 'misha' ? 'male' : 'female';
-    const appearance = director === 'misha' ? 'short' : 'bob';
+    const appearance = director === 'misha' ? 'bald' : 'long';
     await evaluate(`(() => {
       const field = document.querySelector('#hero-name');
       const setName = value => { field.value = value; field.dispatchEvent(new Event('input',{bubbles:true})); };
@@ -74,6 +88,8 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       for (const option of document.querySelectorAll('input[name=hairstyle]')) option.click();
       document.querySelector('[name=hairstyle][value=' + ${JSON.stringify(appearance)} + ']').click();
       document.querySelector('[name=gender][value=' + ${JSON.stringify(gender)} + ']').click();
+      document.querySelector('[name=hair][value="#62ef2c"]').click();
+      document.querySelector('[name=trousers][value="#754054"]').click();
       if (field.selectionStart !== 2 || field.value !== ${JSON.stringify(name)}) throw new Error('Имя сбросилось при смене формы');
     })()`);
     await capture('studio-hero-' + director);
@@ -81,6 +97,8 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     await until(async () => (await state())?.phase === 'intro', 'кампания сохранена');
     assert.equal((await state()).profile.name, name);
     assert.equal((await state()).profile.hairstyle, appearance);
+    assert.equal((await state()).profile.hair, '#62ef2c');
+    assert.equal((await state()).profile.trousers, '#754054');
     assert.equal((await state()).director, director);
     const introScene = scene => until(() => evaluate(`document.querySelector("#app").dataset.introScene === "${scene}"`), scene, 16_000);
     await introScene('bed');
