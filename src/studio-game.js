@@ -26,21 +26,24 @@ const dialog = $('#dialog');
 const key = 'first-office-studio-v1';
 const preferenceKey = 'first-office-options-v1';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const settingsStep = 5;
+const minScale = 70;
+const maxScale = 110;
+const roundSetting = (value, min, max) => Math.min(max, Math.max(min, Math.round(value / settingsStep) * settingsStep));
 const settings = {
   motion: !reducedMotion.matches, music: true, clickSounds: true, musicVolume: 100, clickVolume: 50, ...read(preferenceKey),
 };
 for (const [setting, fallback] of [['musicVolume', 100], ['clickVolume', 50]]) {
   const saved = settings[setting];
-  settings[setting] = Number.isFinite(saved) ? Math.min(100, Math.max(0, Math.round(saved))) : fallback;
+  settings[setting] = Number.isFinite(saved) ? roundSetting(saved, 0, 100) : fallback;
 }
 const audio = makeStudioAudio(settings);
-const scales = [70, 85, 100, 110];
 const savedScale = Number.isFinite(settings.scale) ? settings.scale : 100;
 function applyScale(scale) {
   settings.scale = scale;
   document.documentElement.style.fontSize = scale + '%';
 }
-applyScale(scales.reduce((closest, scale) => Math.abs(scale - savedScale) < Math.abs(closest - savedScale) ? scale : closest));
+applyScale(roundSetting(savedScale, minScale, maxScale));
 const motion = () => settings.motion && !reducedMotion.matches;
 const awardKey = 'first-office-achievements-v1';
 const awards = makeAwards({ ...read(awardKey) }, value => write(awardKey, value), motion,
@@ -1200,7 +1203,7 @@ function settingsView() {
     <strong>${icon(symbol, 18)} ${label}</strong>
     ${toggle(action, label, enabled)}
     <label class="studio-setting-range">
-      <input type="range" min="0" max="100" step="1" value="${settings[key]}" data-audio-volume="${key}"
+      <input type="range" min="0" max="100" step="${settingsStep}" value="${settings[key]}" data-audio-volume="${key}"
         aria-label="${volumeLabel}" aria-valuetext="${settings[key]}%">
       <output aria-hidden="true">${settings[key]}%</output>
     </label>
@@ -1212,7 +1215,7 @@ function settingsView() {
     <div class="studio-setting">
       <strong>Масштаб</strong>
       <label class="studio-setting-range">
-        <input type="range" min="0" max="${scales.length - 1}" step="1" value="${scales.indexOf(settings.scale)}" data-studio-scale
+        <input type="range" min="${minScale}" max="${maxScale}" step="${settingsStep}" value="${settings.scale}" data-studio-scale
           aria-label="Масштаб игры" aria-valuetext="${settings.scale}%">
         <output aria-hidden="true">${settings.scale}%</output>
       </label>
@@ -1570,7 +1573,7 @@ dialog.addEventListener('input', event => {
     const slider = event.target;
     if (!slider.matches('input[type="range"]')) return;
     const { audioVolume } = slider.dataset;
-    const value = audioVolume ? slider.valueAsNumber : scales[slider.valueAsNumber];
+    const value = slider.valueAsNumber;
     if (audioVolume) {
       settings[audioVolume] = value;
       if (audioVolume === 'musicVolume') audio.syncMusic();
