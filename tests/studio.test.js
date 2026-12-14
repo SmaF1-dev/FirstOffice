@@ -722,12 +722,40 @@ test('Достижения учитывают только совершённы�
   }
 });
 
+test('Достижение за все заказы открывается после сдачи последнего клиентского ТЗ', () => {
+  const last = clientOffers.at(-1);
+  const first = finish(signBrief(pair(), 'fair'));
+  const team = hire({ ...first, office: 1, cash: 2000 }, 'generalist');
+  const beforeLast = clientOffers.slice(0, -1).reduce((studio, { id }) => finish(signBrief(studio, id)), team);
+  assert.deepEqual(beforeLast.contracts.map(contract => contract.id), ['fair', ...clientOffers.slice(0, -1).map(project => project.id)]);
+  assert.ok(beforeLast.contracts.every(contract => contract.result.requiredMet));
+  assert.ok(!studioAwards(beforeLast).includes('all-orders'));
+
+  const declined = declineOrder(beforeLast, last.id);
+  const failed = finish(signBrief(beforeLast, last.id, { deadline: 1, hours: 1 }));
+  assert.equal(failed.contracts.at(-1).result.requiredMet, false);
+  for (const state of [declined, failed]) {
+    assert.deepEqual(offers(state).map(project => project.id), ['demo']);
+    assert.ok(!studioAwards(state).includes('all-orders'));
+  }
+
+  let finalShift = signBrief(beforeLast, last.id);
+  while (finalShift.active.progress.left > 1) finalShift = runStudioShift(finalShift, recommend(finalShift).id);
+  const pending = startStudioShift(finalShift, recommend(finalShift).id, 1000);
+  assert.ok(!studioAwards(pending).includes('all-orders'));
+  const completed = settleStudioShift(pending, 1000 + shiftDuration);
+  assert.deepEqual(offers(completed).map(project => project.id), ['demo']);
+  assert.ok(studioAwards(completed).includes('all-orders'));
+  assert.ok(studioAwards(restoreStudio(JSON.parse(JSON.stringify(completed)))).includes('all-orders'));
+});
+
 test('Коллекция скрывает секретные события и условия закрытых концовок', () => {
-  assert.equal(catalog.size, 23);
-  assert.match(collection({}), /Получено 0 из 23/);
+  assert.equal(catalog.size, 24);
+  assert.match(collection({}), /Получено 0 из 24/);
+  assert.match(collection({}), /Все заказы выполнены/);
   assert.doesNotMatch(collection({}), /Гусь переманил|Выпустить игру самостоятельно/);
   const html = collection({ goose: 1, independent: 2 });
-  assert.match(html, /Получено 2 из 23/);
+  assert.match(html, /Получено 2 из 24/);
   assert.match(html, /Гусь переманил/);
   assert.match(html, /Выпустить игру самостоятельно/);
 });
@@ -736,9 +764,9 @@ test('Секретные достижения за полив, цветение 
   for (const flowerWaterings of [1, 11]) assert.deepEqual(studioAwards({ ...start(), flowerWaterings }), ['water']);
   assert.deepEqual(studioAwards({ ...start(), flowerWaterings: 12 }), ['water', 'bloom']);
   const hidden = collection({ windowViews: 9 });
-  assert.match(hidden, /Получено 0 из 23/);
+  assert.match(hidden, /Получено 0 из 24/);
   assert.doesNotMatch(hidden, /Не забыть полить|Офисный ботаник|А что там на улице/);
   const html = collection({ water: 1, bloom: 2, window: 3, windowViews: 10 });
-  assert.match(html, /Получено 3 из 23/);
+  assert.match(html, /Получено 3 из 24/);
   assert.match(html, /Выглянуть в окно 10 раз/);
 });

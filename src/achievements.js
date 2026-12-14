@@ -1,5 +1,8 @@
 import { eventById } from './studio-events.js';
 import { flowerGrowth } from './studio-campaign.js';
+import { clientOffers } from './studio-projects.js';
+
+const clientOrderIds = ['fair', ...clientOffers.map(project => project.id)];
 
 const groups = [
   ['Развитие студии', [
@@ -7,6 +10,7 @@ const groups = [
     ['analyst', 'Человек с графиками', 'Нанять аналитика.'],
     ['workshop', 'В тесноте, да не в обиде', 'Переехать из гаража в мастерскую.'],
     ['studio', 'Теперь мы компания', 'Переехать из мастерской в студию.'],
+    ['all-orders', 'Все заказы выполнены', 'Сдать все клиентские заказы до начала работы над демо «Островной почты».'],
     ['postal', 'Рабочее время', 'Сделать первый ход в игре на стенде.'],
   ]],
   ['Концовки', [
@@ -42,6 +46,9 @@ export function studioAwards(state) {
   if (state.staff.includes('analyst')) ids.push('analyst');
   if (state.office >= 1) ids.push('workshop');
   if (state.office >= 2) ids.push('studio');
+  if (clientOrderIds.every(id => state.contracts.some(contract => contract.id === id && contract.result?.requiredMet))) {
+    ids.push('all-orders');
+  }
   const event = eventById[state.eventReceipt?.id];
   if (event && !state.eventReceipt.missed && ['jackpot', 'absurd'].includes(event.group)) ids.push(event.id);
   if (state.ending) {

@@ -255,9 +255,10 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await capture('studio-title-mobile');
   await action('achievements');
   await openView('achievements');
-  assert.match(await dialogText(), /Получено 0 из 23/);
+  assert.match(await dialogText(), /Получено 0 из 24/);
+  assert.match(await dialogText(), /Все заказы выполнены/);
   assert.doesNotMatch(await dialogText(), /Гусь переманил/);
-  assert.equal(await evaluate('document.querySelectorAll(".award-card.locked").length'), 23);
+  assert.equal(await evaluate('document.querySelectorAll(".award-card.locked").length'), 24);
   await inDialog('close');
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   for (const pressed of ['false', 'true']) {
