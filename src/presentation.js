@@ -116,7 +116,7 @@ export function present(animated) {
             <p>График показывает пределы одной смены. Дерево решений помогает оценить, хватит ли времени до сдачи.</p>
             <a href="https://github.com/SmaF1-dev/FirstOffice" target="_blank" rel="noopener">
               <img src="./assets/repo.png" alt="QR-код репозитория">
-              <span>GitHub ${icon('diagonal')}<br>SmaF1-dev/FirstOffice</span>
+              <span>GitHub ${icon('diagonal')}</span>
             </a>
           </aside>
         </div>
