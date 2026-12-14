@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { newStudio, projectProgress, signBrief, staffChange, startStudioShift } from '../src/studio-campaign.js';
-import { studioFloor } from '../src/studio-layout.js';
+import { studioFloor, studioSeats } from '../src/studio-layout.js';
 import { availableShiftPlans, shiftResources } from '../src/studio-planning.js';
 
 export async function checkStudioGame({ evaluate, clickAt, send, until, capture, viewport, checkEnding }) {
@@ -1049,6 +1049,42 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.equal((await state()).reports.length, 1);
   assert.equal((await state()).cash, timed.pending.report.cash);
   await until(() => evaluate('document.querySelector("#control button")?.dataset.studio === "shift-result"'), 'итоги после титула');
+
+  const chairShiftEnd = Date.now() + 10_000;
+  await loadFixture({ ...timed, pending: { ...timed.pending, endsAt: chairShiftEnd } }, true);
+  await action('title-continue');
+  await until(() => evaluate('!document.querySelector("#app").inert && !document.querySelector("#flower-pin").hidden'), 'смена со стульями');
+  await evaluate(`window.chairClock = ${chairShiftEnd - 6400}; Date.now = () => window.chairClock; void 0;`);
+  const chairClick = await evaluate(`(() => {
+    const canvas = document.querySelector('#scene');
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    const [sx, sz] = ${JSON.stringify(studioSeats[0])};
+    const zoom = Math.min(width / 12.6, height / 9.8);
+    const x = left + width * .495 + (.83 * sx - .56 * sz) * zoom;
+    const y = top + height * .62 - (-.29 * sx + .854 * .75 - .43 * sz) * zoom;
+    if (document.elementFromPoint(x, y) !== canvas) throw new Error('Стул закрыт интерфейсом');
+    return { x, y };
+  })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, ...chairClick, button: 'left', clickCount: 1 });
+  }
+  await until(() => evaluate('document.querySelector("#scene").dataset.walking === "true"'), 'герой подходит к стулу');
+  await until(() => evaluate('!document.querySelector("#scene").hasAttribute("data-walking")'), 'герой дошёл до стула');
+  const asksForChair = () => evaluate(`(() => {
+    const speech = document.querySelector('#office-speech');
+    return !speech.hidden && speech.textContent === 'Освободишь мой стул, пожалуйста?';
+  })()`);
+  const returnTime = await evaluate(`window.chairClock = ${chairShiftEnd - 500}; performance.now()`);
+  await delay(1000);
+  assert.equal(await asksForChair(), false);
+  await evaluate(`window.chairClock = ${chairShiftEnd + 500}`);
+  await until(async () => (await state()).reportDue, 'смена закончилась, герой ещё на стуле');
+  await until(asksForChair, 'сотрудник попросил освободить стул');
+  assert.ok(await evaluate(`performance.now() - ${returnTime}`) >= 3000);
+  await evaluate('document.querySelector("#scene").focus(); void 0;');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+  await until(async () => !(await asksForChair()), 'герой освободил стул');
 
   await loadFixture({ ...timed, furniture: { 0: { plant0: [-4.17, -.75] } },
     pending: { ...timed.pending, endsAt: Date.now() + 10_000 } }, false);

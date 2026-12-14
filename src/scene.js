@@ -263,12 +263,13 @@ function person(scene, x, y, z, palette, pose = {}) {
 }
 
 const chairBack = .46;
+const chairSeatTop = .75;
 
 function chair(mesh, x, z) {
   mesh.box(x, .12, z, .11, .54, .12, palette.dark);
   mesh.box(x, .075, z, .60, .1, .10, palette.dark);
   mesh.box(x, .075, z, .1, .10, .60, palette.dark);
-  mesh.box(x, .62, z, .57, .13, .52, '#709489');
+  mesh.box(x, chairSeatTop - .13, z, .57, .13, .52, '#709489');
   mesh.box(x, .43, z + .28, .10, .26, .31, palette.dark);
   mesh.box(x, .62, z + chairBack, .52, .53, .09, '#709489');
 }
@@ -656,6 +657,7 @@ export function studioCrewScene(day, state) {
       const start = .12 + index * .047, arrive = scenario === 'meeting' ? .45 : .37 + index * .16;
       const leave = scenario === 'meeting' ? .65 + index * .025 : scenario === 'monitor' ? .62 : .66 + index * .09;
       crew[seat] = { ...member, route: pathMetrics([...exit, ...walk.slice(1)]), angle: facingAt(target, lookAt),
+        approach, approachDistance: pathMetrics(exit).distance,
         start, arrive, leave, finish: Math.min(.95, leave + (arrive - start) * .66) };
       break;
     }
@@ -663,6 +665,13 @@ export function studioCrewScene(day, state) {
   const guest = scenario === 'monitor' ? crew[visiting[0]?.seat] : null;
   if (host && guest?.route.distance) crew[host.seat].guest = guest;
   return { scenario, crew };
+}
+
+function chairIsFree(member, progress) {
+  if (!member.approach || progress === null || progress < member.start || progress >= member.finish) return false;
+  if (progress <= member.leave) return true;
+  const returning = (member.finish - progress) / (member.finish - member.leave);
+  return ease(returning) * member.route.distance > member.approachDistance;
 }
 
 function walkPose(route, progress, time, returning, startAngle, endAngle) {
@@ -1530,6 +1539,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   let started = null;
   let location = 'board';
   let director;
+  let borrowedChair;
+  let chairTimer;
   let visiting = false;
   let directorFrame = 0;
   let openWindow = false;
@@ -1561,10 +1572,30 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     if (element.style.top !== top) element.style.top = top;
   }
 
+  function shiftProgress(now = Date.now()) {
+    const { shiftEndsAt, duration } = settings;
+    return shiftEndsAt > now ? clamp(1 - (shiftEndsAt - now) / duration) : null;
+  }
+
+  function waitForChair() {
+    const chair = borrowedChair;
+    if (chair.waiting) return;
+    chair.waiting = true;
+    chairTimer = setTimeout(() => {
+      chair.speaking = true;
+      invalidate();
+      chairTimer = setTimeout(() => {
+        chair.speaking = false;
+        invalidate();
+      }, 2400);
+    }, 3000);
+  }
+
   function draw(timestamp) {
     if (!settings) return;
+    const now = Date.now();
     const time = settings.shiftEndsAt != null
-      ? Math.max(0, settings.duration - Math.max(0, settings.shiftEndsAt - Date.now()))
+      ? clamp(1 - (settings.shiftEndsAt - now) / settings.duration) * settings.duration
       : started === null ? 0 : Math.max(0, timestamp - started);
     const { width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
@@ -1605,19 +1636,26 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       (title ? .85 : fullStudio ? .92 : 1);
     const center = [width * (title ? (width >= 820 ? .13 : -.065) : fullStudio ? -.045 : -.005),
       height * (title && width < 820 ? -.155 : fullStudio ? -.095 : -.12)];
-    projectFloor = (pixelX, pixelY) => {
+    projectFloor = (pixelX, pixelY, y = 0) => {
       const u = (pixelX - width / 2 - center[0]) / zoom;
-      const v = (height / 2 - center[1] - pixelY) / zoom;
+      const v = (height / 2 - center[1] - pixelY) / zoom - Y[1] * y;
       const determinant = X[0] * Y[2] - X[2] * Y[0];
       return [(u * Y[2] - X[2] * v) / determinant, (X[0] * v - u * Y[0]) / determinant];
     };
     const working = !settings.animated || started === null ? null : Math.min(1, time / settings.duration);
+    const shift = shiftProgress(now);
     const progress = conversation ? null : outcome?.animated ? Math.min(.65, outcome.progress) : working;
     const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
     if (choreography) for (const member of choreography.crew) {
       const current = title ? (settings.animated ? .04 : null) : progress;
-      const pose = studioCrewPose(member, title ? 'title' : choreography.scenario, current, time);
-      poses[member.worker] = pose;
+      if (borrowedChair?.member.worker === member.worker && (borrowedChair.waiting || !chairIsFree(member, shift))) {
+        waitForChair();
+        const { approach, position } = borrowedChair.member;
+        poses[member.worker] = { position: approach, facing: facingAt(approach, position),
+          talking: borrowedChair.speaking };
+      } else if (!settings.animated && chairIsFree(member, shift)) {
+        poses[member.worker] = { position: member.route.path.at(-1), facing: member.angle };
+      } else poses[member.worker] = studioCrewPose(member, title ? 'title' : choreography.scenario, current, time);
     }
     if (progress === null || settings.state?.deskCrew) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
     if (title) poses[2] = { position: [.12, -1.65], facing: .24 };
@@ -1695,15 +1733,17 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       return;
     }
     const staffCount = (state?.workstations ?? expansion + 2) + 1;
+    const chairSpeaker = borrowedChair?.speaking ? borrowedChair.member.worker : undefined;
     const speaker = conversation?.speaker ?? (outcome || exiting ? -1 :
-      poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden));
+      chairSpeaker ?? poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden));
     speech.hidden = speaker < 0;
     if (speaker >= 0) {
       const [x, z] = poses[speaker].position;
       const head = [x, 2.17, z];
       speech.style.left = `${width / 2 + center[0] + dot(head, X) * zoom}px`;
       speech.style.top = `${height / 2 - center[1] - dot(head, Y) * zoom}px`;
-      speech.textContent = conversation?.text ?? shiftLine(settings.state, speaker);
+      speech.textContent = conversation?.text ?? (speaker === chairSpeaker
+        ? 'Освободишь мой стул, пожалуйста?' : shiftLine(settings.state, speaker));
       if (!title) voiceLine(speaker, speech.textContent, Math.max(-.55, Math.min(.55, dot(head, X) / 8)));
       if (conversation) {
         const half = speech.offsetWidth / 2 + 6;
@@ -1764,11 +1804,14 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const geometryChanged = state?.furniture !== previous?.furniture || state?.level !== previous?.level ||
       state?.upgraded !== previous?.upgraded || state?.workstations !== previous?.workstations ||
       !!state?.deskCrew !== !!previous?.deskCrew;
+    const castChanged = state?.deskCrew?.some((worker, seat) => worker?.id !== previous?.deskCrew?.[seat]?.id);
+    const borrowedSeat = borrowedChair?.member.seat;
+    const ownerChanged = borrowedSeat !== undefined && state?.deskCrew?.[borrowedSeat]?.id !== previous?.deskCrew?.[borrowedSeat]?.id;
+    if (geometryChanged || ownerChanged || update.title || update.introScene) standDirector();
     if (geometryChanged) {
       furniture = state?.deskCrew ? studioFurniture(state.level, state.upgraded, state.workstations) : [];
       if (state?.deskCrew && !update.introScene) alignDirector(state);
     }
-    const castChanged = state?.deskCrew?.some((worker, seat) => worker?.id !== previous?.deskCrew?.[seat]?.id);
     if (geometryChanged || castChanged || state?.index !== previous?.index || settings?.title !== update.title) {
       choreography = state?.deskCrew ? studioCrewScene(state.index ?? 1, state) : undefined;
     }
@@ -1777,6 +1820,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     invalidate();
   };
   function stopDirector() {
+    clearTimeout(chairTimer);
+    borrowedChair = undefined;
     jobs.delete(activityFrame);
     activity = undefined;
     jobs.delete(directorFrame);
@@ -1784,6 +1829,13 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     director = undefined;
     visiting = false;
     for (const pin of Object.values(pins)) pin.removeAttribute('aria-busy');
+  }
+  function standDirector() {
+    if (!borrowedChair) return;
+    const { approach } = borrowedChair.member;
+    const facing = director.facing;
+    stopDirector();
+    director = { position: approach, facing };
   }
   function animateEnding(animated, duration, show) {
     jobs.delete(closingFrame);
@@ -1799,6 +1851,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     closingFrame = enqueue(frame);
   }
   refresh.closingShot = (active, animated) => {
+    if (active) standDirector();
     outcome = null;
     animateEnding(active && animated, 4900, progress => {
       closing = active ? progress : null;
@@ -1821,6 +1874,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     invalidate();
   };
   refresh.outcomeShot = (cue, animated) => {
+    standDirector();
     closing = null;
     animateEnding(animated, cue?.kind === 'studio' && cue.confirmed ? 6900 : 3900, progress => {
       outcome = { ...cue, progress, animated };
@@ -1839,6 +1893,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   };
   refresh.invalidate = invalidate;
   refresh.cancelWalk = () => {
+    if (borrowedChair) return;
     const current = director;
     stopDirector();
     director = current && { position: current.position, facing: current.facing };
@@ -1877,13 +1932,13 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     });
   };
   refresh.step = (offset, motion) => {
-    const position = director?.position ?? stationPosition(location);
+    const position = borrowedChair?.member.approach ?? director?.position ?? stationPosition(location);
     refresh.walk(position.map((axis, i) => axis + offset[i]), motion);
   };
   refresh.walk = (destination, motion, arrive = () => {}) => {
     if (!settings?.state?.deskCrew || !destination) return;
     const station = typeof destination === 'string' ? stations[destination] : null;
-    const from = director?.position ?? stationPosition(location);
+    const from = borrowedChair?.member.approach ?? director?.position ?? stationPosition(location);
     const facing = director?.facing ?? stations[location].facing;
     const offset = station ? furnitureOffset(furniture, pinnedFurniture(destination), settings.state.furniture) : null;
     const target = station ? station.position.map((value, i) => value + offset[i]) : destination;
@@ -1935,8 +1990,36 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     directorFrame = enqueue(walk);
   };
   refresh.walkClick = (event, motion) => {
+    if (!projectFloor) return;
     const { left, top } = canvas.getBoundingClientRect();
-    refresh.walk(projectFloor?.(event.clientX - left, event.clientY - top), motion);
+    const pixel = [event.clientX - left, event.clientY - top];
+    const floor = projectFloor(...pixel);
+    const progress = shiftProgress();
+    if (choreography && progress !== null) {
+      const seatTop = projectFloor(...pixel, chairSeatTop);
+      const atOne = projectFloor(...pixel, 1);
+      const member = choreography.crew.find(candidate => {
+        if (!chairIsFree(candidate, progress) || candidate.worker === borrowedChair?.member.worker) return false;
+        const [x, z] = candidate.position;
+        if (Math.abs(seatTop[0] - x) <= .285 && Math.abs(seatTop[1] - z) <= .26) return true;
+        // Intersect the click ray with the rear face of the backrest.
+        const backY = (z + chairBack + .045 - floor[1]) / (atOne[1] - floor[1]);
+        const backX = floor[0] + (atOne[0] - floor[0]) * backY;
+        return backY >= .62 && backY <= 1.15 && Math.abs(backX - x) <= .26;
+      });
+      if (member) {
+        const { shiftEndsAt } = settings;
+        refresh.walk(member.approach, motion, () => {
+          if (director.position !== member.approach || settings.shiftEndsAt !== shiftEndsAt ||
+            choreography?.crew[member.seat] !== member || !chairIsFree(member, shiftProgress())) return;
+          borrowedChair = { member };
+          director = { position: member.position, facing: Math.PI, sitting: true };
+          invalidate();
+        });
+        return;
+      }
+    }
+    refresh.walk(floor, motion);
   };
   refresh.prologue = (thought, motion, showPhase, done) => {
     refresh.position('board');
@@ -1999,6 +2082,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   };
   refresh.jumpOut = arrive => {
     if (settings.state?.deskCrew && lastPoses) {
+      if (borrowedChair) {
+        standDirector();
+        lastPoses[2] = director;
+      }
       const runners = studioExitRoutes(settings.state, lastPoses);
       const runTime = Math.max(900, ...runners.map(({ route }) => route.distance * 215));
       // Launch in a tight wave so silhouettes stay distinct in the narrow opening.

@@ -1482,7 +1482,11 @@ function tickShift() {
     if (!view) renderHelper();
   }
   const next = settleStudioShift(studio, now);
-  if (next === studio) { playCrewWork(now); return; }
+  if (next === studio) {
+    playCrewWork(now);
+    if (!motion()) office.invalidate();
+    return;
+  }
   office.cancelWalk();
   const newFurniture = next.office !== studio.office || next.bench !== studio.bench || next.extraDesk !== studio.extraDesk;
   clearInterval(shiftClock);
