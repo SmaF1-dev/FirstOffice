@@ -1,7 +1,7 @@
 import { controlExample } from './studio-campaign.js';
 import { icon } from './icons.js';
 import { controlView, money, mountPlot, number, outcomeText } from './studio-analysis.js';
-import { liveDemoMarkup, mountLiveDemo } from './presentation-demo.js';
+import { liveDemoMarkup, mountLiveDemo, mountCoverOffice } from './presentation-demo.js';
 
 function demoResult({ brief, route, result }) {
   const rows = route.map(({ action, child }, index) => {
@@ -53,6 +53,7 @@ export function present(animated, onClose) {
           Создать 3D-игру, где игрок планирует смены и сравнивает результат с расчётом алгоритмов.
           <p class="origin-note">От производства ламп к разработке игр. Сохранили оптимизацию распределения ресурсов, заменив изделия игровыми блоками, а ресурсы — часами команды.</p>
         </div>
+        <div class="cover-office" aria-hidden="true"><canvas></canvas><div class="office-speech" hidden></div></div>
       </article>
       <article class="project-team" hidden>
         <h2>Команда проекта</h2>
@@ -99,7 +100,6 @@ export function present(animated, onClose) {
             <label>Момент найма <select name="strategy">${strategies.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
             <label>Блоки <select name="required">${[3, 4, 5, 6].map(value => `<option${value === 6 ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
             <label>Часов за смену <select name="hours">${[3, 4, 5, 6, 7, 8].map(value => `<option${value === 6 ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
-            <div><button type="submit">Рассчитать</button><button type="reset">Сброс</button></div>
           </form>
           <section aria-live="polite" data-demo-result></section>
         </div>
@@ -113,18 +113,28 @@ export function present(animated, onClose) {
       <article class="reflection" hidden>
         <h2>Сложности, решения и обратная связь</h2>
         <div class="reflection-grid">
-          <section>
-            <h3>Планирование</h3>
-            <p>Симплекс оптимизирует смену. Беллман учитывает срок, кассу и приёмку всего заказа.</p>
-            <h3>Сохранение прогресса</h3>
-            <p>Расчёт сохраняется до анимации, поэтому перезагрузка не приводит к повторной выплате.</p>
-            <figure><img src="./assets/presentation-plan.webp" alt="Окно выбора плана смены"><figcaption>Планирование смены</figcaption></figure>
-          </section>
-          <section>
+          <div class="reflection-challenges">
+            <section>
+              <div><h3>Планирование</h3>
+              <p>Симплекс оптимизирует смену. Беллман учитывает срок, кассу и приёмку всего заказа.</p></div>
+              <figure><img src="./assets/presentation-plan.webp" alt="График симплекс-метода из игры"></figure>
+            </section>
+            <section>
+              <div><h3>Сохранение прогресса</h3>
+              <p>Расчёт сохраняется до анимации, поэтому перезагрузка не приводит к повторной выплате.</p></div>
+              <figure><img src="./assets/presentation-office.webp" alt="Игровая сцена во время смены с её текущим прогрессом"></figure>
+            </section>
+          </div>
+          <section class="reflection-feedback">
             <h3>Личная обратная связь</h3>
-            <p>Формат проекта позволил попробовать себя в разработке игр и лучше понять применение алгоритмов на практике.</p>
-            <p>Хотелось бы заранее знать сроки, критерии и порядок оценивания.</p>
-            <figure><img src="./assets/presentation-office.webp" alt="Игровой офис с сотрудниками"><figcaption>Развитая студия</figcaption></figure>
+            <div class="feedback-item">${icon('game')}<p>Нам понравился формат проекта. Было интересно попробовать себя в разработке игр.</p></div>
+            <div class="feedback-item">${icon('chart')}<p>Работа над игрой помогла нам лучше понять, как применять алгоритмы на практике.</p></div>
+            <p class="feedback-intro">На будущее нам хотелось бы получить</p>
+            <ul>
+              <li>${icon('history')} <span>более чёткие сроки</span></li>
+              <li>${icon('check')} <span>заранее знать, за что начисляются баллы</span></li>
+              <li>${icon('book')} <span>как проходит оценивание.</span></li>
+            </ul>
           </section>
         </div>
       </article>
@@ -167,18 +177,22 @@ export function present(animated, onClose) {
     const data = new FormData(form);
     find('[data-demo-result]').innerHTML = demoResult(controlExample(data.get('strategy'), Number(data.get('hours')), Number(data.get('required'))));
   };
-  form.onsubmit = event => { event.preventDefault(); runDemo(); };
-  form.onreset = () => setTimeout(runDemo, 0);
+  form.onsubmit = event => event.preventDefault();
+  form.addEventListener('change', runDemo);
   runDemo();
   const plotContainer = find('.plot');
   const plotSlide = plotContainer.closest('article');
   const liveSlide = find('.gameplay-slide');
-  let index = 0, plot, live;
+  let index = 0, plot, live, coverOffice;
   function show(n) {
     if (!slides[n]) return;
     index = n;
     slides.forEach((slide, i) => { slide.hidden = i !== n; });
     slides[n].scrollTop = 0;
+    if (n === 0) {
+      coverOffice ??= mountCoverOffice(find('.cover-office'), animated);
+      coverOffice.start();
+    } else coverOffice?.stop();
     if (slides[n] === liveSlide) {
       live ??= mountLiveDemo(find('.live-demo'), animated);
       live.start();
@@ -229,6 +243,7 @@ export function present(animated, onClose) {
     if (!wasFullscreen && document.fullscreenElement) document.exitFullscreen();
     plot?.dispose();
     live?.dispose();
+    coverOffice?.dispose();
     deck.remove();
     onClose?.();
   };

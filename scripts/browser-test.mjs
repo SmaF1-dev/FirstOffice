@@ -155,14 +155,16 @@ try {
   await evaluate(`(() => {
     const form = document.querySelector('#defense form');
     form.elements.strategy.value = 'early';
-    form.querySelector('button[type="submit"]').focus();
+    form.elements.strategy.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ', windowsVirtualKeyCode: 32 });
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  await until(() => evaluate('document.querySelector("[data-demo-result]").innerText.includes("Проверено 6 из 6")'), 'расчёт с клавиатуры');
+  await until(() => evaluate('document.querySelector("[data-demo-result]").innerText.includes("Проверено 6 из 6")'), 'автоматический расчёт');
   await capture('presentation-calculation');
-  await clickAt('#defense .demo [type="reset"]');
-  await until(() => evaluate('document.querySelector("[data-demo-result]").innerText.includes("Проверено 3 из 6")'), 'сброс демонстрации');
+  await evaluate(`(() => {
+    const select = document.querySelector('#defense select[name="strategy"]');
+    select.value = 'base';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await until(() => evaluate('document.querySelector("[data-demo-result]").innerText.includes("Проверено 3 из 6")'), 'повторный расчёт');
   await clickAt('#defense [data-next]');
   assert.equal(await evaluate('document.querySelector("#defense nav output").value'), '5 из 7');
   assert.equal(await evaluate('document.querySelector("#defense video")'), null);
@@ -177,7 +179,7 @@ try {
   await clickAt('#defense [data-next]');
   assert.equal(await evaluate('document.querySelector("#defense nav output").value'), '7 из 7');
   assert.equal(await evaluate('localStorage.getItem("first-office-studio-v1")'), saved);
-  console.log('Презентация: расчёт с клавиатуры, сброс и неизменность сохранения проверены.');
+  console.log('Презентация: автоматический расчёт и неизменность сохранения проверены.');
 
   for (const asset of ['src/scene.js', 'src/style.css', 'assets/paper.png', 'assets/rubik.ttf']) {
     assert.ok(paths.has(base + asset), asset);

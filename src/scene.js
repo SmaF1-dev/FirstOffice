@@ -1698,7 +1698,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const title = settings.title;
     const fullStudio = !title && expansion === 2 && !!settings.state?.deskCrew;
     const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35)) *
-      (title ? .85 : fullStudio ? .92 : 1);
+      (title ? .85 : fullStudio ? .92 : 1) * (settings.zoomScale ?? 1);
     const center = [width * (title ? (width >= 820 ? .13 : -.065) : fullStudio ? -.045 : -.005),
       height * (title && width < 820 ? -.155 : fullStudio ? -.095 : -.12)];
     projectFloor = (pixelX, pixelY, y = 0) => {

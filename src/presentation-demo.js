@@ -5,6 +5,22 @@ import { resolveHero } from './studio-hero.js';
 import { studioWorker } from './studio-projects.js';
 import { icon } from './icons.js';
 
+export function mountCoverOffice(container, animated) {
+  const office = makeOffice(container.querySelector('canvas'), {}, container.querySelector('.office-speech'));
+  const studio = newStudio('lera', 16);
+  const state = {
+    level: 3, workstations: 4, market: 'home', upgraded: true, equipment: { id: 'bench', ready: 0 },
+    deskCrew: ['dev', 'qa', 'generalist', 'senior'].map(id => studioWorker(studio, id)),
+  };
+  const render = motion => office({ scenario: 'studio', director: resolveHero('lera'), state,
+    title: true, animated: motion, duration: 10000, zoomScale: .9 });
+  return {
+    start: () => render(animated && !matchMedia('(prefers-reduced-motion: reduce)').matches),
+    stop: () => render(false),
+    dispose: () => office.dispose(),
+  };
+}
+
 export const demoSteps = [
   ['book', 'Условия заказа', 'Объём, срок и оплата', 4000],
   ['board', 'План смены', 'Часы команды', 4000],
@@ -51,21 +67,32 @@ export function mountLiveDemo(container, animated) {
   }
 
   function sceneState(index) {
-    const release = index === 5;
+    const level = index === 0 ? 1 : index < 3 ? 2 : 3;
+    const staff = [
+      ['dev', 'qa'], ['dev', 'qa', 'qa-extra'], ['dev', 'qa', 'qa-extra'],
+      ['dev', 'qa', 'qa-extra', 'analyst'], ['dev', 'qa', 'qa-extra', 'analyst'],
+      ['dev', 'qa', 'senior', 'generalist'],
+    ][index];
+    const upgraded = index >= 3;
     return {
-      level: release ? 3 : 2, workstations: release ? 4 : 3,
-      deskCrew: crew(release ? ['dev', 'qa', 'senior', 'generalist'] : ['dev', 'qa', 'qa-extra']),
-      market: 'home', index: index === 4 ? 1 : 2, upgraded: release,
-      equipment: release ? { id: 'bench', ready: 0 } : null,
+      level, workstations: level + 1, deskCrew: crew(staff),
+      market: level === 1 ? 'garage' : 'home', index: [1, 1, 2, 3, 1, 2][index], upgraded,
+      equipment: upgraded ? { id: 'bench', ready: 0 } : null,
     };
   }
 
   function refreshScene(index, animate) {
     office.say(null);
     office.closingShot(false);
-    office({ scenario: 'studio', director: hero, state: sceneState(index), animated: animate,
+    office({ scenario: 'studio', director: hero, state: sceneState(index), animated: animate, zoomScale: .84,
       duration: demoSteps[index][3], ...(animate ? { shiftEndsAt: Date.now() + demoSteps[index][3] } : {}) });
     office.position('board');
+    if (index < 4) {
+      const destinations = ['laptop', 'team', 'monitor', 'archive'];
+      office.walk(destinations[index], animate, () => {
+        if (animate && index === 1) office.say(['qa', 'Теперь успеем проверить больше блоков.']);
+      });
+    }
     if (index === 5) {
       office.outcomeShot({ kind: 'studio', confirmed: true }, animate);
       office.say(['dev', '«Островная почта» вышла!']);
@@ -79,17 +106,17 @@ export function mountLiveDemo(container, animated) {
     panel.classList.toggle('live-panel-wide', index === 2 || index === 3);
     switch (index) {
       case 0:
-        panel.innerHTML = `<h3>Игра для ярмарки</h3><p>${brief.required} блоков за ${brief.deadline} смены</p>
+        panel.innerHTML = `<small>Гараж · первый заказ</small><h3>Игра для ярмарки</h3><p>${brief.required} блоков за ${brief.deadline} смены</p>
           <p>2 ч разработки и 1 ч тестирования на блок. Приёмка — 1 ч.</p><b>${money(brief.payment)} за заказ</b>`;
         break;
       case 1:
-        panel.innerHTML = `<h3>План смены</h3><p>Нанимаем второго тестировщика.</p>
+        panel.innerHTML = `<small>Мастерская · расширение команды</small><h3>План смены</h3><p>Нанимаем второго тестировщика.</p>
           <div class="live-plan"><b>${number(first.dev)} блока</b> разработать<br><b>${number(first.qa)} блока</b> протестировать</div>`;
         break;
       case 2: {
         const template = document.createElement('template');
         template.innerHTML = controlView('early');
-        panel.innerHTML = '<h3>Симплекс-метод</h3><p>Оптимальный выпуск за первую смену.</p>';
+        panel.innerHTML = '<small>Мастерская · анализ у монитора</small><h3>Симплекс-метод</h3><p>Оптимальный выпуск за первую смену.</p>';
         const canvas = template.content.querySelector('canvas');
         panel.append(canvas);
         plot = mountPlot(canvas, animate);
@@ -97,9 +124,9 @@ export function mountLiveDemo(container, animated) {
       }
       case 3: {
         const alternative = example.node.branches.find(branch => branch.action && branch.value !== example.node.value);
-        panel.innerHTML = `<h3>Метод Беллмана</h3><p>Прогноз при раннем найме.</p>
+        panel.innerHTML = `<small>Студия · работа с аналитиком</small><h3>Метод Беллмана</h3><p>Прогноз исходного заказа при раннем найме.</p>
           <div class="live-route"><div>Старт<br><b>${money(1250)}</b></div>
-          ${route.map(({child}, i) => `${icon('arrow')}<div>Смена ${i + 1}<br><b>${number(child.state.qa)} из ${brief.required}</b><br>${money(child.state.cash)}</div>`).join('')}</div>
+          ${route.map(({child}, i) => `${icon('arrow')}<div>Смена&nbsp;${i + 1}<br><b>${number(child.state.qa)} из ${brief.required}</b><br>${money(child.state.cash)}</div>`).join('')}</div>
           ${alternative ? `<div class="live-route live-alternative"><div>${alternative.action.title}<br><b>${alternative.value.ready} из ${brief.required}</b> · ${money(alternative.value.cash)}</div></div>` : ''}
           <p>К сроку проверено ${result.ready} из ${brief.required}.</p>`;
         break;
