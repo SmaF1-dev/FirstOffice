@@ -95,7 +95,7 @@ function chime() {
   setTimeout(() => audio.close(), 650);
 }
 
-export function makeAwards(earned, persist, motion) {
+export function makeAwards(earned, persist, motion, soundEnabled) {
   const queue = [];
   let deferred = false;
   const toast = document.createElement('aside');
@@ -108,7 +108,9 @@ export function makeAwards(earned, persist, motion) {
     const [, title, detail] = catalog.get(queue.shift());
     toast.innerHTML = `${cup}<div><small>Достижение получено</small><strong>${title}</strong>${detail}</div>`;
     (document.querySelector('dialog[open]') ?? document.body).append(toast);
-    try { chime(); } catch { /* Sound is optional. */ }
+    if (soundEnabled()) {
+      try { chime(); } catch { /* Sound is optional. */ }
+    }
     const fade = motion() ? 300 : 0;
     const frames = [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }];
     if (fade) toast.animate(frames, fade);

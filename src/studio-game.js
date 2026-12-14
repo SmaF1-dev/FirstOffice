@@ -18,6 +18,7 @@ import { eventById } from './studio-events.js';
 import { guideStep, guideSteps, tutorialAction, tutorialHint } from './studio-guide.js';
 import { newPostalGame, postalAnalysis, postalHeight, postalMoves, postalStage, postalTile, postalWidth, restartPostalGame, sailPostalGame } from './studio-postal.js';
 import { canPlaceFurniture, dragFurniture, studioFloor, studioFurniture } from './studio-layout.js';
+import { makeStudioAudio } from './studio-audio.js';
 
 const $ = selector => document.querySelector(selector);
 const app = $('#app');
@@ -25,9 +26,20 @@ const dialog = $('#dialog');
 const key = 'first-office-studio-v1';
 const preferenceKey = 'first-office-options-v1';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const settings = { motion: !reducedMotion.matches, ...read(preferenceKey) };
+const settings = { motion: !reducedMotion.matches, music: true, clickSounds: true, ...read(preferenceKey) };
+const audio = makeStudioAudio(settings);
 const scaleControl = document.createElement('label');
 scaleControl.className = 'studio-scale';
+const interfaceControls = document.createElement('div');
+interfaceControls.className = 'studio-interface-controls';
+const audioControls = document.createElement('div');
+audioControls.className = 'studio-audio-controls';
+audioControls.setAttribute('role', 'group');
+audioControls.setAttribute('aria-label', 'Звук');
+audioControls.innerHTML = `<button type="button" class="icon-button" data-studio="music" aria-pressed="${settings.music}"
+  aria-label="Фоновая музыка" title="Фоновая музыка">${icon('music', 17)}</button>
+  <button type="button" class="icon-button" data-studio="click-sounds" aria-pressed="${settings.clickSounds}"
+  aria-label="Звуки кликов" title="Звуки кликов">${icon('speaker', 17)}</button>`;
 const scales = [70, 85, 100, 110];
 scaleControl.innerHTML = 'Масштаб <input type="range" min="0" max="3" step="1" aria-label="Масштаб игры">';
 const scaleInput = scaleControl.querySelector('input');
@@ -45,7 +57,7 @@ scaleInput.addEventListener('change', () => {
 });
 const motion = () => settings.motion && !reducedMotion.matches;
 const awardKey = 'first-office-achievements-v1';
-const awards = makeAwards({ ...read(awardKey) }, value => write(awardKey, value), motion);
+const awards = makeAwards({ ...read(awardKey) }, value => write(awardKey, value), motion, () => settings.clickSounds);
 let studio = restoreStudio(read(key));
 let title = true;
 let transitioning = false;
@@ -234,6 +246,7 @@ function renderTitle() {
     ? primary('Продолжить', 'title-continue') + button('Новая игра', 'title-new')
     : primary('Начать игру', 'title-new')) + button(cup + 'Достижения', 'achievements')
     + button('Презентация', 'presentation') + motionButton();
+  $('#studio-title-actions').append(audioControls);
   office({ scenario: 'studio', director: resolveHero('lera'), state: demoScene,
     title: true, animated: motion(), duration: shiftDuration });
 }
@@ -378,7 +391,8 @@ function renderOffice() {
   const restartControl = studio?.ending ? toolbar('В главное меню', 'ending-menu') : studio ? toolbar('Начать заново', 'restart') : '';
   $('#footer').innerHTML = `${restartControl}
     ${motionButton()}`;
-  $('#footer').prepend(scaleControl);
+  interfaceControls.append(scaleControl, audioControls);
+  $('#footer').prepend(interfaceControls);
   office({ scenario: 'studio', director: person(), state: sceneState, introScene: opening?.scene, introSpeech: opening?.speech, introTempo,
     shiftEndsAt: studio?.pending?.endsAt,
     animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
@@ -1298,6 +1312,15 @@ function restart({ toMenu = false } = {}) {
 }
 
 document.addEventListener('click', event => {
+  if (!event.isTrusted || event.target.closest('#defense')) return;
+  const control = event.target.closest('button:not(:disabled), a[href], summary, input:not(:disabled), select:not(:disabled), #scene');
+  const action = control?.dataset.studio;
+  if (action === 'music' || action === 'click-sounds') return;
+  if (action !== 'presentation') audio.syncMusic();
+  if (control) audio.playClick();
+}, { capture: true });
+
+document.addEventListener('click', event => {
   const trigger = event.target.closest('button[data-studio]');
   if (!trigger || trigger.hidden || trigger.disabled || app.inert || transitioning) return;
   const { studio: action, value } = trigger.dataset;
@@ -1330,7 +1353,7 @@ function handleAction(action, value) {
       requestAnimationFrame(() => requestAnimationFrame(restart));
       return;
     case 'achievements': open('achievements'); return;
-    case 'presentation': present(motion()); return;
+    case 'presentation': audio.pauseMusic(); present(motion()); return;
     case 'title-continue': resumeCampaign(); return;
     case 'office-activity': officeActivity(value); return;
     case 'ending': case 'restart':
@@ -1441,6 +1464,15 @@ function handleAction(action, value) {
       renderDialog();
       return;
     case 'close': close(); return;
+    case 'music': case 'click-sounds': {
+      const setting = action === 'music' ? 'music' : 'clickSounds';
+      settings[setting] = !settings[setting];
+      write(preferenceKey, settings);
+      audioControls.querySelector(`[data-studio="${action}"]`).setAttribute('aria-pressed', settings[setting]);
+      audio.syncMusic();
+      audio.playClick();
+      return;
+    }
     case 'motion':
       settings.motion = !settings.motion; write(preferenceKey, settings);
       if (!motion()) office.cancelWalk();

@@ -6,7 +6,7 @@ await copyFile('index.html', 'dist/index.html');
 for (const name of await readdir('src')) {
   if (/^[a-z\d-]+\.(js|css)$/.test(name)) await copyFile(`src/${name}`, `dist/src/${name}`);
 }
-for (const name of ['paper.png', 'rubik.ttf', 'rubik-ofl.txt', 'garage-purchase.png',
+for (const name of ['paper.png', 'rubik.ttf', 'rubik-ofl.txt', 'garage-purchase.png', 'zephiramusic-lo-fi-opener-598428.mp3',
   'gameplay.mp4', 'gameplay.webm', 'studio-cover.webp', 'repo.png',
   'team-savenok.webp', 'team-smetanin.webp', 'team-lyutyy.webp', 'team-trikula.webp']) {
   await copyFile(`assets/${name}`, `dist/assets/${name}`);

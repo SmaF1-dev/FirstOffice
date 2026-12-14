@@ -441,7 +441,7 @@
 #studio-title h1 { font-size: clamp(2.5rem, 1.5rem + 4.65vw, 6.4rem); letter-spacing: -.045em; }
 #studio-title p { max-width: 32ch; font-size: var(--studio-card); line-height: 1.45; text-wrap: pretty; }
 #studio-title-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: .6rem; }
-#studio-title-actions button { min-height: 2.875rem; }
+#studio-title-actions > button { min-height: 2.875rem; }
 #studio-title-actions .primary { font-size: var(--studio-title-action); }
 #studio-cover { position: absolute; z-index: 8; inset: 0; background: #e2e8d8; pointer-events: none; }
 .studio-title-leaving #studio-title { opacity: 0; transition: opacity 240ms ease-out; }
@@ -585,8 +585,19 @@
 }
 .studio-office-hud #control { grid-column: 2; grid-row: 1; pointer-events: auto; }
 .studio-office-hud #footer { grid-column: 1 / -1; justify-self: end; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
+.studio-interface-controls, .studio-audio-controls { display: inline-flex; align-items: center; gap: .45rem; }
 .studio-scale { display: inline-flex; align-items: center; gap: .45rem; color: var(--studio-muted); font-size: .8125rem; }
 .studio-scale input { width: 5rem; margin: 0; accent-color: var(--green); cursor: pointer; }
+.studio-audio-controls button {
+  position: relative; min-width: 2.25rem; min-height: 2.25rem; padding: 0;
+  background: #e5eee2; color: var(--green); border-color: #b7cdb9;
+}
+.studio-audio-controls button:hover { background: #d7e8d8; }
+.studio-audio-controls button[aria-pressed="false"] { background: #fbfaf1f5; color: var(--studio-muted); border-color: #dfe4d8; }
+.studio-audio-controls button[aria-pressed="false"]::after {
+  content: ""; position: absolute; width: 1.15rem; height: 2px; background: currentColor;
+  border-radius: 2px; transform: rotate(-45deg);
+}
 .studio-office-hud :is(#office-caption, #metrics):empty { display: none; }
 .studio-office-hud #metrics { grid-template-columns: minmax(0, max-content); }
 .studio-office-hud #metrics :is(small, strong) { white-space: normal; }
