@@ -563,7 +563,62 @@ export function crewPose(worker, progress, time, shift = 0, route = crewPaths[wo
     stride: Math.sin(time / 53) * .8 };
 }
 
+const officeShiftLines = [
+  ['Черновик готов, глянете?', 'Проверю цифры перед отправкой.', 'Давайте сверим с заказом.'],
+  ['Смета сходится до рубля.', '', 'Что у нас горит?', '', 'Клиент ждёт смету к вечеру.'],
+  ['', 'В отчёте не сходятся часы.', 'Сверим с табелем.', 'Табель уже в общей папке.'],
+  ['Нашёл свежие правки клиента.', 'Начну с первого пункта.', 'Берём только срочное.'],
+  ['Уточню адрес доставки.', '', 'Куда везём заказ?', '', 'На складе уже ждут.'],
+  ['', 'Заказчик просит ещё копию.', 'Отправим вместе со счётом.', 'Счёт уже на подписи.'],
+];
+
+const studioShiftLines = {
+  dev: [
+    'Сборка прошла со второго раза.',
+    'Игрок застревал у двери.',
+    'Убрал рывок при развороте.',
+    'Физика съела ящик.',
+    'Исправил загрузку старых сохранений.',
+    'Вынес настройки в меню.',
+  ],
+  qa: [
+    'Повторю на чистом сохранении.',
+    'После паузы игра вылетает.',
+    'Проверю управление с геймпада.',
+    'На узком экране кнопка пропала.',
+    'Баг повторяется через раз.',
+    'Прогоню первый уровень ещё раз.',
+  ],
+  analysis: [
+    'Игроки пропускают подсказку.',
+    'До финала доходят немногие.',
+    'На втором уровне все сворачивают.',
+    'Сравню отзывы до патча.',
+    'Проверю, где бросают обучение.',
+    'Сколько игроков вернулось после демо?',
+  ],
+  shared: [
+    'У меню пропал звук.',
+    'Этот спрайт теряется на фоне.',
+    'Подсказку лучше показать раньше.',
+    'Сниму гифку для страницы игры.',
+    'Подправлю иконку сохранения.',
+    'На скриншоте виден курсор.',
+  ],
+};
+
 const studioCrewSeats = [0, 1, 3, 4];
+
+function shiftLine(state, speaker) {
+  const shift = state?.index ?? 0;
+  const seat = studioCrewSeats.indexOf(speaker);
+  const member = state?.deskCrew?.[seat];
+  if (!member) return officeShiftLines[shift % officeShiftLines.length][speaker];
+
+  const lines = studioShiftLines[member.skill] ?? studioShiftLines.shared;
+  const meeting = Math.floor(Math.max(0, shift - 1) / 3);
+  return lines[(meeting + seat) % lines.length];
+}
 const turnToward = (from, to, amount) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * amount;
 const facingAt = ([x, z], [a, b]) => Math.atan2(a - x, b - z);
 
@@ -1529,12 +1584,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       const head = [x, 2.17, z];
       speech.style.left = `${width / 2 + center[0] + dot(head, X) * zoom}px`;
       speech.style.top = `${height / 2 - center[1] - dot(head, Y) * zoom}px`;
-      const lines = [
-        ['Первая задача готова!', 'Проверю перед сдачей.', 'Сверим план.', 'Собрал материалы.'],
-        ['Нашёл, что поправить.', 'Сверяю часы.', 'Посмотри на этот вариант.', 'Готово.', 'Заберу эту задачу.'],
-        ['Закончил работу.', 'Тестирование завершено!', 'Можно отправлять.', 'Отправляю заказ.', 'Сохраняю отчёт.'],
-      ];
-      speech.textContent = conversation?.text ?? lines[(settings.state?.index ?? 0) % 3][speaker];
+      speech.textContent = conversation?.text ?? shiftLine(settings.state, speaker);
       if (!title) voiceLine(speaker, speech.textContent, Math.max(-.55, Math.min(.55, dot(head, X) / 8)));
       if (conversation) {
         const half = speech.offsetWidth / 2 + 6;
