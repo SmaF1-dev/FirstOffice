@@ -69,11 +69,14 @@ let postalReview;
 let layoutDraft;
 let furnitureDrag;
 let choice;
-let timer;
 let shiftClock;
 let shiftSound;
 let introStep = 0;
-const introSoundTimers = [];
+let introElapsed = 0;
+let introFrame;
+let introFrameTime;
+let introBeat = 0;
+let introDissolve;
 let returningFocus;
 let analytics = {};
 let archive = {};
@@ -200,6 +203,12 @@ const intro = [
   { scene: 'depart', label: 'За ключами', duration: 2440, announcement: '{name} выходит из дома с конвертом.' },
   { scene: 'purchase', label: 'Покупка гаража', duration: 2650, announcement: 'Гараж куплен, ключ получен.' },
 ];
+let introDuration = 0;
+for (const shot of intro) {
+  shot.start = introDuration;
+  introDuration += shot.duration * introTempo;
+}
+const introMoment = () => (introElapsed - intro[introStep].start) / introTempo;
 
 function read(name) {
   try { return JSON.parse(localStorage.getItem(name)); } catch { return null; }
@@ -424,7 +433,6 @@ function renderOffice() {
     <strong>${deliveredBlocks(active.brief, active.progress.dev, active.progress.qa)} из ${target(active.brief)} готово</strong></div></article>` : '';
   const caption = $('#office-outcome');
   caption.innerHTML = opening?.caption ?? '';
-  app.toggleAttribute('data-purchase-ready', purchaseReady);
   if (opening?.scene === 'purchase') {
     caption.innerHTML = `<figure class="studio-purchase"><figcaption><strong>Гараж куплен.</strong> На запуск студии осталось ${money(studio.cash)}.</figcaption></figure>`;
     if (purchaseReady) caption.querySelector('figure').prepend(purchaseArt);
@@ -437,7 +445,9 @@ function renderOffice() {
     : (!opening && nextAction()[1] === 'orders' ? '' : primary(...nextAction())) + (opening && !motion() && opening.scene !== 'purchase' ? button('Пропустить вступление', 'skip-intro') : '');
   const restartControl = studio?.ending ? toolbar('В главное меню', 'main-menu') : studio ? toolbar('Начать заново', 'restart') : '';
   $('#footer').innerHTML = restartControl + settingsButton();
-  office({ scenario: 'studio', director: person(), state: sceneState, introScene: opening?.scene, introSpeech: opening?.speech, introTempo,
+  const introOffset = ['forum', 'purchase'].includes(opening?.scene) ? intro[introStep - 1].duration : 0;
+  office({ scenario: 'studio', director: person(), state: sceneState, introScene: opening?.scene, introSpeech: opening?.speech,
+    introMoment, introOffset,
     shiftEndsAt: studio?.pending?.endsAt,
     animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
   updateShiftDisplay(Date.now());
@@ -599,75 +609,122 @@ function resumeGuide() {
 
 function playIntro() {
   introStep = Math.min(intro.length - 1, Math.max(0, Math.trunc(Number(studio.introStep) || 0)));
+  introElapsed = intro[introStep].start;
+  introBeat = 0;
   if (!purchaseArt.src) {
     purchaseArt.src = new URL('../assets/garage-purchase.png', import.meta.url).href;
     void purchaseArt.decode().then(() => {
       purchaseReady = true;
       if (!title && studio?.phase === 'intro' && intro[introStep].scene === 'purchase') {
-        const focused = document.activeElement?.closest('#control');
-        renderOffice();
-        if (focused && !transitioning) focusOffice();
+        $('#office-outcome figure')?.prepend(purchaseArt);
       }
     }, () => {});
   }
   renderIntro();
-  playIntroSounds();
+  syncIntroMotion();
+  if (!motion()) void audio.play(introSounds[intro[introStep].scene].still);
 }
 
-function stopIntroSounds() {
-  for (const id of introSoundTimers) clearTimeout(id);
-  introSoundTimers.length = 0;
+function stopIntroClock() {
+  cancelAnimationFrame(introFrame);
+  introFrame = introFrameTime = undefined;
 }
 
-function playIntroSounds() {
-  stopIntroSounds();
-  const { still, beats } = introSounds[intro[introStep].scene];
-  if (!motion()) { void audio.play(still); return; }
-  for (const [at, cue, options = {}] of beats) {
-    const play = () => {
-      if (typeof cue === 'number') playFootstep(cue, options.pan, options.strength);
-      else void audio.play(cue, options);
-    };
-    if (!at) play();
-    else introSoundTimers.push(setTimeout(() => { if (motion()) play(); }, at * introTempo));
+function tickIntro(now) {
+  introElapsed += Math.min(250, now - (introFrameTime ?? now));
+  introFrameTime = now;
+  if (introElapsed >= introDuration) {
+    dissolveIntroFrame();
+    finishIntro();
+    return;
   }
+  const next = intro[introStep + 1];
+  if (next && introElapsed >= next.start) {
+    if (next.scene === 'dream' || next.scene === 'wake') dissolveIntroFrame();
+    swapIntro();
+  }
+  const { beats } = introSounds[intro[introStep].scene];
+  while (introBeat < beats.length && beats[introBeat][0] <= introMoment()) {
+    const [, cue, options = {}] = beats[introBeat++];
+    if (typeof cue === 'number') playFootstep(cue, options.pan, options.strength);
+    else void audio.play(cue, options);
+  }
+  introFrame = requestAnimationFrame(tickIntro);
+}
+
+function syncIntroMotion() {
+  stopIntroClock();
+  if (motion()) introFrame = requestAnimationFrame(tickIntro);
+  else introDissolve?.cancel();
+}
+
+document.addEventListener('visibilitychange', () => { introFrameTime = undefined; });
+
+function dissolveIntroFrame() {
+  introDissolve?.cancel();
+  const source = $('#scene');
+  const previous = document.createElement('div');
+  previous.className = 'studio-intro-frame';
+  previous.setAttribute('aria-hidden', 'true');
+  const snapshot = document.createElement('canvas');
+  snapshot.width = source.width;
+  snapshot.height = source.height;
+  snapshot.getContext('2d').drawImage(source, 0, 0);
+  previous.append(snapshot);
+
+  const caption = $('#office-outcome');
+  source.after(previous);
+  if (caption.firstElementChild) {
+    const copy = caption.cloneNode(true);
+    copy.removeAttribute('id');
+    const frame = source.getBoundingClientRect();
+    const bounds = caption.getBoundingClientRect();
+    const style = getComputedStyle(caption);
+    Object.assign(copy.style, {
+      inset: 'auto', top: `${bounds.top - frame.top}px`, left: `${bounds.left - frame.left}px`,
+      width: `${bounds.width}px`, height: `${bounds.height}px`, margin: '0',
+      padding: style.padding, overflow: 'hidden', background: style.background, boxShadow: style.boxShadow,
+    });
+    previous.append(copy);
+    copy.scrollTop = caption.scrollTop;
+  }
+  const animation = previous.animate([{ opacity: 1 }, { opacity: 0 }],
+    { duration: 720, easing: 'ease-in-out', fill: 'both' });
+  introDissolve = animation;
+  const release = () => {
+    previous.remove();
+    if (introDissolve === animation) introDissolve = undefined;
+  };
+  void animation.finished.then(release, release);
 }
 
 function renderIntro() {
-  clearTimeout(timer);
+  const focused = document.activeElement?.closest('#control');
   const opening = intro[introStep];
   audio.setMusicLevel(opening.speech ? .24 : .37);
   renderOffice();
   announce(opening.announcement?.replace('{name}', () => person().name) ?? opening.speech ?? (opening.scene === 'forum' ? 'На форуме игроки обсуждают «Островную почту».' : opening.label));
-  if (!transitioning) $('#control button').focus({ preventScroll: true });
-  if (motion()) timer = setTimeout(advanceIntro, opening.duration * introTempo);
+  if (focused && !transitioning) focusOffice();
 }
 
 function advanceIntro() {
-  if (title || transitioning || studio?.phase !== 'intro') return;
-  if (!motion() || intro[introStep + 1]?.scene === 'forum') return swapIntro();
-  transitioning = true;
-  app.inert = true;
-  fadeThrough($('#studio-cover'), true, swapIntro, () => {
-    transitioning = false;
-    app.inert = false;
-    if (studio.phase === 'intro') $('#control button').focus({ preventScroll: true });
-    else focusOffice();
-  }, 1100);
+  if (title || transitioning || studio?.phase !== 'intro' || motion()) return;
+  if (introStep + 1 >= intro.length) return finishIntro();
+  introElapsed = intro[introStep + 1].start;
+  swapIntro();
+  void audio.play(introSounds[intro[introStep].scene].still);
 }
 
 function swapIntro() {
-  if (introStep + 1 >= intro.length) return finishIntro();
   introStep += 1;
+  introBeat = 0;
   save({ ...studio, introStep });
   renderIntro();
-  playIntroSounds();
 }
 
 function finishIntro() {
   if (title || studio?.phase !== 'intro') return;
-  clearTimeout(timer);
-  stopIntroSounds();
+  stopIntroClock();
   audio.setMusicLevel(1);
   const { introStep: previousStep, ...campaign } = studio;
   save({ ...campaign, phase: 'office' });
@@ -1467,7 +1524,8 @@ function showEnding() {
 
 function returnToMenu() {
   close();
-  stopIntroSounds();
+  stopIntroClock();
+  introDissolve?.cancel();
   clearInterval(shiftClock);
   const reset = () => {
     audio.setMusicLevel(1);
@@ -1659,12 +1717,15 @@ function handleAction(action, value) {
     case 'motion':
       settings.motion = !settings.motion; write(preferenceKey, settings);
       if (!motion()) office.cancelWalk();
-      if (!title && studio?.phase === 'intro') renderIntro();
+      if (!title && studio?.phase === 'intro') { renderIntro(); syncIntroMotion(); }
       else renderOffice();
       updateSettingToggle(action, motion());
       return;
     case 'intro-next': advanceIntro(); return;
-    case 'skip-intro': finishIntro(); return;
+    case 'skip-intro':
+      if (motion() && !title && studio?.phase === 'intro') dissolveIntroFrame();
+      finishIntro();
+      return;
     case 'select-project':
       if (view !== 'orders' || !orderCatalog(studio).some(({ project }) => project.id === value)) return;
       orderOrigin = { id: value, index: orderCards().findIndex(card => card.dataset.value === value),
@@ -1869,7 +1930,7 @@ dialog.addEventListener('pointercancel', () => {
 });
 reducedMotion.addEventListener('change', () => {
   if (!motion()) office.cancelWalk();
-  if (!title && studio?.phase === 'intro') renderIntro();
+  if (!title && studio?.phase === 'intro') { renderIntro(); syncIntroMotion(); }
   else renderOffice();
 });
 renderTitle();

@@ -104,6 +104,17 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     await introScene('bed');
     await until(() => evaluate('!document.querySelector("#app").inert'), 'переход во вступление');
     if (fullIntro) {
+      await evaluate(`(() => {
+        const app = document.querySelector('#app');
+        const cover = document.querySelector('#studio-cover');
+        const office = document.querySelector('#office');
+        window.introTransitions = [];
+        const observer = new MutationObserver(() => {
+          window.introTransitions.push([app.dataset.introScene, !!office.querySelector('.studio-intro-frame'), cover.hidden, app.inert]);
+          if (!app.dataset.introScene) observer.disconnect();
+        });
+        observer.observe(app, { attributeFilter: ['data-intro-scene'] });
+      })()`);
       await capture('studio-bedroom');
       await introScene('dream');
       const dreamStarted = performance.now();
@@ -137,6 +148,12 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       await capture('studio-garage-purchase-mobile');
       await viewport(1280, 720);
       await until(async () => (await state()).phase === 'office', 'переход в гараж после покупки');
+      assert.deepEqual(await evaluate('window.introTransitions'), [
+        ['dream', true, true, false], ['forum', false, true, false], ['wake', true, true, false],
+        ['savings', false, true, false], ['depart', false, true, false], ['purchase', false, true, false],
+        ['', true, true, false],
+      ]);
+      await until(() => evaluate('!document.querySelector(".studio-intro-frame")'), 'предыдущий кадр освобождён');
     } else {
       await action('skip-intro');
     }

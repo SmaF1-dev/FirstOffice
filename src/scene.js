@@ -1429,12 +1429,15 @@ function introBedroom(director, scene, time) {
     mesh.box(2.79, .835, drawerZ - .11, .16, .01, .10, '#9ab686');
   }
   if (atDesk) {
-    const across = clamp(time / 740), approach = clamp((time - 740) / 380);
+    const across = ease(clamp(time / 760)), approach = ease(clamp((time - 740) / 380));
     const x = -.45 + 3.23 * across;
     const z = 1.13 - .63 * across - 1.22 * approach;
+    const acrossFacing = Math.atan2(3.23, -.63);
+    const facing = acrossFacing * ease(clamp(time / 200)) +
+      (Math.PI - acrossFacing) * ease(clamp((time - 580) / 260));
     person(mesh, x, .025, z, director, {
-      facing: time < 740 ? Math.atan2(3.23, -.63) : Math.PI,
-      stride: approach < 1 ? Math.sin(time / 48) * .68 : 0, reaching: hasSavings ? 0 : drawer * .37,
+      facing, stride: Math.sin(time / 48) * .68 * ease(clamp(time / 160)) * (1 - approach),
+      reaching: hasSavings ? 0 : drawer * .37,
       carrying: hasSavings && 'savings',
     });
     return { mesh, floorFaces };
@@ -1573,14 +1576,15 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     if (settings.introScene) {
       voiceLine();
       speech.hidden = true;
-      if (settings.introScene === 'purchase') return;
       const dreaming = ['dream', 'forum'].includes(settings.introScene);
-      const { introScene, director } = settings;
+      const { introScene, director, introMoment, introOffset } = settings;
+      const buying = introScene === 'purchase';
       const still = introScene === 'savings' ? 1990 : introScene === 'depart' ? 1230 : bedMotionTime + 120;
-      const moment = settings.animated ? time / settings.introTempo : still;
-      const scene = dreaming ? introDream(settings.director, moment)
-        : introBedroom(director, introScene, moment);
-      const focus = introScene === 'savings' ? ease(clamp((moment - 740) / 620)) : 0;
+      const moment = buying ? introOffset : (settings.animated ? introMoment() : still) + introOffset;
+      const scene = dreaming ? introDream(director, moment)
+        : introBedroom(director, buying ? 'depart' : introScene, moment);
+      const focus = introScene === 'savings' ? ease(clamp((moment - 740) / 620))
+        : introScene === 'depart' ? 1 - ease(clamp(moment / 1000)) : 0;
       const drawer = [2.78, .95, -1.32];
       const zoom = Math.min(width / (dreaming ? 27.1 : 11.1), height / (dreaming ? 18.9 : 9.2)) * (1 + .28 * focus);
       const lowerBedroom = dreaming ? 0 : Math.min(48, height * .068) * (1 - focus);
