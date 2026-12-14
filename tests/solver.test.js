@@ -27,6 +27,11 @@ for (const [strategy, qa, ready, payment, cash] of [
     assert.deepEqual(output.shifts.map(shift => shift.constraints.length), [9, 9]);
     assert.ok(output.shifts.every(shift => shift.constraints.every(row => row.passed)));
     assert.ok(output.checks.shiftLimits && output.checks.acceptanceRule && output.checks.deadline && output.checks.solvent);
+    const [deadline, acceptance, solvency] = output.contractConstraints;
+    assert.deepEqual(deadline, { id: 10, actual: 2, limit: 2, passed: true });
+    assert.deepEqual(acceptance, { id: 11, shifts: [{ shift: 2, ready, minimum: 1, passed: true }] });
+    assert.equal(solvency.shifts[0].available, 1250);
+    assert.ok(solvency.shifts.every(shift => shift.available >= shift.minimum && shift.passed));
     assert.ok(output.elapsedMs >= 0);
     assert.ok(output.iterations.simplexIterations > 0);
     assert.ok(output.iterations.bellmanTransitions > 0);

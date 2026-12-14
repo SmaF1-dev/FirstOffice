@@ -55,7 +55,7 @@ function measureBellman(forecast) {
   return { bellmanStates: visited.size, bellmanTransitions: transitions };
 }
 
-function shiftResult(branch, index) {
+function shiftResult(branch, index, cashBeforeUsd) {
   const { action, outcome } = branch;
   const constraints = action.model.limits.map(({ a, max, title }, row) => {
     const actual = a[0] * action.dev + a[1] * action.qa;
@@ -73,6 +73,7 @@ function shiftResult(branch, index) {
     reservedAcceptanceHours: action.model.reviewHours,
     wagesUsd: action.wages,
     rentUsd: action.rent,
+    cashBeforeUsd,
     cashUsd: outcome.state.cash,
     constraints,
   };
@@ -83,14 +84,24 @@ function solve(input) {
   const start = performance.now();
   const forecast = controlExample(input.strategy, input.hours, input.required, iterations);
   const elapsedMs = Number((performance.now() - start).toFixed(3));
-  const shifts = forecast.route.map(shiftResult);
+  const shifts = forecast.route.map((branch, index, route) =>
+    shiftResult(branch, index, route[index - 1]?.outcome.state.cash ?? forecast.node.state.cash));
   const { result, brief } = forecast;
+  const deadline = { id: 10, actual: shifts.length, limit: brief.deadline, passed: shifts.length <= brief.deadline };
+  const acceptance = { id: 11, shifts: shifts.filter(shift => shift.acceptance).map(({ shift, totalTested }) => {
+    const ready = Math.floor(totalTested + tolerance);
+    const minimum = shift === brief.deadline ? 1 : brief.required;
+    return { shift, ready, minimum, passed: ready >= minimum && (shift === brief.deadline || brief.clientDeadline) };
+  }) };
+  const solvency = { id: 12, shifts: shifts.map(({ shift, wagesUsd, rentUsd, cashBeforeUsd }) => {
+    const minimum = wagesUsd + rentUsd;
+    return { shift, available: cashBeforeUsd, minimum, passed: cashBeforeUsd >= minimum };
+  }), passed: !result.broke };
   const checks = {
     shiftLimits: shifts.every(shift => shift.constraints.every(row => row.passed)),
-    deadline: shifts.length <= brief.deadline,
-    acceptanceRule: shifts.every(({ shift, acceptance, totalTested }) =>
-      !acceptance || Math.floor(totalTested + tolerance) >= (shift === brief.deadline ? 1 : brief.required)),
-    solvent: !result.broke,
+    deadline: deadline.passed,
+    acceptanceRule: acceptance.shifts.every(shift => shift.passed),
+    solvent: solvency.passed,
     requiredMet: result.requiredMet,
   };
   return {
@@ -106,6 +117,7 @@ function solve(input) {
     paymentUsd: result.payment,
     shifts,
     checks,
+    contractConstraints: [deadline, acceptance, solvency],
     elapsedMs,
     iterations: { ...iterations, ...measureBellman(forecast) },
   };
