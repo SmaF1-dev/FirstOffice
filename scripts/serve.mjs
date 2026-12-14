@@ -21,7 +21,8 @@ createServer(async (req, res) => {
     const path = decodeURIComponent(url.pathname.slice(base.length)) || 'index.html';
     const file = resolve(root, path);
     const video = path === 'assets/gameplay.mp4' || path === 'assets/gameplay.webm';
-    const audio = path === 'assets/zephiramusic-lo-fi-opener-598428.mp3' || /^assets\/dustyroom\/DM-CGS-\d{2}\.wav$/.test(path);
+    const audio = path === 'assets/zephiramusic-lo-fi-opener-598428.mp3' ||
+      /^assets\/dustyroom\/((DM-CGS-\d{2}|watering|shift-report)\.wav|concrete-footsteps\.mp3)$/.test(path);
     if (!(allowed.test(path) || video || audio || path === 'assets/dustyroom/license.pdf' ||
         path === 'assets/studio-cover.webp') || !file.startsWith(root + sep)) {
       res.writeHead(404).end();

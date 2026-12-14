@@ -4,10 +4,21 @@ const cues = {
   confirm: ['31', .08, 2],
   notice: ['41', .085, 2],
   shiftStart: ['22', .075, 2],
-  shiftReport: ['02', .09, 2],
+  shiftReport: ['shift-report.wav', .09, 3],
   award: ['26', .10, 3],
   release: ['26', .12, 4],
   delayed: ['47', .095, 4],
+  typing: ['20', .052, 0, 'work'],
+  deskTap: ['34', .036, 0, 'work'],
+  footstep: ['concrete-footsteps.mp3', .525, 0, 'steps'],
+  jump: ['30', .075, 0, 'jump'],
+  eventRoll: ['04', .22, 3],
+  water: ['watering.wav', .25, 2],
+  bed: ['24', .032, 1],
+  dream: ['23', .055, 1],
+  drawer: ['39', .065, 1],
+  paper: ['19', .12, 1],
+  door: ['21', .055, 1],
 };
 
 export function makeStudioAudio(settings) {
@@ -21,8 +32,8 @@ export function makeStudioAudio(settings) {
   let musicTarget;
   let context;
   let effects;
-  let current;
-  let pending;
+  const playing = new Map();
+  const pending = new Map();
   const samples = new Map();
 
   function syncMusic() {
@@ -57,7 +68,8 @@ export function makeStudioAudio(settings) {
 
   function sample(id) {
     if (!samples.has(id)) {
-      const url = new URL(`../assets/dustyroom/DM-CGS-${id}.wav`, import.meta.url);
+      const file = /^\d{2}$/.test(id) ? `DM-CGS-${id}.wav` : id;
+      const url = new URL(`../assets/dustyroom/${file}`, import.meta.url);
       const data = fetch(url).then(response => {
         if (!response.ok) throw new Error('Sound unavailable');
         return response.arrayBuffer();
@@ -89,33 +101,44 @@ export function makeStudioAudio(settings) {
     } catch { /* Audio availability depends on the browser. */ }
   }
 
-  async function play(name) {
-    if (!settings.clickSounds || !settings.clickVolume || !context) return;
-    const [id, volume, priority] = cues[name];
+  async function play(name, { pan = 0, rate = 1, strength = 1, voice, offset = 0, duration } = {}) {
+    if (!settings.clickSounds || !settings.clickVolume || !context || document.hidden) return;
+    const [id, volume, priority, channel = 'foreground'] = cues[name];
+    const lane = voice ?? channel;
     const now = performance.now();
+    const current = playing.get(lane);
     if (current && now < current.until && current.priority > priority) return;
-    if (pending && now - pending.time < 250 && pending.priority > priority) return;
+    const waiting = pending.get(lane);
+    if (waiting && now - waiting.time < 250 && waiting.priority > priority) return;
     const cue = { time: now, priority };
-    pending = cue;
+    pending.set(lane, cue);
     const buffer = await sample(id);
-    if (pending !== cue) return;
-    pending = undefined;
-    if (!buffer || performance.now() - now > 250 ||
+    if (pending.get(lane) !== cue) return;
+    pending.delete(lane);
+    if (!buffer || document.hidden || performance.now() - now > (name === 'eventRoll' ? 100 : 250) ||
         !settings.clickSounds || !settings.clickVolume || context.state !== 'running') return;
 
-    current?.source.stop();
+    playing.get(lane)?.source.stop();
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = buffer;
-    gain.gain.value = volume;
-    source.connect(gain).connect(effects);
-    current = { source, priority, until: performance.now() + buffer.duration * 1000 };
+    source.playbackRate.value = rate;
+    gain.gain.value = volume * strength;
+    const panner = pan ? context.createStereoPanner?.() : undefined;
+    if (panner) {
+      panner.pan.value = pan;
+      gain.connect(panner).connect(effects);
+    } else gain.connect(effects);
+    source.connect(gain);
+    const length = duration ?? buffer.duration - offset;
+    playing.set(lane, { source, priority, until: performance.now() + length / rate * 1000 });
     source.onended = () => {
       source.disconnect();
       gain.disconnect();
-      if (current?.source === source) current = undefined;
+      panner?.disconnect();
+      if (playing.get(lane)?.source === source) playing.delete(lane);
     };
-    source.start();
+    source.start(0, offset, length);
   }
 
   return { syncMusic, setMusicLevel, syncEffects, unlockEffects, play };

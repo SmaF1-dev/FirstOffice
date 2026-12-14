@@ -509,10 +509,10 @@
 .studio-event-die svg:nth-child(5) { --die-face: rotateX(90deg); }
 .studio-event-die svg:nth-child(6) { --die-face: rotateX(-90deg); }
 .studio-dialog:not(.no-motion) .studio-event-reveal .studio-event-die {
-  animation: studio-die-toss 780ms ease-out both;
+  animation: studio-die-toss 780ms ease-out 150ms both;
 }
 .studio-dialog:not(.no-motion) .studio-event-reveal .studio-event-die > span {
-  animation: studio-die-roll 780ms ease-out both;
+  animation: studio-die-roll 780ms ease-out 150ms both;
 }
 @keyframes studio-die-toss {
   0% { translate: -1.7rem .45rem; }

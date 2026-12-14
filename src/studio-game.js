@@ -71,7 +71,9 @@ let furnitureDrag;
 let choice;
 let timer;
 let shiftClock;
+let shiftSound;
 let introStep = 0;
+const introSoundTimers = [];
 let returningFocus;
 let analytics = {};
 let archive = {};
@@ -121,7 +123,11 @@ helper.className = 'studio-helper';
 helper.setAttribute('aria-label', 'ИИ-помощник');
 app.append(helper);
 const arrangePins = studioPinLayout(app, pins, () => office.invalidate());
-const office = makeOffice($('#scene'), pins, $('#office-speech'), { arrangePins });
+const footstepOffsets = [.008, .356, .706, 1.076];
+const playFootstep = (step, pan, strength) => {
+  void audio.play('footstep', { pan, strength, offset: footstepOffsets[step % footstepOffsets.length], duration: .165 });
+};
+const office = makeOffice($('#scene'), pins, $('#office-speech'), { arrangePins, onFootstep: playFootstep });
 const playEnding = makeEndingPlayer(office, {
   variant: 'studio',
   onStart: () => audio.setMusicLevel(.45),
@@ -146,6 +152,33 @@ const expense = value => `<span class="studio-expense">${money(value)}</span>`;
 const changeCash = value => `<span class="${value < 0 ? 'studio-expense' : value > 0 ? 'studio-income' : ''}">${signed(value)}</span>`;
 const escapeText = text => text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const introTempo = 2;
+const introSounds = {
+  bed: { still: 'bed', beats: [[120, 'bed']] },
+  dream: {
+    still: 'dream',
+    beats: [
+      [140, 'dream'],
+      [540, 'typing', { pan: -.55, strength: .8 }],
+      [630, 'deskTap', { pan: -.55, strength: .7 }],
+      [900, 0, { pan: -.1, strength: .55 }],
+      [1070, 1, { pan: .05, strength: .55 }],
+      [1460, 'dialogue', { pan: .45, strength: .55, rate: 1.15 }],
+      [1830, 'paper', { pan: .55, strength: .65 }],
+      [2300, 'typing', { pan: -.35, strength: .7, rate: .9 }],
+      [2385, 'deskTap', { pan: -.35, strength: .65 }],
+      [2490, 'typing', { pan: -.35, strength: .65, rate: 1.05 }],
+      [2950, 'dialogue', { pan: .45, strength: .5, rate: 1.12 }],
+      [3380, 2, { pan: .3, strength: .5 }],
+      [3550, 3, { pan: .15, strength: .5 }],
+      [3790, 'paper', { pan: .5, strength: .55 }],
+    ],
+  },
+  forum: { still: 'typing', beats: [[0, 'typing'], [115, 'deskTap'], [245, 'typing']] },
+  wake: { still: 'dialogue', beats: [[160, 'bed'], [1690, 'dialogue']] },
+  savings: { still: 'paper', beats: [[85, 0], [350, 1], [630, 2], [915, 3], [1120, 'drawer'], [1530, 'paper'], [2040, 'drawer']] },
+  depart: { still: 'door', beats: [[140, 0], [420, 1], [710, 2], [890, 'door'], [1220, 3], [1480, 4], [1760, 5], [2080, 'door']] },
+  purchase: { still: 'confirm', beats: [[0, 'confirm']] },
+};
 const purchaseArt = new Image(1536, 1024);
 purchaseArt.alt = 'Перед дверью гаража хозяин передаёт ключ в обмен на конверт с накоплениями.';
 const intro = [
@@ -561,12 +594,32 @@ function playIntro() {
     }, () => {});
   }
   renderIntro();
+  playIntroSounds();
+}
+
+function stopIntroSounds() {
+  for (const id of introSoundTimers) clearTimeout(id);
+  introSoundTimers.length = 0;
+}
+
+function playIntroSounds() {
+  stopIntroSounds();
+  const { still, beats } = introSounds[intro[introStep].scene];
+  if (!motion()) { void audio.play(still); return; }
+  for (const [at, cue, options = {}] of beats) {
+    const play = () => {
+      if (typeof cue === 'number') playFootstep(cue, options.pan, options.strength);
+      else void audio.play(cue, options);
+    };
+    if (!at) play();
+    else introSoundTimers.push(setTimeout(() => { if (motion()) play(); }, at * introTempo));
+  }
 }
 
 function renderIntro() {
   clearTimeout(timer);
   const opening = intro[introStep];
-  audio.setMusicLevel(opening.speech ? .45 : .65);
+  audio.setMusicLevel(opening.speech ? .24 : .37);
   renderOffice();
   announce(opening.announcement?.replace('{name}', () => person().name) ?? opening.speech ?? (opening.scene === 'forum' ? 'На форуме игроки обсуждают «Островную почту».' : opening.label));
   if (!transitioning) $('#control button').focus({ preventScroll: true });
@@ -590,13 +643,14 @@ function swapIntro() {
   if (introStep + 1 >= intro.length) return finishIntro();
   introStep += 1;
   save({ ...studio, introStep });
-  void audio.play(intro[introStep].scene === 'purchase' ? 'confirm' : 'dialogue');
   renderIntro();
+  playIntroSounds();
 }
 
 function finishIntro() {
   if (title || studio?.phase !== 'intro') return;
   clearTimeout(timer);
+  stopIntroSounds();
   audio.setMusicLevel(1);
   const { introStep: previousStep, ...campaign } = studio;
   save({ ...campaign, phase: 'office' });
@@ -1297,7 +1351,9 @@ function officeActivity(kind) {
       awards.recordWindowView();
       announce('Герой выглянул в окно.');
     }
-  }, () => announce('Подойти к этому месту сейчас не получается.'));
+  }, () => announce('Подойти к этому месту сейчас не получается.'), () => {
+    if (kind === 'flower' && studio.pending === pending && Date.now() < pending.endsAt) void audio.play('water');
+  });
 }
 
 function completeShift(next) {
@@ -1306,6 +1362,19 @@ function completeShift(next) {
   save(tutorialAction(next, next.active?.brief.id === 'fair' && next.active.progress.left === 1 ? 'last-shift' : ''));
   if (first) notice = 'first';
   else if (arrivals) notice = 'orders';
+}
+
+function playCrewWork(now) {
+  const { endsAt } = studio.pending;
+  if (shiftSound?.endsAt !== endsAt) shiftSound = { endsAt, next: now + 800, beat: 0 };
+  if (now < shiftSound.next) return;
+  const seats = studio.seats.flatMap((id, seat) => id ? [seat] : []);
+  const beat = shiftSound.beat++;
+  const secondTap = beat % 2;
+  shiftSound.next = now + (secondTap ? 1550 + (beat % 5) * 170 : 180);
+  if (!seats.length) return;
+  const seat = seats[Math.floor(beat / 2) % seats.length];
+  void audio.play(secondTap ? 'deskTap' : 'typing', { pan: [-.58, -.2, .24, .58][seat], rate: .82 + seat * .075 });
 }
 
 function tickShift() {
@@ -1319,7 +1388,7 @@ function tickShift() {
     if (!view) renderHelper();
   }
   const next = settleStudioShift(studio, now);
-  if (next === studio) return;
+  if (next === studio) { playCrewWork(now); return; }
   office.cancelWalk();
   const newFurniture = next.office !== studio.office || next.bench !== studio.bench;
   clearInterval(shiftClock);
@@ -1355,6 +1424,7 @@ function showEnding() {
 
 function returnToMenu() {
   close();
+  stopIntroSounds();
   clearInterval(shiftClock);
   const reset = () => {
     audio.setMusicLevel(1);
@@ -1368,10 +1438,14 @@ function returnToMenu() {
   if (!motion() || studio.phase === 'intro') return reset();
   app.inert = true;
   $('#office').classList.add('restarting');
-  office.jumpOut(reset);
+  office.jumpOut(reset, worker => {
+    void audio.play('jump', {
+      voice: `jump-${worker}`, pan: -.42, rate: .94 + worker * .04, strength: worker === 2 ? 1 : .58,
+    });
+  });
 }
 
-const actionsWithSound = new Set(['intro-next', 'skip-intro', 'sign', 'staff-commit', 'invest', 'run', 'shift-result', 'replay']);
+const actionsWithSound = new Set(['intro-next', 'skip-intro', 'sign', 'staff-commit', 'invest', 'run', 'shift-result', 'replay', 'activate-event']);
 
 function showPresentation() {
   audio.setMusicLevel(.4);
@@ -1408,10 +1482,11 @@ $('#office').addEventListener('click', event => {
 });
 
 $('#office').addEventListener('keydown', event => {
-  if (title || studio?.phase !== 'office' || !event.target.matches('#scene')) return;
+  if (title || app.inert || studio?.phase !== 'office' || !event.target.matches('#scene')) return;
   const offset = { ArrowLeft: [-.45, .2], ArrowRight: [.45, -.2], ArrowUp: [-.16, -.45], ArrowDown: [.16, .45] }[event.key];
   if (!offset) return;
   event.preventDefault();
+  if (event.isTrusted) audio.unlockEffects();
   office.step(offset, motion());
 });
 
@@ -1501,6 +1576,7 @@ function handleAction(action, value) {
       return;
     case 'activate-event':
       if (view !== 'event' || !studio.signal) return;
+      void audio.play('eventRoll');
       save(activateEvent(studio));
       dismissEventToast();
       if (!motion()) { renderOffice(); renderDialog(); return; }
@@ -1510,7 +1586,7 @@ function handleAction(action, value) {
         if (view !== 'event' || !dialog.open) return;
         renderDialog();
         dialog.querySelector('#dialog-title').focus({ preventScroll: true });
-      }, 820);
+      }, 960);
       renderDialog(false);
       dialog.querySelector('#dialog-title').focus({ preventScroll: true });
       return;

@@ -1340,7 +1340,7 @@ function introDream(director, time) {
   return { mesh, floorFaces };
 }
 
-export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins } = {}) {
+export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
     const replacement = canvas.cloneNode();
@@ -1372,6 +1372,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   let roomCache;
   let activity;
   let activityFrame;
+  let crewFootstep = -1;
   const pinnedFurniture = id => ({ monitor: 'desk0', rearrange: 'sofa', 'event-toast': 'laptop' })[id] ?? id;
   function place(element, x, y) {
     const left = `${x}px`, top = `${y}px`;
@@ -1461,6 +1462,16 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       [0, 1, 3, 4].forEach((worker, seat) => { if (!settings.state.deskCrew[seat]) poses[worker].hidden = true; });
     } else if (settings.state?.staffCount !== undefined) {
       [0, 1, 3, 4].slice(settings.state.staffCount).forEach(worker => { poses[worker].hidden = true; });
+    }
+    if (onFootstep && settings.shiftEndsAt > Date.now() && working !== null && !canvas.hasAttribute('data-walking')) {
+      const step = Math.floor(time / 330);
+      if (step > crewFootstep) {
+        const walker = poses.find((pose, worker) => worker !== 2 && !pose.hidden && Math.abs(pose.stride ?? 0) > .48);
+        if (walker) {
+          crewFootstep = step;
+          onFootstep(step, Math.max(-.65, Math.min(.65, walker.position[0] / 6)), .55);
+        }
+      }
     }
     if (exiting) for (const [worker, pose] of exiting) poses[worker] = pose;
     lastPoses = poses;
@@ -1566,6 +1577,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   }
   const refresh = update => {
     if (settings?.introScene !== update.introScene) started = null;
+    if (settings?.shiftEndsAt !== update.shiftEndsAt) crewFootstep = -1;
     const state = update.state;
     const previous = settings?.state;
     const geometryChanged = state?.furniture !== previous?.furniture || state?.level !== previous?.level ||
@@ -1650,7 +1662,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     director = current && { position: current.position, facing: current.facing };
     invalidate();
   };
-  refresh.interact = (kind, motion, done, unreachable) => {
+  refresh.interact = (kind, motion, done, unreachable, onActivity) => {
     const station = stations[kind];
     const { level, upgraded, furniture: positions } = settings.state;
     const target = officeActivityPoint(level, upgraded, positions, kind);
@@ -1658,14 +1670,19 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     refresh.walk(target, motion, () => {
       if (Math.hypot(director.position[0] - target[0], director.position[1] - target[1]) > .12) return unreachable();
       director.facing = station.facing;
-      if (!motion) { done(); return; }
+      if (!motion) { onActivity?.(); done(); return; }
       const effect = { kind, progress: 0 };
       activity = effect;
       let start;
+      let sounded = false;
       let complete = false;
       function perform(time) {
         start ??= time;
         effect.progress = clamp((time - start) / (kind === 'flower' ? 1110 : 1510));
+        if (effect.progress >= .3 && !sounded) {
+          sounded = true;
+          onActivity?.();
+        }
         if (effect.progress >= .73 && !complete) {
           complete = true;
           done();
@@ -1702,21 +1719,33 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       invalidate();
       arrive();
     };
-    if (!motion || !journey) return end();
+    if (!journey) return end();
+    if (!motion) {
+      onFootstep?.(0);
+      return end();
+    }
     canvas.dataset.walking = 'true';
     const duration = Math.max(220, Math.min(2100, journey * 155));
     let start;
+    let lastStep = -1;
     function walk(time) {
       start ??= time;
-      let distance = (time - start) / duration * journey;
+      const elapsed = time - start;
+      let distance = elapsed / duration * journey;
       if (distance >= journey) return end();
+      // Play at each peak of the walking stride.
+      const step = Math.floor(elapsed / (55 * Math.PI));
+      if (step > lastStep) {
+        lastStep = step;
+        onFootstep?.(step);
+      }
       const leg = segments.find(segment => {
         if (distance <= segment.length) return true;
         distance -= segment.length;
         return false;
       });
       director = { position: [leg.from[0] + leg.dx * distance / leg.length, leg.from[1] + leg.dz * distance / leg.length],
-        facing: Math.atan2(leg.dx, leg.dz), stride: Math.sin((time - start) / 55) * .68 };
+        facing: Math.atan2(leg.dx, leg.dz), stride: Math.cos(elapsed / 55) * .68 };
       invalidate();
       directorFrame = enqueue(walk);
     }
@@ -1785,7 +1814,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     directorFrame = enqueue(walk);
     return true;
   };
-  refresh.jumpOut = arrive => {
+  refresh.jumpOut = (arrive, onJump) => {
     if (settings.state?.deskCrew && lastPoses) {
       const runners = studioExitRoutes(settings.state, lastPoses);
       const runTime = Math.max(900, ...runners.map(({ route }) => route.distance * 215));
@@ -1794,11 +1823,17 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       stopDirector();
       openWindow = true;
       let start;
+      let previousElapsed = 0;
       function escape(time) {
         start ??= time;
         const elapsed = time - start;
         if (elapsed >= runTime + 680 + (runners.length - 1) * stagger) { arrive(); return; }
-        exiting = runners.map((runner, i) => [runner.worker, exitPose(runner, elapsed, runTime + i * stagger)]);
+        exiting = runners.map((runner, i) => {
+          const takeoffTime = runTime + i * stagger;
+          if (previousElapsed < takeoffTime && elapsed >= takeoffTime) onJump?.(runner.worker);
+          return [runner.worker, exitPose(runner, elapsed, takeoffTime)];
+        });
+        previousElapsed = elapsed;
         invalidate();
         directorFrame = enqueue(escape);
       }
@@ -1818,6 +1853,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const runTime = 800;
     const jumpTime = 520;
     let departure;
+    let jumped = false;
     function run(time) {
       departure ??= time;
       const elapsed = time - departure;
@@ -1834,6 +1870,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       } else {
         const progress = (elapsed - runTime) / jumpTime;
         if (progress >= 1) { arrive(); return; }
+        if (!jumped) {
+          jumped = true;
+          onJump?.(2);
+        }
         director = windowJumpPose(progress);
       }
       invalidate();
