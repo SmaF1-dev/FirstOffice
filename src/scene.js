@@ -390,8 +390,8 @@ function pathMetrics(path) {
   return { path, lengths, distance: lengths.reduce((sum, length) => sum + length, 0) };
 }
 
-export function officeObstacles(variant, level, { studioCampaign = false, bench = false, positions, ignore } = {}) {
-  if (studioCampaign) return furnitureObstacles(studioFurniture(level, bench), positions, ignore);
+export function officeObstacles(variant, level, { studioCampaign = false, bench = false, positions, ignore, workstations } = {}) {
+  if (studioCampaign) return furnitureObstacles(studioFurniture(level, bench, workstations), positions, ignore);
   const count = level >= 3 ? 4 : level >= 2 ? 3 : 2;
   return [
     ...desks.slice(0, count).map(([x, z]) => [x, z, 1.85, .98]),
@@ -435,9 +435,9 @@ function nearestStudioPosition(level, point, obstacles) {
   return nearest;
 }
 
-export function officeActivityPoint(level, bench, positions, kind) {
+export function officeActivityPoint(level, bench, positions, kind, workstations) {
   const station = stations[kind];
-  const obstacles = officeObstacles('studio', level, { studioCampaign: true, bench, positions });
+  const obstacles = officeObstacles('studio', level, { studioCampaign: true, bench, positions, workstations });
   const clear = studioWalkable(level, obstacles);
   if (kind === 'window-view') {
     const [x, z] = station.position;
@@ -450,8 +450,8 @@ export function officeActivityPoint(level, bench, positions, kind) {
   return Math.hypot(candidate[0] - station.position[0], candidate[1] - station.position[1]) <= .52 ? candidate : null;
 }
 
-export function studioWalkRoute(level, origin, destination, bench = false, positions, ignore) {
-  const obstacles = officeObstacles('studio', level, { studioCampaign: true, bench, positions, ignore });
+export function studioWalkRoute(level, origin, destination, bench = false, positions, ignore, workstations) {
+  const obstacles = officeObstacles('studio', level, { studioCampaign: true, bench, positions, ignore, workstations });
   return walkAround(level, origin, destination, obstacles);
 }
 
@@ -503,8 +503,8 @@ function walkAround(level, origin, destination, obstacles) {
 }
 
 export function studioExitRoutes(state, poses) {
-  const { level, upgraded, furniture: positions, deskCrew } = state;
-  const items = studioFurniture(level, upgraded);
+  const { level, upgraded, furniture: positions, deskCrew, workstations } = state;
+  const items = studioFurniture(level, upgraded, workstations);
   const workers = [2, ...studioCrewSeats.filter((_, seat) => deskCrew[seat])];
   return workers.map((worker, index) => {
     const pose = poses[worker];
@@ -607,7 +607,7 @@ const studioShiftLines = {
   ],
 };
 
-const studioCrewSeats = [0, 1, 3, 4];
+const studioCrewSeats = [0, 1, 3, 4, 5];
 
 function shiftLine(state, speaker) {
   const shift = state?.index ?? 0;
@@ -624,10 +624,10 @@ const facingAt = ([x, z], [a, b]) => Math.atan2(a - x, b - z);
 
 export function studioCrewScene(day, state) {
   const scenario = ['meeting', 'monitor', 'board'][((day - 1) % 3 + 3) % 3];
-  const { level, upgraded, furniture: positions, deskCrew } = state;
-  const furniture = studioFurniture(level, upgraded);
+  const { level, upgraded, furniture: positions, deskCrew, workstations = level + 1 } = state;
+  const furniture = studioFurniture(level, upgraded, workstations);
   const offset = (id, point) => point.map((value, axis) => value + furnitureOffset(furniture, id, positions)[axis]);
-  const cast = studioCrewSeats.slice(0, level + 1).map((worker, seat) => ({
+  const cast = studioCrewSeats.slice(0, workstations).map((worker, seat) => ({
     worker, seat, occupied: !!deskCrew[seat], position: offset(`desk${seat}`, seats[seat]),
   }));
   const participants = cast.filter(member => member.occupied);
@@ -638,7 +638,7 @@ export function studioCrewScene(day, state) {
     const { worker, seat, position } = member;
     const desk = `desk${seat}`;
     const targets = scenario === 'meeting'
-      ? [crewPaths[worker].path.at(-1), [-.30 + index * .67, .81 + index % 2 * .64]]
+      ? [crewPaths[worker]?.path.at(-1) ?? [5.26, -.4], [-.30 + index * .67, .81 + index % 2 * .64]]
       : scenario === 'board'
         ? [[(level === 1 ? -1.15 : -.25) + .36 + index * .83, -2.58], [index * .8, -2.29]]
         : [1, -1].map(side => offset(`desk${host?.seat ?? seat}`,
@@ -647,9 +647,9 @@ export function studioCrewScene(day, state) {
     for (const target of targets) {
       if (!clear(target)) continue;
       const approach = [position[0] + Math.sign(target[0] - position[0] || 1) * .53, position[1]];
-      const exit = studioWalkRoute(level, position, approach, upgraded, positions, desk);
+      const exit = studioWalkRoute(level, position, approach, upgraded, positions, desk, workstations);
       if (exit.at(-1) !== approach || !clear(approach)) continue;
-      const walk = studioWalkRoute(level, approach, target, upgraded, positions);
+      const walk = studioWalkRoute(level, approach, target, upgraded, positions, undefined, workstations);
       if (walk.at(-1) !== target) continue;
       const lookAt = scenario === 'board' ? [target[0] - .36, -3.2]
         : scenario === 'monitor' ? offset(`desk${host?.seat ?? seat}`, desks[host?.seat ?? seat]) : [.18, 1.37];
@@ -807,6 +807,7 @@ const corridorExits = [
   [[.12, -1.77], [.12, 3.78]],
   [seats[2], [2.20, 2.93], [2.20, 3.78]],
   [seats[3], [5.16, 1.50], [5.16, 3.78]],
+  [seats[4], [5.16, -1.20], [5.16, 3.78]],
 ];
 
 function departurePose(worker, progress, from = corridorExits[2][0]) {
@@ -906,7 +907,7 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
   const garage = state?.market === 'garage';
   const wall = garage ? '#b7b8ab' : marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
   const level = Math.min(3, state?.level ?? 1);
-  const furniture = state?.deskCrew ? studioFurniture(level, state.upgraded) : [];
+  const furniture = state?.deskCrew ? studioFurniture(level, state.upgraded, state.workstations) : [];
   const furnitureDelta = id => furnitureOffset(furniture, id, state?.furniture);
   const place = (id, paint) => mesh.translate(furnitureDelta(id), paint);
   const desksShown = state?.workstations ?? 4;
@@ -1139,10 +1140,10 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
     mesh.box(6.79, 1.26, -3.28, 1.72, 1.6, .08, '#6d8c85');
     mesh.box(6.79, 1.31, -3.23, 1.57, 1.49, .04, '#cfe8e4');
     mesh.box(6.79, 1.31, -3.20, .055, 1.49, .04, '#6d8c85');
-    if (desksShown >= 4) {
-      place('desk3', () => {
-        workstation(mesh, ...desks[3], variant, true, 1, off);
-        chair(mesh, ...seats[3]);
+    for (let seat = 3; seat < desksShown; seat += 1) {
+      place(`desk${seat}`, () => {
+        workstation(mesh, ...desks[seat], variant, seat === 3, 1, off);
+        chair(mesh, ...seats[seat]);
       });
     }
   }
@@ -1205,12 +1206,12 @@ function roomPeople(director, state, poses, prologue, activity) {
   const mesh = new Mesh();
   const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
   const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
-  const fallback = [staffA, staffB, staffA, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }];
+  const fallback = [staffA, staffB, staffA, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }, staffB];
   const looks = fallback.map((look, seat) => {
     const worker = state?.deskCrew?.[seat];
     return worker?.look ? { ...worker.look, hairstyle: crewHairstyles[worker.id] } : look;
   });
-  const models = [looks[0], looks[1], director, looks[2], looks[3]];
+  const models = [looks[0], looks[1], director, ...looks.slice(2)];
   const phase = activity?.progress ?? 0;
   const lift = activity?.kind === 'flower' ? .13 * ease(clamp((phase - .42) * 5)) : 0;
   const reveal = (start, width) => prologue ? ease(clamp((prologue.furnishing - start) / width)) : 1;
@@ -1222,7 +1223,7 @@ function roomPeople(director, state, poses, prologue, activity) {
     if (i === 3 && !(state?.level >= 2 && (state.workstations ?? 4) >= 3)) continue;
     if (i === 4 && state?.level !== 3) continue;
     const pose = poses[i];
-    if (pose.hidden) continue;
+    if (!pose || pose.hidden) continue;
     const [x, z] = pose.position;
     mesh.reveal([x, 0, z], i < 2 ? reveal(.63 + i * .10, .25) : 1, () =>
       person(mesh, x, .025 + (pose.elevation ?? 0), z, skin, pose));
@@ -1637,7 +1638,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       poses[worker] = departurePose(worker, closing, stationPosition(location)) ?? poses[worker];
     }
     if (settings.state?.deskCrew) {
-      [0, 1, 3, 4].forEach((worker, seat) => { if (!settings.state.deskCrew[seat]) poses[worker].hidden = true; });
+      studioCrewSeats.forEach((worker, seat) => { if (poses[worker] && !settings.state.deskCrew[seat]) poses[worker].hidden = true; });
     } else if (settings.state?.staffCount !== undefined) {
       [0, 1, 3, 4].slice(settings.state.staffCount).forEach(worker => { poses[worker].hidden = true; });
     }
@@ -1689,7 +1690,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       }
       return;
     }
-    const staffCount = expansion + 3;
+    const staffCount = (state?.workstations ?? expansion + 2) + 1;
     const speaker = conversation?.speaker ?? (outcome || exiting ? -1 :
       poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden));
     speech.hidden = speaker < 0;
@@ -1757,9 +1758,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const state = update.state;
     const previous = settings?.state;
     const geometryChanged = state?.furniture !== previous?.furniture || state?.level !== previous?.level ||
-      state?.upgraded !== previous?.upgraded || !!state?.deskCrew !== !!previous?.deskCrew;
+      state?.upgraded !== previous?.upgraded || state?.workstations !== previous?.workstations ||
+      !!state?.deskCrew !== !!previous?.deskCrew;
     if (geometryChanged) {
-      furniture = state?.deskCrew ? studioFurniture(state.level, state.upgraded) : [];
+      furniture = state?.deskCrew ? studioFurniture(state.level, state.upgraded, state.workstations) : [];
       if (state?.deskCrew && !update.introScene) alignDirector(state);
     }
     const castChanged = state?.deskCrew?.some((worker, seat) => worker?.id !== previous?.deskCrew?.[seat]?.id);
@@ -1840,8 +1842,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   };
   refresh.interact = (kind, motion, done, unreachable, onActivity) => {
     const station = stations[kind];
-    const { level, upgraded, furniture: positions } = settings.state;
-    const target = officeActivityPoint(level, upgraded, positions, kind);
+    const { level, upgraded, furniture: positions, workstations } = settings.state;
+    const target = officeActivityPoint(level, upgraded, positions, kind, workstations);
     if (!target) return unreachable();
     refresh.walk(target, motion, () => {
       if (Math.hypot(director.position[0] - target[0], director.position[1] - target[1]) > .12) return unreachable();
@@ -1881,7 +1883,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const facing = director?.facing ?? stations[location].facing;
     const offset = station ? furnitureOffset(furniture, pinnedFurniture(destination), settings.state.furniture) : null;
     const target = station ? station.position.map((value, i) => value + offset[i]) : destination;
-    const route = studioWalkRoute(settings.state.level, from, target, !!settings.state.equipment, settings.state.furniture);
+    const { level, upgraded, furniture: positions, workstations } = settings.state;
+    const route = studioWalkRoute(level, from, target, upgraded, positions, undefined, workstations);
     const segments = route.slice(1).map(([x, z], i) => {
       const [a, b] = route[i];
       return { from: [a, b], dx: x - a, dz: z - b, length: Math.hypot(x - a, z - b) };

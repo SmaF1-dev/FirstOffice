@@ -594,12 +594,28 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('close');
   await laptop();
   assert.deepEqual((await state()).knownOffers, ['museum', 'festival', 'rail']);
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.studio-urgent-order [data-studio=select-project]')]
-    .map(button => button.dataset.value)`), ['rail']);
-  assert.match(await dialogText(), /Сдать до конца смены 7\. Осталось 2 см\./);
+  const orderStyle = id => evaluate(`(() => {
+    const card = document.querySelector('[data-studio=select-project][data-value="${id}"]').closest('article');
+    const css = getComputedStyle(card);
+    return [card.querySelector('.studio-offer-deadline').textContent, css.backgroundColor, css.borderTopColor];
+  })()`);
+  assert.deepEqual(await orderStyle('festival'), ['Сдать до смены 7', 'rgb(255, 243, 204)', 'rgb(179, 135, 36)']);
+  assert.doesNotMatch(await dialogText(), /Осталось|Фиксированный срок/);
+  assert.doesNotMatch((await orderStyle('rail')).slice(1).join(), /255, 243, 204|250, 227, 225/);
+  assert.equal(await evaluate('document.querySelector(".studio-orders-shift").textContent'), `Смена ${(await state()).day}`);
+  assert.ok(await evaluate(`(() => {
+    const day = document.querySelector('.studio-orders-shift');
+    return day.nextElementSibling.dataset.studio === 'close' &&
+      day.getBoundingClientRect().right <= day.nextElementSibling.getBoundingClientRect().left;
+  })()`));
   await inDialog('select-project', 'rail');
-  assert.equal(await evaluate('!!document.querySelector("#terms-deadline")'), false);
-  assert.match(await dialogText(), /Срок клиента\s+2 см\./);
+  assert.deepEqual(await evaluate(`(() => {
+    const { min, max, value, disabled } = document.querySelector('#terms-deadline');
+    return [min, max, value, disabled];
+  })()`), ['1', '2', '2', false]);
+  await range('deadline', 1);
+  assert.equal((await state()).draftTerms.rail.deadline, 1);
+  await range('deadline', 2);
   assert.match(await dialogText(), /доплата за срочность \$750/);
   await range('required', 6);
   assert.match(await dialogText(), /доплата за срочность \$900/);
@@ -691,8 +707,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('decline-order');
   await inDialog('select-project', 'save-patch');
   assert.match(await dialogText(), /На блок требуется 5 ч разработки/);
-  assert.match(await dialogText(), /Фиксированный срок 2 см/);
-  assert.equal(await evaluate('!!document.querySelector("#terms-deadline")'), false);
+  assert.equal(await evaluate('document.querySelector("#terms-deadline").max'), '2');
   await inDialog('close');
   await setMotion();
   await project('demo');
@@ -907,6 +922,39 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   }
   assert.equal((await state()).contracts[0].result.payment, 1080);
   console.log('Ярмарка: 6 блоков за 4 смены по 3 часа, полчаса подготовки к приёмке, выплата $1080.');
+
+  const officeSave = { ...team, office: 2, cash: 1000, contracts: (await state()).contracts,
+    knownOffers: ['rail', 'harbor'], orderDeadlines: { rail: 1, harbor: 5 } };
+  await evaluate(`localStorage.setItem('first-office-studio-v1', ${JSON.stringify(JSON.stringify(officeSave))})`);
+  await send('Page.reload', { ignoreCache: true });
+  await ready();
+  await laptop();
+  assert.deepEqual(await orderStyle('rail'), ['Сдать до смены 1', 'rgb(250, 227, 225)', 'rgb(189, 88, 81)']);
+  await viewport(390, 844);
+  assert.equal(await evaluate('document.querySelector(".studio-orders-shift").textContent'), 'Смена 1');
+  await inDialog('select-project', 'rail');
+  assert.deepEqual(await evaluate(`(() => {
+    const { min, max, value, disabled } = document.querySelector('#terms-deadline');
+    return [min, max, value, disabled];
+  })()`), ['1', '1', '1', true]);
+  assert.match(await dialogText(), /Фиксированный срок в сменах\s+1/);
+  await inDialog('orders');
+  await inDialog('select-project', 'harbor');
+  assert.equal(await evaluate('document.querySelector("#terms-deadline").max'), '5');
+  await inDialog('close');
+  await viewport(1280, 720);
+  await clickAt('#shop-pin');
+  await inDialog('invest', 'extra-desk');
+  assert.equal((await state()).seats.length, 5);
+  assert.equal((await state()).cash, 640);
+  assert.match(await dialogText(), /Пятое рабочее место открыто/);
+  await inDialog('close');
+  await clickAt('#desk4-pin');
+  await openView('desk');
+  assert.match(await dialogText(), /Стол 5/);
+  await inDialog('seat-worker', 'dev');
+  assert.equal((await state()).seats[4], 'dev');
+  await inDialog('close');
 
   const layout = { sofa: [-3.92, .02], desk0: [-3.54, 2.31], desk1: [5.85, -.55], desk2: [-2.42, -.55],
     desk3: [.40, 2.16], laptop: [1.94, -.02], plant0: [-3.06, .89], plant1: [-1.30, 1.38],

@@ -46,7 +46,10 @@ export function studioAwards(state) {
   if (state.staff.includes('analyst')) ids.push('analyst');
   if (state.office >= 1) ids.push('workshop');
   if (state.office >= 2) ids.push('studio');
-  if (clientOrderIds.every(id => state.contracts.some(contract => contract.id === id && contract.result?.requiredMet))) {
+  const demo = state.contracts.findIndex(contract => contract.id === 'demo');
+  const beforeDemo = demo === -1 ? state.contracts : state.contracts.slice(0, demo);
+  const fulfilled = new Set(beforeDemo.filter(contract => contract.result?.requiredMet).map(contract => contract.id));
+  if (clientOrderIds.every(id => fulfilled.has(id))) {
     ids.push('all-orders');
   }
   const event = eventById[state.eventReceipt?.id];

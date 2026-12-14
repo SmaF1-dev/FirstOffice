@@ -1,8 +1,8 @@
 import { heroProfile, resolveHero } from './studio-hero.js';
-import { bench, clientOffers, makeBrief, makeCandidates, offices, projectById, projects, studioWorker } from './studio-projects.js';
+import { bench, clientOffers, extraDesk, makeBrief, makeCandidates, officeCapacity, offices, projectById, projects, studioWorker } from './studio-projects.js';
 import { advanceShift, availableShiftPlans, deliveredBlocks, forecastProject, initialProgress, shiftPlans, shiftResources } from './studio-planning.js';
 import { eventById, pickStudioEvent, randomFor } from './studio-events.js';
-import { findServerPosition } from './studio-layout.js';
+import { findFurniturePosition, studioFurniture } from './studio-layout.js';
 
 export const openingCash = 675;
 export const shiftDuration = 10_000;
@@ -31,7 +31,7 @@ export function newStudio(director, seed = 0, profile) {
     director: resolveHero(director).id, ...(profile ? { profile: heroProfile(director, profile) } : {}), phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
     active: null, reports: [], contracts: [], ending: null,
     seed, candidates: makeCandidates(seed), seats: [null, null], knownOffers: [], orderDeadlines: {}, declinedOrders: [], draftTerms: {},
-    furniture: {}, flowerWaterings: 0,
+    furniture: {}, extraDesk: false, flowerWaterings: 0,
     pending: null, reportDue: false, signal: null, seenEvents: [], cashHistory: [], deferred: [],
     guide: { step: 0, reached: 0, hidden: false, bench: false, rush: false }, rushDay: null,
   };
@@ -70,7 +70,7 @@ export function restoreStudio(saved) {
   if (saved.profile != null) state.profile = heroProfile(state.director, saved.profile);
   delete state.deskItems;
   delete state.queue;
-  state.seats = assignSeats(state.staff, offices[state.office].seats, saved.seats);
+  state.seats = assignSeats(state.staff, officeCapacity(state), saved.seats);
   if (state.pending && state.pending.duration !== shiftDuration) {
     const startedAt = state.pending.endsAt - (state.pending.duration ?? 30_000);
     state.pending = { ...state.pending, endsAt: startedAt + shiftDuration, duration: shiftDuration };
@@ -125,7 +125,7 @@ export const hasAnalyst = studio => studio.staff.includes('analyst');
 export const canHire = (studio, id) => {
   const worker = studioWorker(studio, id);
   return !!worker && !studio.ending && !studio.staff.includes(id)
-    && studio.staff.length < offices[studio.office].seats && studio.contracts.length >= (worker.unlock ?? 0);
+    && studio.staff.length < officeCapacity(studio) && studio.contracts.length >= (worker.unlock ?? 0);
 };
 
 export function staffChange(studio, action, id) {
@@ -133,7 +133,7 @@ export function staffChange(studio, action, id) {
   if (studio.pending || studio.ending || (action === 'hire' ? !canHire(studio, id) : !onStaff)) return studio;
   if (action === 'hire') {
     const staff = [...studio.staff, id];
-    return { ...studio, staff, assigned: [...studio.assigned, id], seats: assignSeats(staff, offices[studio.office].seats, studio.seats) };
+    return { ...studio, staff, assigned: [...studio.assigned, id], seats: assignSeats(staff, officeCapacity(studio), studio.seats) };
   }
   if (action === 'fire') return { ...studio, staff: studio.staff.filter(person => person !== id), assigned: studio.assigned.filter(person => person !== id),
     seats: studio.seats?.map(person => person === id ? null : person) };
@@ -158,14 +158,17 @@ function entry(studio, title, amount, day = studio.day) {
   return { ...studio, cashHistory: [...(studio.cashHistory ?? []), { day, title, amount }] };
 }
 
-function installBench(studio) {
-  const positions = studio.furniture?.[studio.office];
-  if (!positions || !Object.keys(positions).length) return { ...studio, bench: true };
-  const position = findServerPosition(studio.office + 1, positions);
+function installFurniture(studio, id) {
+  const level = studio.office + 1;
+  const items = studioFurniture(level, studio.bench, officeCapacity(studio));
+  const positions = studio.furniture?.[studio.office] ?? {};
+  const position = findFurniturePosition(level, items, positions, id);
   if (!position) return null;
-  return { ...studio, bench: true, furniture: { ...studio.furniture,
-    [studio.office]: { ...positions, server: position } } };
+  return { ...studio, furniture: { ...studio.furniture,
+    [studio.office]: { ...positions, [id]: position } } };
 }
+
+const installBench = studio => installFurniture({ ...studio, bench: true }, 'server');
 
 export function invest(studio, id) {
   if (!studio.contracts.length || studio.ending || studio.pending) return studio;
@@ -174,6 +177,12 @@ export function invest(studio, id) {
     return installed ? entry({ ...installed, cash: studio.cash - bench.price }, bench.title, -bench.price) : studio;
   }
   const next = offices[studio.office + 1];
+  if (id === 'extra-desk' && !next && !studio.extraDesk && studio.cash >= extraDesk.price) {
+    const upgraded = { ...studio, extraDesk: true };
+    const installed = installFurniture(upgraded, 'desk4');
+    return installed ? entry({ ...installed, cash: studio.cash - extraDesk.price,
+      seats: assignSeats(studio.staff, officeCapacity(upgraded), studio.seats) }, extraDesk.title, -extraDesk.price) : studio;
+  }
   if (id === 'office' && next && studio.cash >= next.price) {
     return entry({ ...studio, office: studio.office + 1, cash: studio.cash - next.price,
       seats: Array.from({ length: next.seats }, (_, index) => studio.seats?.[index] ?? null) }, next.title, -next.price);

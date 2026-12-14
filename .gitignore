@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+/output/
 .idea
 /RELEASE_TASKS_RU.md
 /TYPOGRAPHY_PROMPT_RU.md

@@ -1,5 +1,5 @@
-export const studioDesks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90], [6.54, .50]];
-export const studioSeats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93], [6.54, 1.50]];
+export const studioDesks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90], [6.54, .50], [6.90, -2.20]];
+export const studioSeats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93], [6.54, 1.50], [6.90, -1.20]];
 export const studioSafe = [2.34, -1.12, .80, .62];
 export const studioServer = [3.54, -1.44, .75, .62];
 
@@ -10,11 +10,11 @@ const workstations = studioDesks.map(([x, z], i) => {
     [[x, z, 1.85, .98], [seatX, seatZ + .12, .58, .77]]);
 });
 
-export function studioFurniture(level, bench) {
+export function studioFurniture(level, bench, capacity = level + 1) {
   const furniture = [
     item('sofa', 'Диван', [-3.12, 1.94, .94, 2.15], undefined, 'sofa'),
     item('laptop', 'Стол с ноутбуком и ковёр', [-2.20, 1.80, 2.68, 2.13], [[-1.75, 2.13, .86, .86]], 'rug'),
-    ...workstations.slice(0, level + 1),
+    ...workstations.slice(0, capacity),
     item('safe', 'Сейф', studioSafe, undefined, 'metal'),
     item('tools', level === 1 ? 'Верстак' : 'Стеллаж', [3.43, -2.80, 1.88, 1.03]),
     item('plant0', 'Растение у окна', [-4.12, 2.78, .60, .60], undefined, 'plant'),
@@ -125,18 +125,8 @@ export function dragFurniture(level, furniture, positions, id, from, desired) {
   return { position, blocked: true };
 }
 
-export function findServerPosition(level, positions) {
-  const furniture = studioFurniture(level, true);
-  const home = studioServer.slice(0, 2);
-  const fits = position => canPlaceFurniture(level, furniture, positions, 'server', position);
-  if (fits(home)) return home;
-  const [left, back, right, front] = studioFloor(level);
-  const free = [];
-  for (let x = left; x < right; x += .12) {
-    for (let z = back; z < front; z += .12) {
-      if (fits([x, z])) free.push([x, z]);
-    }
-  }
-  const distance = ([x, z]) => Math.hypot(x - home[0], z - home[1]);
-  return free.sort((a, b) => distance(a) - distance(b))[0];
+export function findFurniturePosition(level, furniture, positions, id) {
+  const placement = furniturePlacement(level, furniture, positions, id);
+  const home = furniture.find(item => item.id === id).bounds.slice(0, 2);
+  return fitsFurniture(placement, home) ? home : closestFurniturePosition(placement, home);
 }

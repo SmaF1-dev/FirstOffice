@@ -305,8 +305,10 @@
 .studio-cards h3 { margin: 0; font-size: var(--studio-card); }
 .studio-cards .studio-employed { border: 2px solid #6c977a; background: #eaf3e7; }
 .studio-cards .studio-story-order { background: #faefd7; border-color: #dfc893; }
-.studio-cards .studio-urgent-order { background: #faeeea; border-color: #deb5a9; }
-.studio-dialog .studio-order-meta.studio-urgent-meta, .studio-dialog .studio-range.studio-urgent-meta { color: #983d35; }
+.studio-cards .studio-order-two-shifts { background: #fff3cc; border-color: #b38724; }
+.studio-cards .studio-order-last-shift { background: #fae3e1; border-color: #bd5851; }
+.studio-dialog .studio-order-meta.studio-urgent-meta { color: #983d35; }
+.studio-orders-shift { margin-inline-start: auto; align-self: center; white-space: nowrap; font-size: var(--studio-note); font-weight: 600; }
 .studio-dialog .studio-offer-deadline { margin-block: .35rem; font-size: var(--studio-note); font-weight: 600; }
 .studio-shift-focus { font-size: var(--studio-card); }
 .studio-shift-cards { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }

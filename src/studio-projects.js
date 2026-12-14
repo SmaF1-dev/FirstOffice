@@ -20,6 +20,8 @@ export const offices = [
 ];
 
 export const bench = { title: 'Стенд для тестирования', price: 240, qa: 4 };
+export const extraDesk = { title: 'Дополнительное рабочее место', price: 360 };
+export const officeCapacity = studio => offices[studio?.office ?? 0].seats + Number(studio?.extraDesk === true);
 
 export const projects = [
   { id: 'fair', title: 'Игра для ярмарки', type: 'Заказ', client: 'Оргкомитет ярмарки', scope: [3, 4, 5, 6], deadline: 2, maxDeadline: 4, hours: 6,
@@ -71,7 +73,7 @@ export const clientOffers = [...projects.slice(1, 3),
     deadline: 2, offerWindow: 5, hours: 5, feature: 'Турнирные сценарии', dev: 0, qa: 2.2, acceptance: 1, price: 300, urgentRate: 150, clientBuild: true,
     brief: 'Сборка готова к проверке. До начала турнира испытайте вход в матч, переподключение и запись результатов.' },
   { id: 'map-converter', title: 'Конвертер игровых карт', type: 'Заказ', client: 'Студия «Атлас»', scope: [4, 5, 6],
-    deadline: 3, offerWindow: 6, hours: 6, feature: 'Форматы карт', dev: 6, qa: .15, acceptance: 1, price: 330, urgentRate: 230,
+    deadline: 2, offerWindow: 6, hours: 6, feature: 'Форматы карт', dev: 6, qa: .15, acceptance: 1, price: 330, urgentRate: 230,
     brief: 'Перенесите карты из старого редактора в новый. Проверьте импорт на контрольных картах и проведите приёмку.' },
 ];
 
@@ -97,15 +99,20 @@ export function makeCandidates(seed) {
 export const crewCandidates = studio => studio.candidates ?? candidates;
 export const studioWorker = (studio, id) => crewCandidates(studio).find(worker => worker.id === id);
 
+export function maxProjectDeadline(project, availableShifts = Infinity) {
+  const limit = project.urgentRate ? 2 : project.type === 'Заказ' ? 5 : Infinity;
+  return Math.min(project.maxDeadline ?? project.deadline, availableShifts, limit);
+}
+
 export function makeBrief(id, changes = {}, availableShifts = Infinity) {
   const project = projectById[id];
   if (!project) return null;
   const { required = project.scope[0], hours = project.hours } = changes;
   const clientDeadline = project.type === 'Заказ';
-  const fixedDeadline = !!project.urgentRate;
-  const maxDeadline = Math.min(project.maxDeadline ?? project.deadline, availableShifts);
+  const maxDeadline = maxProjectDeadline(project, availableShifts);
+  const fixedDeadline = !!project.urgentRate && maxDeadline === 1;
   const defaultDeadline = Math.min(project.deadline, maxDeadline);
-  const deadline = fixedDeadline ? defaultDeadline : (changes.deadline ?? defaultDeadline);
+  const deadline = changes.deadline ?? defaultDeadline;
   if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < 1 || deadline > maxDeadline ||
     !Number.isInteger(hours) || hours < 1 || hours > maxShiftLength) return null;
   const urgencyBonus = (project.urgentRate ?? 0) * required;

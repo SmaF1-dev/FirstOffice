@@ -1,7 +1,7 @@
 import { activateEvent, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasAnalyst, newStudio, openingCash, orderCatalog, orderShiftsLeft,
   projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
   shiftDuration, signBrief, staffChange, startStudioShift, waterFlower } from './studio-campaign.js';
-import { bench, crewCandidates, expressJob, makeBrief, maxShiftLength, offices, projectById, studioWorker } from './studio-projects.js';
+import { bench, crewCandidates, expressJob, extraDesk, makeBrief, maxProjectDeadline, maxShiftLength, officeCapacity, offices, projectById, studioWorker } from './studio-projects.js';
 import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, deliveredBlocks, finalShiftChoices, projectHours,
   rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 import { bellmanView, controlView, mountPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
@@ -94,7 +94,7 @@ officeInfo.append($('#office-caption'), $('#metrics'));
 officeHud.append(officeInfo, $('#control'), $('#footer'));
 app.append(officeHud);
 const pins = { board: $('#board-pin'), team: $('#team-pin'), shop: $('#shop-pin'), archive: $('#archive-pin'), laptop: $('#laptop-pin') };
-for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3', 'window-view', 'flower']) {
+for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3', 'desk4', 'window-view', 'flower']) {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'scene-pin';
@@ -145,7 +145,8 @@ const demoScene = {
 const projectTitle = id => projectById[id].title;
 function draftBrief(id, terms = studio.draftTerms[id]) {
   const remaining = orderShiftsLeft(studio, id);
-  const adjusted = Number.isInteger(terms?.deadline) ? { ...terms, deadline: Math.min(terms.deadline, remaining) } : terms;
+  const maxDeadline = maxProjectDeadline(projectById[id], remaining);
+  const adjusted = Number.isInteger(terms?.deadline) ? { ...terms, deadline: Math.min(terms.deadline, maxDeadline) } : terms;
   return makeBrief(id, adjusted, remaining) ?? makeBrief(id, undefined, remaining);
 }
 const target = brief => brief.required + Number(brief.extra);
@@ -220,14 +221,13 @@ function button(text, action, { value = '', style = 'secondary', disabled = fals
 }
 
 const textGroup = (...parts) => `<span class="studio-text-group">${parts.filter(Boolean).map(part => `<span>${part}</span>`).join(' ')}</span>`;
-const orderMeta = (project, brief) => `<div class="studio-order-meta${brief.fixedDeadline ? ' studio-urgent-meta' : ''}">
-  ${textGroup(project.client, brief.fixedDeadline ? 'Срочный заказ' : project.type,
-    brief.fixedDeadline ? `Фиксированный срок ${brief.deadline} см.` : `Срок ${brief.deadline} см.`)}
+const orderMeta = project => `<div class="studio-order-meta${project.urgentRate ? ' studio-urgent-meta' : ''}">
+  ${textGroup(project.client, project.urgentRate ? 'Срочный заказ' : project.type)}
 </div>`;
 function offerDeadline(id) {
-  const remaining = orderShiftsLeft(studio, id);
-  return Number.isFinite(remaining)
-    ? `<p class="studio-offer-deadline">Сдать до конца смены ${studio.orderDeadlines[id]}. Осталось ${remaining} см.</p>`
+  const day = studio.orderDeadlines[id];
+  return Number.isInteger(day)
+    ? `<p class="studio-offer-deadline">Сдать до смены ${day}</p>`
     : '';
 }
 const orderDescription = project => `<p class="studio-order-description">${project.brief}</p>`;
@@ -348,6 +348,7 @@ function renderOffice() {
   const running = !!studio?.pending;
   const playing = studio?.phase === 'office';
   const currentOffice = offices[studio?.office ?? 0];
+  const capacity = officeCapacity(studio);
   const active = studio?.active;
   const allowReview = (!!last() || !!active) && !opening && !running;
   const progress = active ? `Дедлайн: смена ${studio.day + active.progress.left - 1}` : '';
@@ -355,7 +356,7 @@ function renderOffice() {
   const staffCount = studio?.staff.length ?? 0;
   const flower = flowerGrowth(studio);
   const sceneState = {
-    level, workstations: currentOffice.seats,
+    level, workstations: capacity,
     flowerStage: flower.stage,
     deskCrew: (studio?.seats ?? []).map(id => studioWorker(studio, id)),
     phase: studio?.signal ? 'event' : '',
@@ -380,7 +381,7 @@ function renderOffice() {
     <p class="workspace-period">${textGroup(active ? projectTitle(active.brief.id) : currentOffice.title, `Смена ${studio.day}`)}</p>`;
   const rush = playing ? rushOffer() : null;
   const hasRush = !!rush?.withRush && !rush.accepted;
-  const canImprove = playing && !!studio.contracts.length && (!running || !studio.bench || level < offices.length);
+  const canImprove = playing && !!studio.contracts.length && (!running || !studio.bench || !studio.extraDesk);
   const boardLabel = hasRush ? 'Анализ проблем <small>Срочная правка</small>' : 'Анализ проблем';
   pin('board', 'problems', boardLabel, 'board', playing && (running ? hasRush || !!rush?.accepted : !!active || !!last()));
   pins.board.classList.toggle('has-rush', hasRush);
@@ -398,10 +399,10 @@ function renderOffice() {
   } else pins.laptop.removeAttribute('aria-label');
   const watered = studio.wateredShift === studio.day;
   pin('window-view', 'office-activity', 'Выглянуть в окно', 'window',
-    running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'window-view'));
+    running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'window-view', capacity));
   const flowerStatus = flower.remaining ? '' : ' <small>Цветёт</small>';
   pin('flower', 'office-activity', `${watered ? 'Полито' : 'Полить цветок'}${flowerStatus}`, 'plant',
-    running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'flower'));
+    running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'flower', capacity));
   const canvas = $('#scene');
   if (playing) {
     canvas.tabIndex = 0;
@@ -411,14 +412,14 @@ function renderOffice() {
   pins.flower.dataset.value = 'flower';
   pins.flower.disabled = watered;
 
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < offices.at(-1).seats + 1; i += 1) {
     const id = 'desk' + i, worker = sceneState.deskCrew[i];
     pin(id, 'desk', worker ? worker.name : `Стол ${i + 1} <small>Свободно</small>`, 'team',
-      playing && i < currentOffice.seats && (!running || !!worker));
+      playing && i < capacity && (!running || !!worker));
     pins[id].dataset.value = i;
   }
   $('#office-caption').innerHTML = opening ? '' :
-    `${textGroup(currentOffice.title, `Занято ${studio.seats.filter(Boolean).length} из ${currentOffice.seats}`)}<span class="studio-hero-name">${escapeText(person().name)}</span>`;
+    `${textGroup(currentOffice.title, `Занято ${studio.seats.filter(Boolean).length} из ${capacity}`)}<span class="studio-hero-name">${escapeText(person().name)}</span>`;
   $('#metrics').innerHTML = active ? `<article><span class="metric-icon sage">${icon('flag', 17)}</span><div><small>${progress}</small>
     <strong>${deliveredBlocks(active.brief, active.progress.dev, active.progress.qa)} из ${target(active.brief)} готово</strong></div></article>` : '';
   const caption = $('#office-outcome');
@@ -443,8 +444,9 @@ function renderOffice() {
   renderHelper();
 }
 
-function layout(title, body, foot = '', eventTone = '') {
+function layout(title, body, foot = '', eventTone = '', head = '') {
   return `<header class="dialog-head"${eventTone ? ` data-event-tone="${eventTone}"` : ''}><h2 id="dialog-title" tabindex="-1">${title}</h2>
+    ${head}
     ${button(icon('close', 22) + '<span class="visually-hidden">Закрыть</span>', 'close', { style: 'icon-button' })}</header>
     <div class="dialog-body">${body}</div>${foot ? `<footer class="dialog-foot">${foot}</footer>` : ''}`;
 }
@@ -780,16 +782,17 @@ function projectsView() {
     const story = project.id === 'demo';
     const brief = draftBrief(project.id);
     const time = brief.clientDeadline && projectHours(brief, null, shiftResources(studio, brief.hours));
-    const style = story ? 'studio-story-order' : brief.fixedDeadline ? 'studio-urgent-order' : '';
+    const remaining = orderShiftsLeft(studio, project.id);
+    const style = remaining === 1 ? 'studio-order-last-shift' : remaining === 2 ? 'studio-order-two-shifts' : story ? 'studio-story-order' : '';
     return `<article${style ? ` class="${style}"` : ''}>
-      ${orderMeta(project, brief)}
+      ${orderMeta(project)}
       <h3>${project.title}</h3>${offerDeadline(project.id)}${orderDescription(project)}
       ${story ? '<p>Демо открывает путь к релизу. До него можно выполнить другие заказы.</p>' : ''}
       ${time ? `<p>${brief.required} бл. Разработка ${number(time.dev.required)} ч. Тестирование с приёмкой ${number(time.qa.required)} ч.</p>
         ${studio.staff.length ? `<p class="studio-meta">Есть по сроку: разработка ${number(time.dev.available)} ч, тестирование ${number(time.qa.available)} ч${time.shared ? `, общие ${number(time.shared)} ч` : ''}.</p>` : ''}
         <p>Оплата при сдаче ${income(brief.payment)}.${brief.urgencyBonus ? ` Доплата за срочность ${income(brief.urgencyBonus)} включена.` : ''}</p>` : ''}
       ${button('Ознакомиться', 'select-project', { value: project.id })}</article>`;
-  }).join('')}</div>`);
+  }).join('')}</div>`, '', '', `<span class="studio-orders-shift">Смена ${studio.day}</span>`);
 }
 
 function rushOffer() {
@@ -893,15 +896,15 @@ function briefView() {
   const canDecline = item?.canDecline;
   const slider = (label, field, min, max) => `<div class="studio-range" data-guide-term="${field}">
     <label for="terms-${field}">${label}</label><output for="terms-${field}">${brief[field]}</output>
-    <input id="terms-${field}" type="range" min="${min}" max="${max}" step="1" value="${brief[field]}" data-brief-term="${field}">
+    <input id="terms-${field}" type="range" min="${min}" max="${max}" step="1" value="${brief[field]}" data-brief-term="${field}"${min === max ? ' disabled' : ''}>
     <small>${min}</small><small>${max}</small></div>`;
-  const maxDeadline = Math.min(project.maxDeadline ?? project.deadline, orderShiftsLeft(studio, brief.id));
-  return layout(project.title, `${orderMeta(project, brief)}${draft ? offerDeadline(brief.id) : ''}${orderDescription(project)}
+  const maxDeadline = maxProjectDeadline(project, orderShiftsLeft(studio, brief.id));
+  const termsLabel = brief.fixedDeadline ? 'Фиксированный срок в сменах' : 'Смены';
+  return layout(project.title, `${orderMeta(project)}${draft ? offerDeadline(brief.id) : ''}${orderDescription(project)}
     ${canDecline ? `<p>В кассе <strong>${money(studio.cash)}</strong>.</p>` : ''}
     ${!draft ? '<p>ТЗ утверждено.</p>' : `<div class="studio-form">
       ${project.scope.length > 1 ? slider('Блоки', 'required', project.scope[0], project.scope.at(-1)) : ''}
-      ${brief.fixedDeadline ? `<div class="studio-range studio-urgent-meta" data-guide-term="deadline"><strong>Срок клиента</strong>
-        <output>${brief.deadline} см.</output><small>Зафиксирован условиями заказа</small></div>` : slider('Смены', 'deadline', 1, maxDeadline)}
+      ${slider(termsLabel, 'deadline', 1, maxDeadline)}
       ${slider('Длительность смены', 'hours', 1, maxShiftLength)}</div>`}
     <div data-brief-preview>${briefPreview(brief, active)}</div>
     ${draft && !canSign ? '<p>Подписать это ТЗ можно после расчёта по текущему заказу.</p>' : ''}`,
@@ -978,12 +981,16 @@ function investmentsView() {
   const equipment = studio.bench ? '<p>Стенд установлен.</p>' : `<p>Даёт ещё ${bench.qa} ч работы оборудования за смену.
     Тесты блоков и общая приёмка занимают время стенда. Чтобы использовать дополнительные часы, нужен свободный тестировщик или универсал.</p>
     ${button(investmentLabel('Купить стенд за ' + expense(bench.price), 'bench'), 'invest', { value: 'bench', disabled: !studio.pending && studio.cash < bench.price })}`;
+  const expansion = studio.extraDesk ? '<p>Пятое рабочее место открыто.</p>' : `<p>Открывает пятое рабочее место в студии.</p>
+    ${button(investmentLabel('Купить за ' + expense(extraDesk.price), 'extra-desk'), 'invest',
+    { value: 'extra-desk', disabled: !studio.pending && studio.cash < extraDesk.price })}`;
   return layout('Улучшения офиса', `<div class="studio-cards">
     <article class="studio-bench"><h3>${bench.title}</h3>${equipment}
       ${active ? `<p>${constrained ? 'Стенд ограничивает тестирование текущего заказа.' : 'Текущему заказу хватает часов стенда для этой смены.'}</p>` : ''}</article>
     ${next ? `<article><h3>${next.title}</h3><p>Рабочих мест: ${next.seats}. Стенд на ${next.qa} ч тестирования.
       Аренда ${expense(next.rent)} за смену.</p>${button(investmentLabel('Переехать за ' + expense(next.price), 'office'), 'invest',
-    { value: 'office', disabled: !studio.pending && studio.cash < next.price })}</article>` : ''}
+    { value: 'office', disabled: !studio.pending && studio.cash < next.price })}</article>` :
+    `<article><h3>${extraDesk.title}</h3>${expansion}</article>`}
     </div><p>Касса: ${money(studio.cash)}. ${studio.pending ? 'Покупки вступят в силу после завершения смены.' : 'Переезд и покупка оплачиваются сразу.'}</p>`);
 }
 
@@ -1034,7 +1041,7 @@ function availableBuild(now) {
 
 function prepareLayout() {
   const level = studio.office + 1;
-  layoutDraft = { level, items: studioFurniture(level, studio.bench), floor: studioFloor(level), positions: { ...studio.furniture?.[studio.office] } };
+  layoutDraft = { level, items: studioFurniture(level, studio.bench, officeCapacity(studio)), floor: studioFloor(level), positions: { ...studio.furniture?.[studio.office] } };
 }
 
 function floorPercent([x, z]) {
@@ -1419,7 +1426,7 @@ function tickShift() {
   const next = settleStudioShift(studio, now);
   if (next === studio) { playCrewWork(now); return; }
   office.cancelWalk();
-  const newFurniture = next.office !== studio.office || next.bench !== studio.bench;
+  const newFurniture = next.office !== studio.office || next.bench !== studio.bench || next.extraDesk !== studio.extraDesk;
   clearInterval(shiftClock);
   const arrivals = next.knownOffers.length > studio.knownOffers.length;
   completeShift(next);
@@ -1436,7 +1443,7 @@ function tickShift() {
     openOrders(true);
     announce('Смена завершена. У открытого заказа истёк срок.');
   } else {
-    if (['event', 'orders', 'problems', 'build', 'brief'].includes(view)) renderDialog();
+    if (['event', 'orders', 'problems', 'build', 'brief', 'investments'].includes(view)) renderDialog();
     announce('Смена завершена. Итоги доступны в офисе.');
   }
 }
