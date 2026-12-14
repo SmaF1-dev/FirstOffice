@@ -163,6 +163,19 @@ try {
   await capture('presentation-calculation');
   await clickAt('#defense .demo [type="reset"]');
   await until(() => evaluate('document.querySelector("[data-demo-result]").innerText.includes("Проверено 3 из 6")'), 'сброс демонстрации');
+  await clickAt('#defense [data-next]');
+  assert.equal(await evaluate('document.querySelector("#defense nav output").value'), '5 из 7');
+  assert.equal(await evaluate('document.querySelector("#defense video")'), null);
+  for (const step of [2, 3, 4, 5]) {
+    await clickAt(`#defense [data-step="${step}"]`);
+    assert.equal(await evaluate(`document.querySelector('#defense [data-step="${step}"]').getAttribute('aria-pressed')`), 'true');
+  }
+  await viewport(1024, 768);
+  assert.deepEqual(await evaluate('[document.querySelector("#defense main").clientWidth, document.querySelector("#defense main").clientHeight]'), [1024, 768]);
+  await viewport(1366, 768);
+  await clickAt('#defense [data-next]');
+  await clickAt('#defense [data-next]');
+  assert.equal(await evaluate('document.querySelector("#defense nav output").value'), '7 из 7');
   assert.equal(await evaluate('localStorage.getItem("first-office-studio-v1")'), saved);
   console.log('Презентация: расчёт с клавиатуры, сброс и неизменность сохранения проверены.');
 

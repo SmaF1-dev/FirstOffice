@@ -25,7 +25,8 @@ createServer(async (req, res) => {
       /^assets\/dialogue-bleeps\/bleep\d{3}\.wav$/.test(path) ||
       /^assets\/dustyroom\/DM-CGS-\d{2}\.wav$/.test(path);
     if (!(allowed.test(path) || audio || path === 'assets/dustyroom/license.pdf' ||
-        path === 'assets/dialogue-bleeps/credits.txt' || path === 'assets/studio-cover.webp') || !file.startsWith(root + sep)) {
+        path === 'assets/dialogue-bleeps/credits.txt' || ['assets/studio-cover.webp', 'assets/presentation-office.webp',
+          'assets/presentation-plan.webp'].includes(path)) || !file.startsWith(root + sep)) {
       res.writeHead(404).end();
       return;
     }

@@ -1,6 +1,7 @@
 import { controlExample } from './studio-campaign.js';
 import { icon } from './icons.js';
 import { controlView, money, mountPlot, number, outcomeText } from './studio-analysis.js';
+import { liveDemoMarkup, mountLiveDemo } from './presentation-demo.js';
 
 function demoResult({ brief, route, result }) {
   const rows = route.map(({ action, child }, index) => {
@@ -47,9 +48,10 @@ export function present(animated, onClose) {
         <p>От заказа в гараже до выпуска<br>своей игры «Островная почта»</p>
         <div class="mission">
           <h3>Задача оптимизации</h3>
-          Распределить часы команды между разработкой и тестированием, чтобы сдать заказ в срок и избежать кассового разрыва.
+          Распределить часы разработки и тестирования, уложиться в срок и сохранить кассу.
           <h3>Задача разработки</h3>
-          Создать 3D-игру, где игрок нанимает сотрудников, выбирает план смены и сравнивает свой результат с расчётом алгоритмов.
+          Создать 3D-игру, где игрок планирует смены и сравнивает результат с расчётом алгоритмов.
+          <p class="origin-note">От производства ламп к разработке игр. Сохранили оптимизацию распределения ресурсов, заменив изделия игровыми блоками, а ресурсы — часами команды.</p>
         </div>
       </article>
       <article class="project-team" hidden>
@@ -67,7 +69,7 @@ export function present(animated, onClose) {
           </section>`).join('')}
         </div>
       </article>
-      <article hidden>
+      <article class="math-slide" hidden>
         <small>${icon('board')} Математическая модель заказа «Игра для ярмарки»</small>
         <h2>Как сдать шесть блоков за две смены?</h2>
         <div class="columns">
@@ -89,7 +91,7 @@ export function present(animated, onClose) {
           </section>
         </div>
       </article>
-      <article hidden>
+      <article class="calculation" hidden>
         <small>${icon('history')} Интерактивный расчёт</small>
         <h2>Примерьте план для ярмарки</h2>
         <div class="demo">
@@ -101,31 +103,28 @@ export function present(animated, onClose) {
           </form>
           <section aria-live="polite" data-demo-result></section>
         </div>
-        <p>В этом примере на ярмарку отведены две смены. Приёмка занимает 1 ч тестирования. За готовый объём клиент платит $180 за блок.</p>
+        <p class="calculation-note">Две смены, 1 ч на приёмку, $180 за готовый блок.</p>
       </article>
-      <article hidden>
-        <h2>Сложности и решения</h2>
-        <div class="columns">
-          <section><h3>Допустимый план может сорвать срок</h3>
-            <p>Симплекс учитывает часы одной смены. Беллман сравнивает, как её выпуск влияет на очередь тестирования, кассу и приёмку.</p>
-            <p>На ярмарке ранний наём даёт 6 готовых блоков. Если нанять после первой смены, команда успеет проверить только 5.</p>
-          </section>
-          <section><h3>Выплату легко начислить дважды</h3>
-            <p>Перед анимацией сохраняется ожидающий расчёт. После таймера игра записывает итог смены и убирает ожидающий расчёт.</p>
-            <p>Перезагрузка в последней смене сохраняет выплату. Возврат после расчёта её не повторяет.</p>
-          </section>
-        </div>
+      <article class="gameplay-slide" hidden>
+        <small>${icon('game')} Интерактивная демонстрация</small>
+        <h2>От выбора плана до релиза</h2>
+        ${liveDemoMarkup()}
       </article>
-      <article hidden>
-        <h2>Личная обратная связь</h2>
-        <p>Совместный отзыв Никиты Лютого и Артёма Трикулы</p>
-        <div class="columns">
-          <section><h3>Формат и понимание алгоритмов</h3>
-            <p>Нам понравился формат проекта. Было интересно попробовать себя в разработке игр.</p>
-            <p>Работа над игрой помогла нам лучше понять, как применять алгоритмы на практике.</p>
+      <article class="reflection" hidden>
+        <h2>Сложности, решения и обратная связь</h2>
+        <div class="reflection-grid">
+          <section>
+            <h3>Планирование</h3>
+            <p>Симплекс оптимизирует смену. Беллман учитывает срок, кассу и приёмку всего заказа.</p>
+            <h3>Сохранение прогресса</h3>
+            <p>Расчёт сохраняется до анимации, поэтому перезагрузка не приводит к повторной выплате.</p>
+            <figure><img src="./assets/presentation-plan.webp" alt="Окно выбора плана смены"><figcaption>Планирование смены</figcaption></figure>
           </section>
-          <section><h3>Организация работы</h3>
-            <p>На будущее нам хотелось бы получить более чёткие сроки и заранее знать, за что начисляются баллы, кто их выставляет и как проходит оценивание.</p>
+          <section>
+            <h3>Личная обратная связь</h3>
+            <p>Формат проекта позволил попробовать себя в разработке игр и лучше понять применение алгоритмов на практике.</p>
+            <p>Хотелось бы заранее знать сроки, критерии и порядок оценивания.</p>
+            <figure><img src="./assets/presentation-office.webp" alt="Игровой офис с сотрудниками"><figcaption>Развитая студия</figcaption></figure>
           </section>
         </div>
       </article>
@@ -162,7 +161,7 @@ export function present(animated, onClose) {
     </main>`;
   document.body.append(deck);
   const find = selector => deck.querySelector(selector);
-  const slides = [...deck.querySelectorAll('article')];
+  const slides = [...deck.querySelectorAll('main > article')];
   const form = find('.demo form');
   const runDemo = () => {
     const data = new FormData(form);
@@ -173,11 +172,17 @@ export function present(animated, onClose) {
   runDemo();
   const plotContainer = find('.plot');
   const plotSlide = plotContainer.closest('article');
-  let index = 0, plot;
+  const liveSlide = find('.gameplay-slide');
+  let index = 0, plot, live;
   function show(n) {
     if (!slides[n]) return;
     index = n;
     slides.forEach((slide, i) => { slide.hidden = i !== n; });
+    slides[n].scrollTop = 0;
+    if (slides[n] === liveSlide) {
+      live ??= mountLiveDemo(find('.live-demo'), animated);
+      live.start();
+    } else live?.stop();
     find('output').value = `${n + 1} из ${slides.length}`;
     find('[data-prev]').disabled = n === 0;
     find('[data-next]').disabled = n === slides.length - 1;
@@ -223,6 +228,7 @@ export function present(animated, onClose) {
     document.removeEventListener('fullscreenchange', updateFullscreen);
     if (!wasFullscreen && document.fullscreenElement) document.exitFullscreen();
     plot?.dispose();
+    live?.dispose();
     deck.remove();
     onClose?.();
   };

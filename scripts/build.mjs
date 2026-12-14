@@ -15,7 +15,7 @@ for (const name of await readdir('src')) {
   if (entry.has(name) || /^[a-z\d-]+\.css$/.test(name)) await copyFile(`src/${name}`, `dist/src/${name}`);
 }
 for (const name of ['paper.png', 'rubik.ttf', 'rubik-ofl.txt', 'garage-purchase.png', 'zephiramusic-lo-fi-opener-598428.mp3',
-  'studio-cover.webp', 'repo.png',
+  'studio-cover.webp', 'repo.png', 'presentation-office.webp', 'presentation-plan.webp',
   'team-savenok.webp', 'team-smetanin.webp', 'team-lyutyy.webp', 'team-trikula.webp']) {
   await copyFile(`assets/${name}`, `dist/assets/${name}`);
 }

@@ -1787,7 +1787,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     if (dirty || animated || jobs.size) scheduleFrame();
   }
 
-  new ResizeObserver(invalidate).observe(canvas);
+  const resizeObserver = new ResizeObserver(invalidate);
+  resizeObserver.observe(canvas);
   function alignDirector(state) {
     const previous = director ?? { position: stations[location].position, facing: stations[location].facing };
     const position = nearestStudioPosition(state.level, previous.position, furnitureObstacles(furniture, state.furniture));
@@ -1892,6 +1893,14 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     invalidate();
   };
   refresh.invalidate = invalidate;
+  refresh.dispose = () => {
+    resizeObserver.disconnect();
+    clearTimeout(chairTimer);
+    cancelAnimationFrame(frame);
+    frame = 0;
+    jobs.clear();
+    settings = undefined;
+  };
   refresh.cancelWalk = () => {
     if (borrowedChair) return;
     const current = director;
