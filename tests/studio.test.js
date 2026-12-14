@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { catalog, collection, studioAwards } from '../src/achievements.js';
-import { activateEvent, canConsultAnalyst, controlExample, declineOrder, deferChange, flowerGrowth, forecastStudio, hasProjectAnalysis, inboxOffers, invest, newStudio, offers, orderCatalog, orderShiftsLeft,
+import { activateEvent, canConsultAnalyst, controlExample, declineOrder, deferChange, flowerGrowth, forecastStudio, hasProjectAnalysis, inboxOffers, invest, newStudio, offers, orderCatalog, orderDeadlineShift, orderShiftsLeft,
   projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
   staffChange, startStudioShift, waterFlower } from '../src/studio-campaign.js';
 import { bellmanView, shiftAnalysis, simplexView } from '../src/studio-analysis.js';
@@ -460,7 +460,13 @@ test('Просроченная заявка заменяется новой, с�
   assert.equal(signBrief(late, 'museum'), late);
   assert.deepEqual(ids(late), ['rail', 'garden']);
   assert.equal(orderShiftsLeft(late, 'rail'), 3);
-  const railLastDay = { ...late, day: late.orderDeadlines.rail };
+  for (const id of ['rail', 'garden']) {
+    const deadline = orderDeadlineShift(late, id);
+    assert.equal(deadline, late.day + 3);
+    assert.equal(orderShiftsLeft({ ...late, day: deadline - 1 }, id), 1);
+    assert.equal(orderShiftsLeft({ ...late, day: deadline }, id), 0);
+  }
+  const railLastDay = { ...late, day: orderDeadlineShift(late, 'rail') - 1 };
   assert.equal(signBrief(railLastDay, 'rail', { deadline: 2 }), railLastDay);
   const rail = signBrief(railLastDay, 'rail').active.brief;
   assert.deepEqual([rail.deadline, rail.fixedDeadline], [1, true]);

@@ -1,4 +1,4 @@
-import { activateEvent, canConsultAnalyst, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasProjectAnalysis, newStudio, openingCash, orderBookingShiftsLeft, orderCatalog, orderShiftsLeft,
+import { activateEvent, canConsultAnalyst, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasProjectAnalysis, newStudio, openingCash, orderBookingShiftsLeft, orderCatalog, orderDeadlineShift, orderShiftsLeft,
   projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
   shiftDuration, signBrief, staffChange, startStudioShift, waterFlower } from './studio-campaign.js';
 import { analystShiftPay, bench, crewCandidates, expressJob, extraDesk, makeBrief, maxProjectDeadline, maxShiftLength, minProjectDeadline, officeCapacity, offices, projectById, studioWorker, workerShiftPay } from './studio-projects.js';
@@ -245,11 +245,10 @@ const textGroup = (...parts) => `<span class="studio-text-group">${parts.filter(
 const orderMeta = project => `<div class="studio-order-meta${project.urgentRate ? ' studio-urgent-meta' : ''}">
   ${textGroup(project.client, project.urgentRate ? 'Срочный заказ' : project.type)}
 </div>`;
+const deadlineText = shift => `Сдать до начала смены ${shift}`;
 function offerDeadline(id) {
-  const day = studio.orderDeadlines[id];
-  return Number.isInteger(day)
-    ? `<p class="studio-offer-deadline">Сдать до смены ${day}</p>`
-    : '';
+  const shift = orderDeadlineShift(studio, id);
+  return Number.isFinite(shift) ? `<p class="studio-offer-deadline">${deadlineText(shift)}</p>` : '';
 }
 const orderDescription = project => `<p class="studio-order-description">${project.brief}</p>`;
 const rate = (value, unit) => `<span class="studio-rate">${expense(value)}/${unit}</span>`;
@@ -372,7 +371,7 @@ function renderOffice() {
   const capacity = officeCapacity(studio);
   const active = studio?.active;
   const allowReview = (!!last() || !!active) && !opening && !running;
-  const progress = active ? `Дедлайн: смена ${studio.day + active.progress.left - 1}` : '';
+  const progress = active ? deadlineText(studio.day + active.progress.left) : '';
   const level = (studio?.office ?? 0) + 1;
   const staffCount = studio?.staff.length ?? 0;
   const flower = flowerGrowth(studio);
@@ -965,7 +964,7 @@ function briefPreview(brief, active) {
   const project = projectById[brief.id];
   const resources = shiftResources(studio, brief.hours);
   const shifts = active?.progress.left ?? brief.deadline;
-  return `${active || project.scope.length === 1 ? `<p>${project.feature} — ${target(brief)} бл. — До конца смены ${studio.day + shifts - 1} — ${brief.hours} ч/смена</p>` : ''}
+  return `${active || project.scope.length === 1 ? `<p>${project.feature} — ${target(brief)} бл. — ${deadlineText(studio.day + shifts)} — ${brief.hours} ч/смена</p>` : ''}
     ${active && brief.extra ? `<p>Дополнительно: «${project.extra}».</p>` : ''}
     ${draft ? reservePreview(brief) : ''}
     ${briefHours(brief, active?.progress, resources)}

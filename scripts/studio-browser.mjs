@@ -551,6 +551,8 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.deepEqual(await state(), first);
   await clickAt('#board-pin');
   await inDialog('brief');
+  assert.match(await dialogText(), /Сдать до начала смены 3/);
+  assert.equal(await evaluate('document.querySelector("#metrics small").textContent'), 'Сдать до начала смены 3');
   assert.deepEqual(await hourRows(), [['Разработка', '0 ч', '6 ч'], ['Тестирование', '2 ч', '2 ч']]);
   await inDialog('close');
   await control();
@@ -678,9 +680,9 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     const css = getComputedStyle(card);
     return [card.querySelector('.studio-offer-deadline').textContent, css.backgroundColor, css.borderTopColor];
   })()`);
-  assert.deepEqual(await orderStyle('festival'), ['Сдать до смены 7', 'rgb(250, 227, 225)', 'rgb(189, 88, 81)']);
+  assert.deepEqual(await orderStyle('festival'), ['Сдать до начала смены 8', 'rgb(250, 227, 225)', 'rgb(189, 88, 81)']);
   assert.doesNotMatch(await dialogText(), /Осталось|Фиксированный срок/);
-  assert.equal((await orderStyle('rail'))[0], 'Сдать до смены 7');
+  assert.equal((await orderStyle('rail'))[0], 'Сдать до начала смены 8');
   assert.equal((await state()).orderDeadlines.rail - (await state()).day + 1, 3);
   assert.equal(await evaluate('document.querySelector(".studio-orders-shift").textContent'), `Смена ${(await state()).day}`);
   assert.ok(await evaluate(`(() => {
@@ -1073,7 +1075,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await send('Page.reload', { ignoreCache: true });
   await ready();
   await laptop();
-  assert.deepEqual(await orderStyle('rail'), ['Сдать до смены 1', 'rgb(250, 227, 225)', 'rgb(189, 88, 81)']);
+  assert.deepEqual(await orderStyle('rail'), ['Сдать до начала смены 2', 'rgb(250, 227, 225)', 'rgb(189, 88, 81)']);
   await viewport(390, 844);
   assert.equal(await evaluate('document.querySelector(".studio-orders-shift").textContent'), 'Смена 1');
   await inDialog('select-project', 'rail');

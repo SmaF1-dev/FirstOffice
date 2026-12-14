@@ -90,10 +90,12 @@ export function restoreStudio(saved) {
 const finishedDemo = studio => studio.contracts.some(report => report.id === 'demo');
 const canViewClientOrders = studio => !studio.ending && studio.active?.brief.id !== 'demo' && !finishedDemo(studio);
 
-export function orderShiftsLeft(studio, id) {
-  const deadline = studio.orderDeadlines?.[id];
-  return Number.isInteger(deadline) ? Math.max(0, deadline - studio.day + 1) : Infinity;
+export function orderDeadlineShift(studio, id) {
+  const lastWorkShift = studio.orderDeadlines?.[id];
+  return Number.isInteger(lastWorkShift) ? lastWorkShift + 1 : Infinity;
 }
+
+export const orderShiftsLeft = (studio, id) => Math.max(0, orderDeadlineShift(studio, id) - studio.day);
 
 export const orderBookingShiftsLeft = (studio, project) => Math.max(0, orderShiftsLeft(studio, project.id) - minProjectDeadline(project) + 1);
 
