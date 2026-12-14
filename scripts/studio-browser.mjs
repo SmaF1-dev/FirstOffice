@@ -642,6 +642,10 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.match(await dialogText(), /Ознакомиться/);
   assert.doesNotMatch(await dialogText(), /приоритет|расход|итог при сдаче|риск/i);
   assert.deepEqual((await state()).knownOffers, ['museum', 'festival']);
+  await inDialog('select-project', 'museum');
+  assert.deepEqual(await evaluate(`(({ min, max }) => [min, max])(document.querySelector('#terms-deadline'))`), ['1', '4']);
+  await range('deadline', 1);
+  await range('deadline', 3);
   await inDialog('close');
 
   await clickAt('#team-pin');
@@ -680,10 +684,10 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     const css = getComputedStyle(card);
     return [card.querySelector('.studio-offer-deadline').textContent, css.backgroundColor, css.borderTopColor];
   })()`);
-  assert.deepEqual(await orderStyle('festival'), ['Сдать до начала смены 8', 'rgb(250, 227, 225)', 'rgb(189, 88, 81)']);
+  assert.equal((await orderStyle('festival'))[0], 'Сдать до начала смены 8');
   assert.doesNotMatch(await dialogText(), /Осталось|Фиксированный срок/);
-  assert.equal((await orderStyle('rail'))[0], 'Сдать до начала смены 8');
-  assert.equal((await state()).orderDeadlines.rail - (await state()).day + 1, 3);
+  assert.deepEqual(await orderStyle('rail'), ['Сдать до начала смены 7', 'rgb(255, 243, 204)', 'rgb(179, 135, 36)']);
+  assert.equal((await state()).orderDeadlines.rail - (await state()).day + 1, 2);
   assert.equal(await evaluate('document.querySelector(".studio-orders-shift").textContent'), `Смена ${(await state()).day}`);
   assert.ok(await evaluate(`(() => {
     const day = document.querySelector('.studio-orders-shift');
@@ -736,7 +740,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.deepEqual(await evaluate(`(() => {
     const { min, max, value, disabled } = document.querySelector('#terms-deadline');
     return [min, max, value, disabled];
-  })()`), ['3', '3', '3', true]);
+  })()`), ['1', '3', '3', false]);
   await range('hours', 6);
   await range('required', 5);
   await range('hours', 5);
@@ -975,11 +979,6 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await finishProject();
   assert.equal((await state()).cash, 1198);
   await inDialog('close');
-  await laptop();
-  assert.ok(await evaluate('!document.querySelector(\'#dialog [data-studio=select-project][data-value="festival"]\')'));
-  await inDialog('select-project', 'rail');
-  await inDialog('decline-order');
-  await inDialog('close');
   await clickAt('#shop-pin');
   await inDialog('invest', 'office');
   await inDialog('invest', 'bench');
@@ -987,7 +986,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await clickAt('#team-pin');
   await person('hire', 'generalist');
   await inDialog('close');
-  await project('harbor');
+  await project('festival');
   await range('required', 8);
   await range('hours', 5);
   await inDialog('sign');
@@ -1089,8 +1088,8 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.deepEqual(await evaluate(`(() => {
     const { min, max, disabled } = document.querySelector('#terms-deadline');
     return [min, max, disabled];
-  })()`), ['3', '5', false]);
-  await range('deadline', 3);
+  })()`), ['1', '5', false]);
+  await range('deadline', 1);
   await range('deadline', 5);
   await inDialog('close');
   await viewport(1280, 720);

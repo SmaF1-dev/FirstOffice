@@ -1,7 +1,7 @@
-import { activateEvent, canConsultAnalyst, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasProjectAnalysis, newStudio, openingCash, orderBookingShiftsLeft, orderCatalog, orderDeadlineShift, orderShiftsLeft,
+import { activateEvent, canConsultAnalyst, canHire, declineOrder, deferChange, flowerGrowth, flowerStages, forecastStudio, hasProjectAnalysis, newStudio, openingCash, orderCatalog, orderDeadlineShift, orderShiftsLeft,
   projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
   shiftDuration, signBrief, staffChange, startStudioShift, waterFlower } from './studio-campaign.js';
-import { analystShiftPay, bench, crewCandidates, expressJob, extraDesk, makeBrief, maxProjectDeadline, maxShiftLength, minProjectDeadline, officeCapacity, offices, projectById, studioWorker, workerShiftPay } from './studio-projects.js';
+import { analystShiftPay, bench, crewCandidates, expressJob, extraDesk, makeBrief, maxProjectDeadline, maxShiftLength, officeCapacity, offices, projectById, studioWorker, workerShiftPay } from './studio-projects.js';
 import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, deliveredBlocks, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve,
   rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 import { bellmanView, controlView, mountPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
@@ -159,9 +159,8 @@ function draftBrief(id, terms = studio.draftTerms[id]) {
   const remaining = orderShiftsLeft(studio, id);
   const project = projectById[id];
   const maxDeadline = maxProjectDeadline(project, remaining);
-  const minDeadline = minProjectDeadline(project);
   const adjusted = Number.isInteger(terms?.deadline)
-    ? { ...terms, deadline: Math.max(minDeadline, Math.min(terms.deadline, maxDeadline)) } : terms;
+    ? { ...terms, deadline: Math.max(1, Math.min(terms.deadline, maxDeadline)) } : terms;
   return makeBrief(id, adjusted, remaining) ?? makeBrief(id, undefined, remaining);
 }
 const target = brief => brief.required + Number(brief.extra);
@@ -850,7 +849,7 @@ function projectsView() {
     const story = project.id === 'demo';
     const brief = draftBrief(project.id);
     const time = brief.clientDeadline && projectHours(brief, null, shiftResources(studio, brief.hours));
-    const remaining = orderBookingShiftsLeft(studio, project);
+    const remaining = orderShiftsLeft(studio, project.id);
     const style = remaining === 1 ? 'studio-order-last-shift' : remaining === 2 ? 'studio-order-two-shifts' : story ? 'studio-story-order' : '';
     return `<article${style ? ` class="${style}"` : ''}>
       ${orderMeta(project)}
@@ -990,13 +989,12 @@ function briefView() {
     <input id="terms-${field}" type="range" min="${min}" max="${max}" step="1" value="${brief[field]}" data-brief-term="${field}"${min === max ? ' disabled' : ''}>
     <small>${min}</small><small>${max}</small></div>`;
   const maxDeadline = maxProjectDeadline(project, orderShiftsLeft(studio, brief.id));
-  const minDeadline = minProjectDeadline(project);
-  const termsLabel = minDeadline === maxDeadline ? 'Фиксированный срок в сменах' : 'Смены';
+  const termsLabel = maxDeadline === 1 ? 'Фиксированный срок в сменах' : 'Смены';
   return layout(project.title, `${orderMeta(project)}${draft ? offerDeadline(brief.id) : ''}${orderDescription(project)}
     ${canDecline ? `<p>В кассе <strong>${money(studio.cash)}</strong>.</p>` : ''}
     ${!draft ? '<p>ТЗ утверждено.</p>' : `<div class="studio-form">
       ${project.scope.length > 1 ? slider('Блоки', 'required', project.scope[0], project.scope.at(-1)) : ''}
-      ${slider(termsLabel, 'deadline', minDeadline, maxDeadline)}
+      ${slider(termsLabel, 'deadline', 1, maxDeadline)}
       ${slider('Длительность смены', 'hours', 1, maxShiftLength)}</div>`}
     <div data-brief-preview>${briefPreview(brief, active)}</div>
     ${draft && !canSign ? '<p>Подписать это ТЗ можно после расчёта по текущему заказу.</p>' : ''}`,
@@ -1559,7 +1557,7 @@ function tickShift() {
   clearInterval(shiftClock);
   const arrivals = next.knownOffers.length > studio.knownOffers.length;
   completeShift(next);
-  const expiredDraft = draft && !orderBookingShiftsLeft(studio, projectById[draft.id]);
+  const expiredDraft = draft && !orderShiftsLeft(studio, draft.id);
   if (expiredDraft) draft = undefined;
   if (arrivals && !next.ending) void audio.play('notice');
   renderOffice();

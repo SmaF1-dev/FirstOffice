@@ -105,26 +105,21 @@ const defaultCandidates = makeCandidates(0);
 export const crewCandidates = studio => studio.candidates ?? defaultCandidates;
 export const studioWorker = (studio, id) => crewCandidates(studio).find(worker => worker.id === id);
 
-export const minProjectDeadline = project => project.type === 'Заказ' && !project.urgentRate ? 3 : 1;
-
 export function maxProjectDeadline(project, availableShifts = Infinity) {
   const limit = project.urgentRate ? 2 : project.type === 'Заказ' ? 5 : Infinity;
   return Math.min(project.maxDeadline ?? project.deadline, availableShifts, limit);
 }
-
-export const clientOfferWindow = project => maxProjectDeadline(project) + Number(!!project.urgentRate);
 
 export function makeBrief(id, changes = {}, availableShifts = Infinity) {
   const project = projectById[id];
   if (!project) return null;
   const { required = project.scope[0], hours = project.hours } = changes;
   const clientDeadline = project.type === 'Заказ' || project.type === 'Учебный заказ';
-  const minDeadline = minProjectDeadline(project);
   const maxDeadline = maxProjectDeadline(project, availableShifts);
   const fixedDeadline = !!project.urgentRate && maxDeadline === 1;
-  const defaultDeadline = Math.max(minDeadline, Math.min(project.deadline, maxDeadline));
+  const defaultDeadline = Math.min(project.deadline, maxDeadline);
   const deadline = changes.deadline ?? defaultDeadline;
-  if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < minDeadline || deadline > maxDeadline ||
+  if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < 1 || deadline > maxDeadline ||
     !Number.isInteger(hours) || hours < 1 || hours > maxShiftLength) return null;
   const payment = project.urgentRate
     ? roundToTen((project.price + project.urgentRate) * required / 1.5)

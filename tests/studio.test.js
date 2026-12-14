@@ -10,7 +10,7 @@ import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene,
 import { heroNameError, resolveHero } from '../src/studio-hero.js';
 import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve, shiftPlans,
   shiftResources } from '../src/studio-planning.js';
-import { analystShiftPay, bench, clientOffers, clientOfferWindow, extraDesk, makeBrief, officeCapacity, offices, roundToTen } from '../src/studio-projects.js';
+import { analystShiftPay, bench, clientOffers, extraDesk, makeBrief, maxProjectDeadline, officeCapacity, offices, roundToTen } from '../src/studio-projects.js';
 import { canPlaceFurniture, dragFurniture, studioFurniture, studioSafe, studioServer } from '../src/studio-layout.js';
 import { newPostalGame, postalAnalysis, postalMoves, restartPostalGame, sailPostalGame, shortestPostalRoute } from '../src/studio-postal.js';
 
@@ -434,21 +434,38 @@ test('Ожидающие заказы теряют смены по календ�
   const next = finish(second);
   assert.equal(orderShiftsLeft(next, 'festival'), 2);
   assert.equal(signBrief(next, 'festival', { deadline: 3 }), next);
-  assert.equal(signBrief(next, 'festival', { deadline: 2 }), next);
-  assert.equal(signBrief(next, 'festival'), next);
-  assert.deepEqual(inboxOffers(next).map(project => project.id), ['rail', 'garden']);
-  assert.equal(orderShiftsLeft(next, 'rail'), 3);
+  assert.equal(signBrief(next, 'festival', { deadline: 2 }).active.brief.deadline, 2);
+  assert.equal(signBrief(next, 'festival', { deadline: 1 }).active.brief.deadline, 1);
+  assert.deepEqual(inboxOffers(next).map(project => project.id), ['festival', 'rail']);
+  assert.equal(orderShiftsLeft(next, 'rail'), 2);
 });
 
-test('Обычные заявки принимают от трёх до пяти смен в пределах календарного срока', () => {
-  for (const project of clientOffers.filter(({ urgentRate }) => !urgentRate)) {
-    const max = project.maxDeadline;
+test('Заявки принимают срок от одной смены до верхней границы заказа и календаря', () => {
+  for (const project of clientOffers) {
+    const max = project.urgentRate ? 2 : project.maxDeadline;
+    assert.ok(project.urgentRate ? max <= 2 : max >= 3 && max <= 5, project.id);
     for (let available = 0; available <= 6; available += 1) {
       for (let deadline = 0; deadline <= 6; deadline += 1) {
         assert.equal(!!makeBrief(project.id, { deadline }, available),
-          deadline >= 3 && deadline <= Math.min(max, 5, available), `${project.id}, срок ${deadline}, остаток ${available}`);
+          deadline >= 1 && deadline <= Math.min(max, available), `${project.id}, срок ${deadline}, остаток ${available}`);
       }
     }
+  }
+});
+
+test('При сроке до смены 6 оба типа заказов можно сдать в смену 5, а в смену 6 заявки исчезают', () => {
+  const first = finish(signBrief(pair(), 'fair'));
+  const team = { ...first, day: 5, office: 2, cash: 3000, staff: ['dev', 'senior', 'qa', 'generalist'],
+    assigned: ['dev', 'senior', 'qa', 'generalist'], knownOffers: ['museum', 'radio'], orderDeadlines: { museum: 5, radio: 5 } };
+  for (const id of team.knownOffers) {
+    assert.equal(orderDeadlineShift(team, id), 6);
+    const signed = signBrief(team, id, { deadline: 1, hours: 8 });
+    const completed = finish(signed);
+    assert.equal(completed.contracts.at(-1).day, 5);
+    assert.equal(completed.contracts.at(-1).result.requiredMet, true);
+    const expired = { ...team, day: 6 };
+    assert.ok(!orderCatalog(expired).some(({ project }) => project.id === id));
+    assert.equal(signBrief(expired, id, { deadline: 1 }), expired);
   }
 });
 
@@ -459,10 +476,10 @@ test('Просроченная заявка заменяется новой, с�
   assert.equal(orderShiftsLeft(late, 'museum'), 0);
   assert.equal(signBrief(late, 'museum'), late);
   assert.deepEqual(ids(late), ['rail', 'garden']);
-  assert.equal(orderShiftsLeft(late, 'rail'), 3);
-  for (const id of ['rail', 'garden']) {
+  assert.equal(orderShiftsLeft(late, 'rail'), 2);
+  for (const [id, window] of [['rail', 2], ['garden', 3]]) {
     const deadline = orderDeadlineShift(late, id);
-    assert.equal(deadline, late.day + 3);
+    assert.equal(deadline, late.day + window);
     assert.equal(orderShiftsLeft({ ...late, day: deadline - 1 }, id), 1);
     assert.equal(orderShiftsLeft({ ...late, day: deadline }, id), 0);
   }
@@ -476,7 +493,7 @@ test('Просроченная заявка заменяется новой, с�
   const previousSave = { ...late, orderDeadlines: undefined, knownOffers: ['museum', 'festival', 'rail'], declinedOrders: ['museum'] };
   const updated = restoreStudio(previousSave);
   assert.deepEqual(ids(updated), ['rail', 'garden']);
-  assert.equal(updated.orderDeadlines.rail, late.day + 2);
+  assert.equal(updated.orderDeadlines.rail, late.day + 1);
   assert.deepEqual(restoreStudio(updated).orderDeadlines, updated.orderDeadlines);
 });
 
@@ -544,8 +561,8 @@ test('Заказы на тестирование и срочную разраб�
 test('Срочные заказы дают выбор из 1 и 2 смен и платят надбавку после приёмки', () => {
   for (const project of clientOffers.filter(project => project.urgentRate)) {
     const { id, price, urgentRate } = project;
-    assert.equal(clientOfferWindow(project), 3);
-    assert.equal(clientOfferWindow({ ...project, maxDeadline: 1 }), 2);
+    assert.equal(maxProjectDeadline(project), 2);
+    assert.equal(maxProjectDeadline({ ...project, maxDeadline: 1 }), 1);
     const short = makeBrief(id, { deadline: 1 });
     const long = makeBrief(id, { deadline: 2 });
     assert.deepEqual([short.deadline, long.deadline, long.fixedDeadline, long.urgencyBonus], [1, 2, false, roundToTen((price + urgentRate) * long.required / 1.5) - roundToTen(price * long.required / 1.5)], id);
@@ -575,7 +592,7 @@ test('Срочные заказы дают выбор из 1 и 2 смен и п
   }
   assert.equal(makeBrief('harbor', { deadline: 5 }).deadline, 5);
   assert.equal(makeBrief('harbor', { deadline: 6 }), null);
-  assert.equal(makeBrief('garden', { deadline: 1 }), null);
+  assert.equal(makeBrief('garden', { deadline: 1 }).deadline, 1);
   assert.equal(makeBrief('radio', { required: 6 }).payment, 2000);
 });
 
@@ -1018,22 +1035,19 @@ test('Дополнительное место оплачивается посл�
   assert.equal(scene.crew.find(member => member.seat === 4).occupied, true);
 });
 
-test('Достижение выдаётся после последнего несрочного заказа при отказе от всех срочных', () => {
+test('Достижение выдаётся после последнего несрочного заказа без выполнения срочных', () => {
   let team = { ...start(), office: 2, cash: 4000 };
   for (const id of ['dev', 'qa', 'generalist', 'senior']) team = hire(team, id);
   team = invest(finish(signBrief(team, 'fair')), 'bench');
   for (const project of clientOffers) {
-    if (project.urgentRate) {
-      team = declineOrder(team, project.id);
-    } else if (project.id !== 'shop-qa') {
-      team = finish(signBrief(team, project.id, { hours: 5 }));
-      assert.ok(team.contracts.at(-1).result.requiredMet, project.id);
-    } else {
-      break;
-    }
+    if (project.urgentRate) continue;
+    if (project.id === 'shop-qa') break;
+    team = finish(signBrief(team, project.id, { hours: 5 }));
+    assert.equal(team.contracts.at(-1).id, project.id);
+    assert.ok(team.contracts.at(-1).result.requiredMet, project.id);
   }
 
-  assert.ok(team.declinedOrders.length > 0);
+  assert.ok(team.knownOffers.includes('rail') && !inboxOffers(team).some(({ id }) => id === 'rail'));
   assert.ok(!studioAwards(team).includes('all-orders'));
   const failed = finish(signBrief(team, 'shop-qa', { deadline: 3, hours: 1 }));
   assert.equal(failed.contracts.at(-1).result.requiredMet, false);
