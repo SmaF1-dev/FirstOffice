@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { catalog, collection, studioAwards } from '../src/achievements.js';
-import { activateEvent, controlExample, declineOrder, deferChange, flowerGrowth, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers, orderCatalog,
+import { activateEvent, controlExample, declineOrder, deferChange, flowerGrowth, forecastStudio, hasAnalyst, inboxOffers, invest, newStudio, offers, orderCatalog, orderShiftsLeft,
   projectBaseline, projectHistory, restoreStudio, runStudioShift, seatWorker, settleStudioShift, shiftDuration, signBrief,
   staffChange, startStudioShift, waterFlower } from '../src/studio-campaign.js';
 import { bellmanView, shiftAnalysis, simplexView } from '../src/studio-analysis.js';
@@ -17,6 +17,12 @@ import { newPostalGame, postalAnalysis, postalMoves, restartPostalGame, sailPost
 const start = () => ({ ...newStudio('misha'), phase: 'office' });
 const hire = (studio, id) => staffChange(studio, 'hire', id);
 const pair = () => hire(hire(start(), 'dev'), 'qa');
+function legacyFair(studio, deadline, terms) {
+  const signed = signBrief(studio, 'fair', terms);
+  const brief = { ...signed.active.brief, deadline };
+  delete brief.clientDeadline;
+  return { ...signed, active: { ...signed.active, brief, progress: initialProgress(brief, signed.cash) } };
+}
 const recommend = studio => forecastStudio(studio).route[0].action;
 function finish(studio) {
   while (studio.active) studio = runStudioShift(studio, recommend(studio).id);
@@ -62,7 +68,7 @@ test('Линейная модель соблюдает очередь, навы�
 });
 
 test('Бюджет часов учитывает срок, остаток блоков, приёмку и общий резерв', () => {
-  const brief = makeBrief('fair', { required: 6, deadline: 3, hours: 8 });
+  const brief = { ...makeBrief('fair', { required: 6, hours: 8 }), deadline: 3 };
   const studio = pair();
   const resources = shiftResources(studio, brief.hours);
   assert.deepEqual(projectHours(brief, null, resources), {
@@ -78,8 +84,8 @@ test('Бюджет часов учитывает срок, остаток бло
   assert.equal(projectHours(brief, remaining, shiftResources(senior, brief.hours)).speedBonus, 8);
 });
 
-test('Ярмарка на 6 блоков за 4 смены по 3 часа сдаётся с подготовкой к приёмке', () => {
-  let studio = signBrief(pair(), 'fair', { required: 6, deadline: 4, hours: 3 });
+test('Сохранённая ярмарка на 4 смены сдаётся по прежним условиям', () => {
+  let studio = restoreStudio(legacyFair(pair(), 4, { required: 6, hours: 3 }));
   const { brief } = studio.active;
   const resources = shiftResources(studio, brief.hours);
   assert.deepEqual(projectHours(brief, null, resources).qa, { required: 7, available: 8 });
@@ -105,7 +111,7 @@ test('Ярмарка на 6 блоков за 4 смены по 3 часа сд�
 });
 
 test('С готовыми блоками можно пустить часы на обе работы или на одну', () => {
-  const signed = signBrief(pair(), 'fair', { required: 6, deadline: 4 });
+  const signed = legacyFair(pair(), 4, { required: 6 });
   const second = runStudioShift(signed, recommend(signed).id);
   const { brief, progress } = second.active;
   assert.deepEqual([progress.dev, progress.qa, progress.left], [3, 2, 3]);
@@ -152,7 +158,9 @@ test('Срок, объём, загрузка и деньги влияют на �
   assert.equal(overpromised.contracts[0].result.ready, 3);
   assert.equal(overpromised.contracts[0].result.payment, 0);
   assert.equal(finish(signBrief(overpromised, 'museum', { hours: 4 })).cash, 1063);
-  assert.equal(finish(signBrief(studio, 'fair', { required: 6, deadline: 4 })).contracts[0].result.ready, 6);
+  const extended = signBrief(studio, 'fair', { required: 6, deadline: 4 });
+  assert.equal(extended.active.brief.deadline, 4);
+  assert.equal(finish(extended).contracts[0].result.ready, 6);
   const adjusted = signBrief(studio, 'fair', { required: 4 });
   assert.equal(signBrief(adjusted, 'fair', { deadline: 4 }), adjusted);
   assert.equal(finish(adjusted).contracts[0].result.payment, 0);
@@ -175,7 +183,7 @@ test('Оплата зависит от числа блоков, а зарпла�
   assert.equal(first.reports[0].brief.deadline, 2);
 });
 
-test('Можно подписать ТЗ на одну смену и час, выплаты учитывают личные лимиты и аренду', () => {
+test('Обычный заказ можно подписать на одну смену и час, выплаты учитывают лимиты и аренду', () => {
   const studio = { ...pair(), office: 1, assigned: ['dev'] };
   const signed = signBrief(studio, 'fair', { deadline: 1, hours: 1 });
   assert.equal(signed.active.brief.hours, 1);
@@ -215,9 +223,9 @@ test('После перезагрузки прогноз и очередь пр�
 function throughDemo() {
   let studio = finish(signBrief(pair(), 'fair'));
   studio = finish(signBrief(studio, 'museum'));
-  assert.deepEqual(offers(studio).map(project => project.id), ['festival', 'rail', 'garden', 'harbor', 'radio']);
+  assert.deepEqual(offers(studio).map(project => project.id), ['festival', 'rail']);
   studio = hire(invest(studio, 'office'), 'generalist');
-  studio = finish(signBrief(studio, 'festival', { required: 8, hours: 5 }));
+  studio = finish(signBrief(studio, 'festival', { required: 5, hours: 5 }));
   studio = hire(staffChange(studio, 'fire', 'qa'), 'analyst');
   assert.ok(hasAnalyst(studio));
   const demo = signBrief(studio, 'demo');
@@ -236,8 +244,8 @@ test('Кампания выходит на самостоятельный рел
   const independent = finish(signBrief(studio, 'independent'));
   assert.equal(independent.ending.id, 'independent');
   assert.equal(independent.ending.report.result.launchFee, 240);
-  assert.equal(independent.cash, 683);
-  assert.equal(independent.reports.length, 16);
+  assert.equal(independent.cash, 235);
+  assert.equal(independent.reports.length, 15);
   const publisher = finish(signBrief(studio, 'publisher'));
   assert.equal(publisher.ending.id, 'publisher');
   assert.equal(publisher.ending.report.result.payment, 1190);
@@ -332,25 +340,44 @@ test('К дедлайну остаются полезные варианты, а
   assert.equal(tradeoff.length, 3);
 });
 
-test('Шесть заявок открываются группами и остаются доступны после появления демо', () => {
-  let studio = finish(signBrief(pair(), 'fair'));
-  assert.deepEqual(studio.knownOffers, ['museum', 'festival']);
-  studio = signBrief(studio, 'museum');
-  assert.equal(signBrief(studio, 'festival'), studio);
-  assert.equal(declineOrder(studio, 'museum'), studio);
-  for (const count of [3, 5, 6]) {
-    studio = runStudioShift(studio, recommend(studio).id);
-    assert.equal(studio.knownOffers.length, count);
-  }
-  const restored = restoreStudio(JSON.parse(JSON.stringify({ ...studio, queue: ['garden', 'rail'] })));
-  assert.ok(!('queue' in restored));
-  assert.deepEqual(restored.knownOffers, studio.knownOffers);
-  const chosen = finish(signBrief(restored, 'garden'));
-  assert.equal(chosen.contracts.at(-1).id, 'garden');
-  assert.deepEqual(offers(chosen).map(project => project.id), ['festival', 'rail', 'harbor', 'radio', 'demo']);
-  const extra = finish(signBrief(chosen, 'harbor'));
-  assert.equal(extra.contracts.at(-1).result.requiredMet, true);
-  assert.deepEqual(offers(extra).map(project => project.id), ['festival', 'rail', 'radio', 'demo']);
+test('Ожидающие заказы теряют смены по календарю, выбранный срок подписанного ТЗ сохраняется', () => {
+  const first = finish(signBrief(pair(), 'fair'));
+  assert.deepEqual(first.knownOffers, ['museum', 'festival']);
+  assert.deepEqual(['museum', 'festival'].map(id => orderShiftsLeft(first, id)), [4, 5]);
+  const museum = signBrief(first, 'museum', { deadline: 3 });
+  assert.equal(signBrief(museum, 'festival'), museum);
+  assert.equal(declineOrder(museum, 'museum'), museum);
+  const pending = startStudioShift(museum, recommend(museum).id, 1000);
+  assert.equal(orderShiftsLeft(pending, 'festival'), 5);
+  const restored = restoreStudio(JSON.parse(JSON.stringify(pending)));
+  const second = settleStudioShift(restored, 1000 + shiftDuration);
+  assert.equal(orderShiftsLeft(second, 'festival'), 4);
+  assert.equal(second.active.brief.deadline, 3);
+  const next = finish(second);
+  assert.equal(orderShiftsLeft(next, 'festival'), 2);
+  assert.equal(signBrief(next, 'festival', { deadline: 3 }), next);
+  assert.equal(signBrief(next, 'festival').active.brief.deadline, 2);
+  assert.equal(orderShiftsLeft(next, 'rail'), 5);
+});
+
+test('Просроченная заявка заменяется новой, срочные и старые сохранения соблюдают календарь', () => {
+  const first = finish(signBrief(pair(), 'fair'));
+  const late = finish(signBrief(first, 'festival', { deadline: 5, hours: 1 }));
+  const ids = studio => inboxOffers(studio).map(project => project.id);
+  assert.equal(orderShiftsLeft(late, 'museum'), 0);
+  assert.equal(signBrief(late, 'museum'), late);
+  assert.deepEqual(ids(late), ['rail', 'garden']);
+  assert.equal(orderShiftsLeft(late, 'rail'), 5);
+  const railLastDay = { ...late, day: late.orderDeadlines.rail };
+  assert.equal(signBrief(railLastDay, 'rail', { deadline: 5 }).active.brief.deadline, 1);
+  assert.equal(orderShiftsLeft(late, 'fair'), Infinity);
+  assert.equal(orderShiftsLeft(late, 'demo'), Infinity);
+
+  const previousSave = { ...late, orderDeadlines: undefined, knownOffers: ['museum', 'festival', 'rail'], declinedOrders: ['museum'] };
+  const updated = restoreStudio(previousSave);
+  assert.deepEqual(ids(updated), ['rail', 'garden']);
+  assert.equal(updated.orderDeadlines.rail, late.day + 4);
+  assert.deepEqual(restoreStudio(updated).orderDeadlines, updated.orderDeadlines);
 });
 
 test('Отказ сохраняется, освобождает список и оставляет путь к демо', () => {
@@ -370,19 +397,117 @@ test('Отказ сохраняется, освобождает список и 
   assert.equal(signBrief(studio, 'demo').active.brief.id, 'demo');
 });
 
-test('Обычные заявки окупаются при сдаче в мастерской, подписанная оплата сохраняется', () => {
+test('Первые шесть заявок окупаются в мастерской, подписанная оплата сохраняется', () => {
   const studio = hire({ ...pair(), office: 1, cash: 2000 }, 'generalist');
-  const profits = clientOffers.map(({ id }) => {
+  const profits = clientOffers.slice(0, 6).map(({ id }) => {
     const brief = makeBrief(id);
     const { result } = forecastProject(brief, initialProgress(brief, studio.cash), studio);
     assert.ok(result.requiredMet, id);
     return result.cash - studio.cash;
   });
-  assert.deepEqual(profits, [80, 290, 174, 176, 320, 264]);
+  assert.deepEqual(profits, [400, 610, 1496, 478, 960, 1360]);
 
   const museum = signBrief(finish(signBrief(pair(), 'fair')), 'museum');
   const previous = { ...museum, active: { ...museum.active, brief: { ...museum.active.brief, payment: 760 } } };
   assert.equal(finish(restoreStudio(previous)).contracts.at(-1).result.payment, 760);
+});
+
+test('Заказы на тестирование и срочную разработку требуют разных составов команды', () => {
+  const testing = { ...start(), office: 1, bench: true, staff: ['qa', 'qa-extra', 'generalist'], assigned: ['qa', 'qa-extra', 'generalist'] };
+  const development = { ...start(), office: 1, staff: ['senior', 'dev', 'qa'], assigned: ['senior', 'dev', 'qa'] };
+  const profiles = [
+    ['guide-qa', 0, 11, false, 1020],
+    ['shop-qa', 0, 10, false, 840],
+    ['tournament-qa', 0, 12, true, 2250],
+    ['save-patch', 25, 1, true, 2550],
+    ['matchmaking-module', 25, 1.8, true, 2600],
+    ['map-converter', 24, 1.6, true, 2240],
+  ];
+  for (const [id, dev, qa, fixedDeadline, payout] of profiles) {
+    const brief = makeBrief(id);
+    const progress = initialProgress(brief, 2500);
+    const team = dev ? development : testing;
+    const hours = projectHours(brief, progress, shiftResources(team, brief.hours));
+    assert.deepEqual([hours.dev.required, hours.qa.required, brief.fixedDeadline, brief.clientBuild], [dev, qa, fixedDeadline, !dev], id);
+    const forecast = forecastProject(brief, progress, team);
+    assert.deepEqual([forecast.result.requiredMet, forecast.result.payment], [true, payout], id);
+    assert.ok(forecast.result.cash > progress.cash, id);
+    assert.equal(forecastProject(brief, progress, dev ? testing : development).result.requiredMet, false, id);
+
+    const largestScope = clientOffers.find(project => project.id === id).scope.at(-1);
+    const largest = makeBrief(id, { required: largestScope, hours: 8 });
+    const highest = forecastProject(largest, initialProgress(largest, 2500), team);
+    assert.deepEqual([highest.result.requiredMet, highest.result.payment], [true, largest.payment], id);
+  }
+});
+
+test('Срочные заказы держат свой срок и платят надбавку сильной команде после приёмки', () => {
+  const rail = makeBrief('rail', { deadline: 5 });
+  const testers = { ...start(), office: 1, staff: ['qa', 'qa-extra', 'generalist'], assigned: ['qa', 'qa-extra', 'generalist'] };
+  const access = initialProgress(rail, 1250);
+  assert.deepEqual([access.dev, access.qa, rail.clientBuild, rail.deadline, rail.fixedDeadline], [5, 0, true, 2, true]);
+  const railForecast = forecastProject(rail, access, testers);
+  assert.ok(railForecast.route[0].action.qa > 0);
+  assert.ok(railForecast.route.every(({ action }) => action.dev === 0));
+  assert.deepEqual([railForecast.route.length, railForecast.result.ready, railForecast.result.payment, rail.urgencyBonus], [2, 5, 2100, 750]);
+  const radio = makeBrief('radio', { deadline: 4 });
+  const developers = { ...start(), staff: ['senior', 'qa'], assigned: ['senior', 'qa'] };
+  const component = forecastProject(radio, initialProgress(radio, 1250), developers);
+  assert.equal(radio.deadline, 2);
+  assert.ok(component.route.every(({ action }) => action.qa === 0));
+  assert.deepEqual([component.route.at(-1).action.accept, component.result.ready, component.result.payment, radio.urgencyBonus],
+    [true, 4, 2000, 960]);
+  for (const urgent of [rail, radio]) {
+    const weak = forecastProject(urgent, initialProgress(urgent, 1250), pair());
+    assert.deepEqual([weak.result.requiredMet, weak.result.payment], [false, 0]);
+    assert.ok(urgent.payment > makeBrief('harbor').payment);
+  }
+  assert.equal(makeBrief('harbor', { deadline: 5 }).deadline, 5);
+  assert.equal(makeBrief('garden', { deadline: 1 }).deadline, 1);
+  assert.equal(makeBrief('radio', { required: 6 }).payment, 3000);
+});
+
+test('Прогноз и расчёт досрочной сдачи останавливаются сразу и платят один раз', () => {
+  const team = hire(hire(start(), 'dev'), 'generalist');
+  const signed = signBrief(team, 'fair', { hours: 5 });
+  const saved = startStudioShift(signed, recommend(signed).id, 1000);
+  assert.equal(saved.cash, 455);
+  const restored = restoreStudio(JSON.parse(JSON.stringify(saved)));
+  const now = 1000 + shiftDuration;
+  const completed = settleStudioShift(restored, now);
+  assert.equal(settleStudioShift(completed, now), completed);
+  assert.equal(completed.cash, 995);
+  assert.deepEqual([completed.contracts[0].result.early, completed.contracts[0].result.shiftsUsed, completed.active], [true, 1, null]);
+  assert.equal(completed.cashHistory.filter(entry => entry.amount === 540).length, 1);
+  const forecast = forecastStudio(signed);
+  assert.equal(forecast.result.cash, completed.cash);
+  assert.equal(forecast.route.length, 1);
+  assert.equal(forecast.route[0].child.branches.length, 0);
+  assert.ok(signBrief({ ...completed, reportDue: false }, 'museum').active);
+  const bankrupt = runStudioShift({ ...signed, cash: 0 }, recommend(signed).id);
+  assert.equal(bankrupt.ending.id, 'bankrupt');
+});
+
+test('Универсал выгоден на небольшом смешанном заказе, профильная пара на крупном', () => {
+  const specialists = pair();
+  const flexible = hire(start(), 'generalist');
+  const hybrid = hire(hire(start(), 'dev'), 'generalist');
+  const senior = { ...start(), staff: ['senior', 'qa'], assigned: ['senior', 'qa'] };
+  const cost = (id, studio, hours) => {
+    const brief = makeBrief(id, { hours });
+    const { route, result } = forecastProject(brief, initialProgress(brief, 1250), studio);
+    return [result.requiredMet, route.length, route.reduce((sum, { action }) => sum + action.cost, 0)];
+  };
+  assert.deepEqual(cost('garden', flexible), [true, 2, 260]);
+  assert.deepEqual(cost('garden', specialists), [false, 2, 268]);
+  assert.deepEqual(cost('garden', hybrid), [true, 2, 440]);
+  assert.deepEqual(cost('harbor', specialists), [true, 4, 608]);
+  assert.deepEqual(cost('harbor', flexible), [false, 4, 520]);
+  assert.deepEqual(cost('harbor', hybrid), [true, 3, 714]);
+  assert.deepEqual(cost('fair', hybrid, 3), [true, 2, 264]);
+  assert.deepEqual(cost('fair', hybrid, 5), [true, 1, 220]);
+  assert.deepEqual(cost('harbor', senior, 4), [true, 4, 752]);
+  assert.deepEqual(cost('harbor', senior, 5), [true, 4, 896]);
 });
 
 test('События имеют 50 сюжетов, редкие группы и сохраняемый одноразовый эффект', () => {
@@ -728,7 +853,7 @@ test('Достижения учитывают только совершённы�
 test('Достижение за все заказы открывается после сдачи последнего клиентского ТЗ', () => {
   const last = clientOffers.at(-1);
   const first = finish(signBrief(pair(), 'fair'));
-  const team = hire({ ...first, office: 1, cash: 2000 }, 'generalist');
+  const team = hire(hire({ ...first, office: 2, cash: 4000 }, 'generalist'), 'senior');
   const beforeLast = clientOffers.slice(0, -1).reduce((studio, { id }) => finish(signBrief(studio, id)), team);
   assert.deepEqual(beforeLast.contracts.map(contract => contract.id), ['fair', ...clientOffers.slice(0, -1).map(project => project.id)]);
   assert.ok(beforeLast.contracts.every(contract => contract.result.requiredMet));
@@ -743,7 +868,9 @@ test('Достижение за все заказы открывается по�
   }
 
   let finalShift = signBrief(beforeLast, last.id);
-  while (finalShift.active.progress.left > 1) finalShift = runStudioShift(finalShift, recommend(finalShift).id);
+  while (finalShift.active && !recommend(finalShift).accept) finalShift = runStudioShift(finalShift, recommend(finalShift).id);
+  assert.ok(finalShift.active);
+  assert.ok(recommend(finalShift).accept);
   const pending = startStudioShift(finalShift, recommend(finalShift).id, 1000);
   assert.ok(!studioAwards(pending).includes('all-orders'));
   const completed = settleStudioShift(pending, 1000 + shiftDuration);

@@ -68,12 +68,13 @@ export function bestInteger(model, demand) {
   return best;
 }
 
-export function bellman(start, horizon, actions, transition, key, valueOf = state => state.cash, compare = (a, b) => a - b) {
+export function bellman(start, horizon, actions, transition, key, valueOf = state => state.cash, compare = (a, b) => a - b,
+  finished = () => false) {
   const memo = new Map();
   function visit(state, remaining) {
     const id = `${remaining}:${key(state)}`;
     if (memo.has(id)) return memo.get(id);
-    if (!remaining) {
+    if (!remaining || finished(state)) {
       const terminal = { id, state, remaining, value: valueOf(state), branches: [] };
       memo.set(id, terminal);
       return terminal;

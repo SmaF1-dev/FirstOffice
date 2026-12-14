@@ -28,7 +28,7 @@ export const projects = [
   { id: 'museum', title: 'Квест для музея', type: 'Заказ', client: 'Городской музей', scope: [4, 5, 6], deadline: 3, maxDeadline: 4, hours: 6,
     feature: 'Станции квеста', extra: 'Секретная станция', dev: 2.5, qa: 1, acceptance: 1, price: 260,
     brief: 'Музей заказал квест по экспозиции. Выберите, сколько станций войдёт в сборку.' },
-  { id: 'festival', title: 'Симулятор для фестиваля', type: 'Заказ', client: 'Команда фестиваля', scope: [5, 6, 7, 8], deadline: 3, maxDeadline: 4, hours: 6,
+  { id: 'festival', title: 'Симулятор для фестиваля', type: 'Заказ', client: 'Команда фестиваля', scope: [5, 6, 7, 8], deadline: 3, maxDeadline: 5, hours: 6,
     feature: 'Сценарии доставки', extra: 'Режим на время', dev: 2, qa: 1.5, acceptance: 1, price: 250,
     brief: 'Фестиваль ждёт короткий симулятор курьера. Каждый сценарий требует больше времени на тестирование.' },
   { id: 'demo', title: 'Демо «Островной почты»', type: 'Своя игра', client: 'Студия', scope: [5], deadline: 4, maxDeadline: 5, hours: 6,
@@ -43,18 +43,36 @@ export const projects = [
 ];
 
 export const clientOffers = [...projects.slice(1, 3),
-  { id: 'rail', title: 'Тренажёр для вокзала', type: 'Заказ', client: 'Служба пассажиров', scope: [4, 5, 6],
-    deadline: 3, maxDeadline: 4, hours: 5, feature: 'Маршруты', dev: 2, qa: 1.5, acceptance: 1, price: 270,
-    brief: 'Пассажиры учатся ориентироваться на вокзале. Сценарии нужно испытать на разных маршрутах.' },
+  { id: 'rail', title: 'Тренажёр для вокзала', type: 'Заказ', client: 'Служба пассажиров', scope: [5, 6, 7],
+    deadline: 2, offerWindow: 5, hours: 5, feature: 'Маршруты', dev: 0, qa: 2, acceptance: 1, price: 270, urgentRate: 150, clientBuild: true,
+    brief: 'Клиент уже собрал тренажёр. Испытайте все выбранные маршруты и проведите общую приёмку.' },
   { id: 'garden', title: 'Игра для ботанического сада', type: 'Заказ', client: 'Ботанический сад', scope: [3, 4, 5],
-    deadline: 2, maxDeadline: 3, hours: 5, feature: 'Экспонаты', dev: 2, qa: 1, acceptance: 1, price: 260,
+    deadline: 2, maxDeadline: 3, hours: 5, feature: 'Экспонаты', dev: 1.5, qa: 1.5, acceptance: 1, price: 260,
     brief: 'Соберите короткий маршрут по оранжерее с заданиями для посетителей.' },
-  { id: 'harbor', title: 'Симулятор пристани', type: 'Заказ', client: 'Речное пароходство', scope: [5, 6, 7],
-    deadline: 4, maxDeadline: 5, hours: 6, feature: 'Рейсы', dev: 3, qa: 1, acceptance: 1, price: 320,
-    brief: 'Каждый рейс нужно смоделировать отдельно. Тестирование короче, чем разработка.' },
-  { id: 'radio', title: 'Викторина для радио', type: 'Заказ', client: 'Радио «Маяк»', scope: [3, 4, 5],
-    deadline: 2, maxDeadline: 3, hours: 4, feature: 'Раунды', dev: 1.5, qa: 1.5, acceptance: 1, price: 260,
-    brief: 'Заказчик ждёт небольшую викторину к эфиру. Ответы и развилки нужно проверить.' },
+  { id: 'harbor', title: 'Симулятор пристани', type: 'Заказ', client: 'Речное пароходство', scope: [6, 7, 8],
+    deadline: 4, maxDeadline: 5, hours: 6, feature: 'Рейсы', dev: 4, qa: .5, acceptance: 1, price: 320,
+    brief: 'Смоделируйте серию однотипных рейсов. На разработку каждого уходит 4 часа, на проверку достаточно получаса.' },
+  { id: 'radio', title: 'Викторина для радио', type: 'Заказ', client: 'Радио «Маяк»', scope: [4, 5, 6],
+    deadline: 2, offerWindow: 5, hours: 6, feature: 'Раунды', dev: 3.5, qa: 0, acceptance: 1, price: 260, urgentRate: 240,
+    brief: 'К ближайшему эфиру нужно добавить модуль раундов. После разработки достаточно проверить модуль на общей приёмке.' },
+  { id: 'guide-qa', title: 'Тестирование мобильного гида', type: 'Заказ', client: 'Выставочный центр', scope: [4, 5, 6],
+    deadline: 3, maxDeadline: 4, hours: 5, feature: 'Маршруты гида', dev: 0, qa: 2.5, acceptance: 1, price: 255, clientBuild: true,
+    brief: 'Гид уже собран. Проверьте маршруты на телефонах, в том числе при слабой связи и без интернета.' },
+  { id: 'save-patch', title: 'Патч сохранений', type: 'Заказ', client: 'Студия «Берег»', scope: [5, 6],
+    deadline: 2, offerWindow: 5, hours: 6, feature: 'Сценарии сохранения', dev: 5, qa: 0, acceptance: 1, price: 290, urgentRate: 220,
+    brief: 'Восстановите перенос прогресса между версиями игры. Клиент проверит готовый патч на общей приёмке.' },
+  { id: 'shop-qa', title: 'Тестирование магазина в игре', type: 'Заказ', client: 'Студия «Мозаика»', scope: [3, 4, 5],
+    deadline: 3, maxDeadline: 4, hours: 5, feature: 'Сценарии покупки', dev: 0, qa: 3, acceptance: 1, price: 280, clientBuild: true,
+    brief: 'Клиент прислал обновление магазина. Проверьте покупку, отмену и повторное получение предметов.' },
+  { id: 'matchmaking-module', title: 'Модуль подбора соперников', type: 'Заказ', client: 'Студия «Матч»', scope: [4, 5],
+    deadline: 2, offerWindow: 5, hours: 7, feature: 'Режимы подбора', dev: 6.25, qa: .2, acceptance: 1, price: 370, urgentRate: 280,
+    brief: 'К старту сезона настройте правила подбора игроков. Затем быстро проверьте соединение и сдайте модуль.' },
+  { id: 'tournament-qa', title: 'Тестирование турнирной сборки', type: 'Заказ', client: 'Команда турнира', scope: [5, 6, 7],
+    deadline: 2, offerWindow: 5, hours: 5, feature: 'Турнирные сценарии', dev: 0, qa: 2.2, acceptance: 1, price: 300, urgentRate: 150, clientBuild: true,
+    brief: 'Сборка готова к проверке. До начала турнира испытайте вход в матч, переподключение и запись результатов.' },
+  { id: 'map-converter', title: 'Конвертер игровых карт', type: 'Заказ', client: 'Студия «Атлас»', scope: [4, 5, 6],
+    deadline: 3, offerWindow: 6, hours: 6, feature: 'Форматы карт', dev: 6, qa: .15, acceptance: 1, price: 330, urgentRate: 230,
+    brief: 'Перенесите карты из старого редактора в новый. Проверьте импорт на контрольных картах и проведите приёмку.' },
 ];
 
 export const expressJob = { title: 'Срочная клиентская правка', dev: 2, qa: 1, payment: 185 };
@@ -79,15 +97,22 @@ export function makeCandidates(seed) {
 export const crewCandidates = studio => studio.candidates ?? candidates;
 export const studioWorker = (studio, id) => crewCandidates(studio).find(worker => worker.id === id);
 
-export function makeBrief(id, changes = {}) {
+export function makeBrief(id, changes = {}, availableShifts = Infinity) {
   const project = projectById[id];
   if (!project) return null;
-  const { required = project.scope[0], deadline = project.deadline, hours = project.hours } = changes;
-  if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < 1 || deadline > project.maxDeadline ||
+  const { required = project.scope[0], hours = project.hours } = changes;
+  const clientDeadline = project.type === 'Заказ';
+  const fixedDeadline = !!project.urgentRate;
+  const maxDeadline = Math.min(project.maxDeadline ?? project.deadline, availableShifts);
+  const defaultDeadline = Math.min(project.deadline, maxDeadline);
+  const deadline = fixedDeadline ? defaultDeadline : (changes.deadline ?? defaultDeadline);
+  if (!project.scope.includes(required) || !Number.isInteger(deadline) || deadline < 1 || deadline > maxDeadline ||
     !Number.isInteger(hours) || hours < 1 || hours > maxShiftLength) return null;
+  const urgencyBonus = (project.urgentRate ?? 0) * required;
   return {
-    id, required, extra: false, deadline, hours, acceptance: project.acceptance, dev: project.dev, qa: project.qa,
-    payment: project.price * required, bonus: 0, launchFee: project.launchFee ?? 0, advance: 0,
+    id, required, extra: false, deadline, clientDeadline, fixedDeadline, clientBuild: !!project.clientBuild,
+    hours, acceptance: project.acceptance, dev: project.dev, qa: project.qa,
+    payment: project.price * required + urgencyBonus, urgencyBonus, bonus: 0, launchFee: project.launchFee ?? 0, advance: 0,
     express: project.express ?? 0, expressPayment: expressJob.payment,
   };
 }

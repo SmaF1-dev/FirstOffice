@@ -21,7 +21,8 @@ export function studioFurniture(level, bench) {
     item('plant1', 'Напольное растение', [4.31, -1.98, .60, .60], undefined, 'plant'),
   ];
   if (bench) furniture.push(item('server', 'Сервер', studioServer, undefined, 'metal'));
-  if (level === 1) furniture.push(item('box0', 'Коробка 1', [3.46, 2.03, .81, .70]), item('box1', 'Коробка 2', [4.06, 2.39, .81, .70]));
+  if (level === 1) furniture.push(item('box0', 'Запасное колесо', [3.46, 2.03, .81, .70], undefined, 'metal'),
+    item('box1', 'Коробка', [4.06, 2.39, .81, .70]));
   else furniture.push(item('cabinet', 'Тумба', [5.40, -2.78, .78, .79]));
   if (level === 3) furniture.push(item('studioRug', 'Большой ковёр', [6.70, .68, 2.76, 2.56], [], 'rug'));
   return furniture;

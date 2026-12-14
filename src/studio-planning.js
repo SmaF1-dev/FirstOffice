@@ -7,6 +7,7 @@ export const completeBlocks = value => Math.floor(value + epsilon);
 export const rushPayment = brief => brief.expressPayment ?? 225;
 export const acceptanceHoursLeft = (brief, progress) => clean(brief.acceptance - (progress?.reviewPrep ?? 0));
 const targetOf = brief => brief.required + Number(brief.extra);
+export const deliveredBlocks = (brief, dev, qa) => completeBlocks(brief.qa ? qa : dev);
 const planModes = [
   { weights: [1, 8] },
   { weights: [8, 1] },
@@ -34,7 +35,8 @@ export function shiftResources(studio, hours) {
 }
 
 export const initialProgress = (brief, cash) => ({
-  left: brief.deadline, dev: 0, qa: 0, cash, accepted: false, reviewPrep: 0, express: brief.express, broke: false,
+  left: brief.deadline, dev: brief.clientBuild ? targetOf(brief) : 0, qa: 0, cash,
+  accepted: false, reviewPrep: 0, express: brief.express, broke: false,
 });
 
 export function projectHours(brief, progress, resources) {
@@ -60,7 +62,7 @@ function modelFor(brief, progress, resources, accept, express) {
     limit('Общие часы команды', [dev, qa], resources.dev + resources.qa + resources.shared - fixedDev - fixedQA),
     limit('Стенд для тестирования', [0, qa], resources.bench - fixedQA),
     limit('Осталось разработать', [1, 0], targetOf(brief) - progress.dev),
-    limit('Осталось протестировать', [0, 1], targetOf(brief) - progress.qa),
+    limit('Осталось протестировать', [0, 1], brief.qa ? targetOf(brief) - progress.qa : 0),
     limit('Тестирование только после разработки', [-1, 1], progress.dev - progress.qa),
     limit('Разработка от нуля', [-1, 0], 0),
     limit('Тестирование от нуля', [0, -1], 0),
@@ -129,7 +131,7 @@ function shiftOptions(model, recordedIndex) {
 
 export function shiftPlans(brief, progress, resources, recordedPlanId) {
   const orders = progress.express ? [false, true] : [false];
-  const reviews = progress.left === 1 ? [true, false] : [false];
+  const reviews = progress.left === 1 || brief.clientDeadline ? [true, false] : [false];
   const plans = [];
   for (const express of orders) {
     for (const accept of reviews) {
@@ -144,8 +146,8 @@ export function shiftPlans(brief, progress, resources, recordedPlanId) {
         seen.add(key);
         const developed = progress.dev + dev;
         const tested = progress.qa + qa;
-        // Final review can accept a partial delivery, but only after its tested blocks form a build.
-        if (accept && completeBlocks(tested) < 1) continue;
+        const ready = deliveredBlocks(brief, developed, tested);
+        if (accept && ready < (progress.left === 1 ? 1 : brief.required)) continue;
         const title = express ? (dev || qa ? 'Срочная правка: ' + focus.toLowerCase() : 'Срочная правка') : focus;
         const binding = model.limits.slice(0, -2).filter(({ a, max }) => Math.abs(max - a[0] * dev - a[1] * qa) <= 2 * epsilon);
         const devHours = dev * brief.dev + model.fixedDev;
@@ -153,7 +155,7 @@ export function shiftPlans(brief, progress, resources, recordedPlanId) {
         const reviewPrep = progress.left > 1 && mode !== 'dev' ? prepareReview(brief, progress, resources, devHours, qaHours) : 0;
         plans.push({
           id: prefix + index, mode, title: title + (accept ? ' и приёмка' : ''),
-          dev, qa, ready: completeBlocks(tested) - completeBlocks(progress.qa), developed: clean(developed), tested: clean(tested),
+          dev, qa, ready: ready - deliveredBlocks(brief, progress.dev, progress.qa), developed: clean(developed), tested: clean(tested),
           accept, express, income: express ? rushPayment(brief) : 0, cost: resources.cost, wages: resources.wages, rent: resources.rent,
           binding: binding.map(row => row.title), model, trace, reviewPrep,
           load: allocateHours(resources, devHours, qaHours + reviewPrep),
@@ -166,7 +168,7 @@ export function shiftPlans(brief, progress, resources, recordedPlanId) {
 
 export function finalShiftChoices(brief, plans) {
   const accepting = plans.filter(plan => plan.accept);
-  const choices = accepting.some(plan => completeBlocks(plan.tested) >= brief.required) ? accepting : plans;
+  const choices = accepting.some(plan => deliveredBlocks(brief, plan.developed, plan.tested) >= brief.required) ? accepting : plans;
   return choices.filter(plan => !choices.some(other => other.accept === plan.accept && other.express === plan.express &&
     other.dev >= plan.dev - epsilon && other.qa >= plan.qa - epsilon &&
     (other.dev > plan.dev + epsilon || other.qa > plan.qa + epsilon)));
@@ -191,12 +193,12 @@ export function availableShiftPlans(brief, progress, resources, rushAccepted) {
 }
 
 function settlement(brief, progress) {
-  const ready = completeBlocks(progress.qa);
+  const ready = deliveredBlocks(brief, progress.dev, progress.qa);
   const requiredMet = progress.accepted && ready >= brief.required;
   const complete = requiredMet && ready >= targetOf(brief);
   const payment = requiredMet ? brief.payment + (complete ? brief.bonus : 0) : 0;
   const launchFee = requiredMet ? brief.launchFee : 0;
-  return { ready, requiredMet, complete, payment, launchFee, broke: progress.broke,
+  return { ready, requiredMet, complete, payment, launchFee, accepted: progress.accepted, broke: progress.broke,
     cash: progress.cash, profit: payment - launchFee };
 }
 
@@ -210,8 +212,11 @@ export function advanceShift(brief, progress, plan) {
     accepted: plan.accept, reviewPrep: clean((progress.reviewPrep ?? 0) + (plan.reviewPrep ?? 0)),
     express: progress.express - Number(plan.express), broke: false,
   };
-  if (state.left) return { state };
+  if (state.left && !plan.accept) return { state };
   const result = settlement(brief, state);
+  result.shiftsUsed = brief.deadline - state.left;
+  result.early = state.left > 0;
+  state.left = 0;
   if (state.cash + result.payment < result.launchFee) {
     state.broke = true;
     return { state, due: result.launchFee, obligation: 'Размещение игры', result };
@@ -236,14 +241,14 @@ export function forecastProject(brief, start, studio, recordedPlanId) {
   const cache = new Map();
   const node = bellman(start, start.left,
     state => {
-      if (state.broke) return [null];
       const key = [state.left, state.dev, state.qa, state.reviewPrep, state.express].join('/');
       if (!cache.has(key)) cache.set(key, shiftPlans(brief, state, resources, state === start ? recordedPlanId : undefined));
       return cache.get(key);
     },
-    (state, plan) => plan ? advanceShift(brief, state, plan) : { state },
+    (state, plan) => advanceShift(brief, state, plan),
     state => [state.left, state.dev, state.qa, state.reviewPrep, state.cash, state.accepted, state.express, state.broke].join('/'),
-    state => ({ ...settlement(brief, state), accepted: state.accepted }), compareProjectResults);
+    state => ({ ...settlement(brief, state), accepted: state.accepted }), compareProjectResults,
+    state => state.left === 0 || state.broke);
   const route = [];
   for (let step = bestBranch(node); step?.action; step = bestBranch(step.child)) route.push(step);
   return { node, route, resources, result: node.value };

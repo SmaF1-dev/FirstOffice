@@ -46,7 +46,7 @@
 #defense .team-member span { display: block; margin-top: .55cqw; color: var(--green); font-size: 1.26cqw; font-weight: 600; }
 #defense .team-member p { margin: 1cqw 0 0; font-size: 1.32cqw; text-align: left; }
 #defense .columns, #defense .architecture, #defense .demo { display: grid; gap: 2cqw; grid-template-columns: 1fr 1fr; }
-#defense .columns section, #defense .demo aside, #defense .architecture aside {
+#defense .columns section, #defense .demo form, #defense .demo section, #defense .architecture aside {
   background: #f5f7ef; border: 1px solid var(--line); border-radius: 1.25cqw; padding: 1.4cqw;
 }
 #defense .math { font-size: 1.85cqw; margin: 1cqw 0; background: var(--panel); padding: .5cqw .85cqw; border-radius: .6cqw; }
@@ -57,14 +57,18 @@
 #defense .plot canvas { display: block; width: 100%; height: 13cqw; color: #204838; font-size: 1cqw; }
 #defense .branch { display: grid; grid-template-columns: 1fr 7cqw 6cqw; padding: .62cqw; border-bottom: 1px solid #b9cbbd; }
 #defense .branch:last-of-type { background: #dce9d9; font-weight: 600; }
-#defense .demo { grid-template-columns: 64cqw 1fr; }
-#defense video { width: 100%; aspect-ratio: 16/9; border-radius: 1cqw; background: #102a24; }
+#defense .demo { grid-template-columns: minmax(0, 29cqw) minmax(0, 1fr); align-items: start; }
+#defense .demo form { display: grid; gap: .85cqw; }
+#defense .demo label { display: grid; gap: .25cqw; }
+#defense .demo select { width: 100%; padding: .5cqw; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: .45cqw; }
+#defense .demo button { border: 1px solid var(--line); }
+#defense .demo button[type="submit"] { background: var(--green); color: white; }
+#defense .demo table { width: 100%; border-collapse: collapse; text-align: left; font-size: 1.18cqw; }
+#defense .demo th, #defense .demo td { padding: .6cqw .4cqw; border-top: 1px solid var(--line); }
 #defense button {
   font: inherit; color: inherit; border: none; background: transparent; padding: .55cqw 1cqw;
   min-height: 0; box-shadow: none; border-radius: .6cqw; cursor: pointer; transform: none;
 }
-#defense .demo aside { display: grid; grid-template-rows: repeat(6,1fr); padding: .6cqw; }
-#defense .demo aside button { display: flex; align-items: center; gap: 1cqw; text-align: left; font-weight: 600; font-size: 1.55cqw; }
 #defense em { display: block; font: 400 1.18cqw/1.4 Rubik,sans-serif; }
 #defense button:hover { background: #dbe8db; }
 #defense button[aria-pressed=true] { color: white; background: var(--green); }
@@ -91,10 +95,3 @@
 #defense button:disabled { opacity: .35; cursor: default; }
 #defense .architecture section > svg { display: block; margin: .35cqw auto; transform: rotate(90deg); }
 #defense .solvers span { display: flex; align-items: center; gap: .55cqw; }
-#defense .recording { position: relative; }
-#defense .recording video { display: block; }
-#defense button[data-play][hidden] { display: none; }
-#defense button[data-play]:not([hidden]) {
-  display: flex; align-items: center; gap: .6cqw; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
-  color: var(--paper); background: var(--green); padding: 1cqw 1.5cqw; white-space: nowrap;
-}

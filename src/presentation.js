@@ -1,15 +1,22 @@
 import { controlExample } from './studio-campaign.js';
 import { icon } from './icons.js';
-import { controlView, mountPlot } from './studio-analysis.js';
+import { controlView, money, mountPlot, number, outcomeText } from './studio-analysis.js';
 
-const steps = [
-  [0, 'Условия заказа', 'Объём, срок и оплата'],
-  [3, 'План смены', 'Часы команды и стенда'],
-  [6, 'Симплекс-метод', 'Допустимые планы'],
-  [10, 'Метод Беллмана', 'Прогноз до дедлайна'],
-  [14, 'Работа команды', 'Выполнение плана'],
-  [22, 'Релиз', 'Итог работы студии'],
-];
+function demoResult({ brief, route, result }) {
+  const rows = route.map(({ action, child }, index) => {
+    const { dev, qa, cash } = child.state;
+    return `<tr><th scope="row">${index + 1}</th><td>${number(action.dev)} / ${number(action.qa)}</td>
+      <td>${number(brief.required - dev)}</td><td>${number(dev - qa)}</td>
+      <td>${action.accept ? 'Да' : 'Нет'}</td><td>${money(cash)}</td></tr>`;
+  }).join('');
+  const first = route[0]?.action;
+  return `<h3>${outcomeText(result)}</h3>
+    <p>Проверено ${result.ready} из ${brief.required}. Касса изменилась с ${money(1250)} до ${money(result.cash)}.</p>
+    ${first ? `<p><b>Симплекс, смена 1.</b> Можно разработать ${number(first.dev)} и проверить ${number(first.qa)} блока.</p>` : ''}
+    <p><b>Беллман.</b> Прогноз на ${route.length} см. учитывает часы, приёмку и оплату.</p>
+    <table><thead><tr><th scope="col">Смена</th><th scope="col">Сделано / тесты</th><th scope="col">Нужно собрать</th>
+      <th scope="col">Ждут тестов</th><th scope="col">Приёмка</th><th scope="col">Касса</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
 
 const team = [
   ['Преподаватели', [
@@ -83,19 +90,44 @@ export function present(animated, onClose) {
         </div>
       </article>
       <article hidden>
-        <small>${icon('history')} Игровой процесс</small>
-        <h2>От выбора плана до релиза</h2>
+        <small>${icon('history')} Интерактивный расчёт</small>
+        <h2>Примерьте план для ярмарки</h2>
         <div class="demo">
-          <div class="recording">
-            <video controls playsinline muted preload="metadata" poster="./assets/studio-cover.webp" aria-label="Запись игрового процесса">
-              <source src="./assets/gameplay.webm" type='video/webm; codecs="vp9"'>
-              <source src="./assets/gameplay.mp4" type="video/mp4">
-            </video>
-            <button data-play hidden>${icon('play')} Смотреть видео</button>
-          </div>
-          <aside>${steps.map(([, title, caption], i) => `<button data-step="${i}">${icon(['book', 'board', 'chart', 'history', 'team', 'flag'][i])}<span>${title}<em>${caption}</em></span></button>`).join('')}</aside>
+          <form aria-label="Параметры расчёта">
+            <label>Момент найма <select name="strategy">${strategies.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+            <label>Блоки <select name="required">${[3, 4, 5, 6].map(value => `<option${value === 6 ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
+            <label>Часов за смену <select name="hours">${[3, 4, 5, 6, 7, 8].map(value => `<option${value === 6 ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
+            <div><button type="submit">Рассчитать</button><button type="reset">Сброс</button></div>
+          </form>
+          <section aria-live="polite" data-demo-result></section>
         </div>
-        <p>Игрок выбирает план. После смены он сравнивает результат с прогнозом и корректирует следующую смену.</p>
+        <p>В этом примере на ярмарку отведены две смены. Приёмка занимает 1 ч тестирования. За готовый объём клиент платит $180 за блок.</p>
+      </article>
+      <article hidden>
+        <h2>Сложности и решения</h2>
+        <div class="columns">
+          <section><h3>Допустимый план может сорвать срок</h3>
+            <p>Симплекс учитывает часы одной смены. Беллман сравнивает, как её выпуск влияет на очередь тестирования, кассу и приёмку.</p>
+            <p>На ярмарке ранний наём даёт 6 готовых блоков. Если нанять после первой смены, команда успеет проверить только 5.</p>
+          </section>
+          <section><h3>Выплату легко начислить дважды</h3>
+            <p>Перед анимацией сохраняется ожидающий расчёт. После таймера игра записывает итог смены и убирает ожидающий расчёт.</p>
+            <p>Перезагрузка в последней смене сохраняет выплату. Возврат после расчёта её не повторяет.</p>
+          </section>
+        </div>
+      </article>
+      <article hidden>
+        <h2>Личная обратная связь</h2>
+        <p>Совместный отзыв Никиты Лютого и Артёма Трикулы</p>
+        <div class="columns">
+          <section><h3>Формат и понимание алгоритмов</h3>
+            <p>Нам понравился формат проекта. Было интересно попробовать себя в разработке игр.</p>
+            <p>Работа над игрой помогла нам лучше понять, как применять алгоритмы на практике.</p>
+          </section>
+          <section><h3>Организация работы</h3>
+            <p>На будущее нам хотелось бы получить более чёткие сроки и заранее знать, за что начисляются баллы, кто их выставляет и как проходит оценивание.</p>
+          </section>
+        </div>
       </article>
       <article hidden>
         <small>${icon('office')} Архитектура приложения на JavaScript, HTML и CSS</small>
@@ -131,36 +163,17 @@ export function present(animated, onClose) {
   document.body.append(deck);
   const find = selector => deck.querySelector(selector);
   const slides = [...deck.querySelectorAll('article')];
-  const video = find('video');
-  const videoSlide = video.closest('article');
+  const form = find('.demo form');
+  const runDemo = () => {
+    const data = new FormData(form);
+    find('[data-demo-result]').innerHTML = demoResult(controlExample(data.get('strategy'), Number(data.get('hours')), Number(data.get('required'))));
+  };
+  form.onsubmit = event => { event.preventDefault(); runDemo(); };
+  form.onreset = () => setTimeout(runDemo, 0);
+  runDemo();
   const plotContainer = find('.plot');
   const plotSlide = plotContainer.closest('article');
-  const cues = [...deck.querySelectorAll('[data-step]')];
   let index = 0, plot;
-  const start = find('[data-play]');
-  start.onclick = play;
-  video.onplaying = () => { start.hidden = true; };
-  video.onended = () => {
-    start.innerHTML = `${icon('reset')} Смотреть ещё раз`;
-    start.hidden = false;
-  };
-  function play() {
-    if (video.ended) video.currentTime = 0;
-    video.play().catch(error => {
-      if (error.name === 'AbortError') return;
-      start.hidden = false;
-      start.innerHTML = `${icon('play')} Смотреть видео`;
-    });
-  }
-  function highlight() {
-    const current = steps.findLastIndex(([time]) => time <= video.currentTime);
-    cues.forEach((cue, i) => cue.setAttribute('aria-pressed', String(i === current)));
-  }
-  video.ontimeupdate = highlight;
-  cues.forEach((cue, i) => cue.onclick = () => {
-    video.currentTime = steps[i][0];
-    play();
-  });
   function show(n) {
     if (!slides[n]) return;
     index = n;
@@ -180,11 +193,6 @@ export function present(animated, onClose) {
         plot = mountPlot(canvas, animated);
       } else plot.replay(animated);
     }
-    if (slides[n] === videoSlide) {
-      video.currentTime = 0;
-      highlight();
-      play();
-    } else video.pause();
   }
   function fullscreen() {
     if (document.fullscreenElement === document.documentElement) return document.exitFullscreen();
@@ -200,14 +208,11 @@ export function present(animated, onClose) {
     find('[data-full]').textContent = document.fullscreenElement === document.documentElement ? 'В окне (F)' : 'На весь экран (F)';
   }
   deck.onkeydown = event => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || (event.code !== 'Escape' && event.target.closest('form'))) return;
     switch (event.code) {
       case 'ArrowLeft': show(index - 1); break;
       case 'ArrowRight': show(index + 1); break;
-      case 'Space':
-        if (slides[index] === videoSlide) video.paused ? play() : video.pause();
-        else show(index + 1);
-        break;
+      case 'Space': if (event.target.closest('button, a')) return; show(index + 1); break;
       case 'KeyF': fullscreen(); break;
       case 'Escape': deck.close(); break;
       default: return;
@@ -215,7 +220,6 @@ export function present(animated, onClose) {
     event.preventDefault();
   };
   deck.onclose = () => {
-    video.pause();
     document.removeEventListener('fullscreenchange', updateFullscreen);
     if (!wasFullscreen && document.fullscreenElement) document.exitFullscreen();
     plot?.dispose();
