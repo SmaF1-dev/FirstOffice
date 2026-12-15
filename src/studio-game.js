@@ -5,6 +5,7 @@ import { analystShiftPay, bench, crewCandidates, expressJob, extraDesk, makeBrie
 import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, deliveredBlocks, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve,
   rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 import { bellmanView, controlView, mountPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
+import { investmentLesson } from './optimization.js';
 import { makeEndingPlayer, studioEnding } from './endings.js';
 import { icon } from './icons.js';
 import { cup, makeAwards, studioAwards } from './achievements.js';
@@ -72,7 +73,10 @@ let draft;
 let orderOrigin;
 let postalGame;
 let postalReview;
+const investmentPractice = investmentLesson(3);
+let practiceMode = 'simplex';
 let practicePlan;
+let practiceInvestment = investmentPractice;
 let layoutDraft;
 let furnitureDrag;
 let choice;
@@ -310,7 +314,7 @@ function renderTitle() {
   $('#studio-title-actions').innerHTML = (studio
     ? primary('Продолжить', 'title-continue') + button('Новая игра', 'title-new')
     : primary('Начать игру', 'title-new')) + button(cup + 'Достижения', 'achievements')
-    + button('Практика симплекса', 'simplex-practice') + button('Презентация', 'presentation') + settingsButton();
+    + button('Практика', 'practice') + button('Презентация', 'presentation') + settingsButton();
   office({ scenario: 'studio', director: resolveHero('lera'), state: demoScene,
     title: true, animated: motion(), duration: shiftDuration });
 }
@@ -1341,12 +1345,44 @@ function simplexPracticeView() {
   const options = plans.map(plan => button(`<strong>${shiftPlanLabel(plan)}</strong>
     <span>Разработать ${number(plan.dev)}<br>Протестировать ${number(plan.qa)}</span>`, 'simplex-practice-plan',
   { style: 'simple-choice', value: plan.id, pressed: plan === selected })).join('');
-  return layout('Практика симплекса', `<p>За одну смену разработай не менее 4 блоков и протестируй не менее 2.
+  return `<p>За одну смену разработай не менее 4 блоков и протестируй не менее 2.
     В команде программист, тестировщик и универсал. У универсала одни и те же часы на обе работы.</p>
     <div class="studio-cards">${options}</div>
     ${result ? `<p role="status"><strong>${result}</strong> Разработано ${number(selected.dev)}, протестировано ${number(selected.qa)}.</p>` : ''}
-    ${simplexView(plans, selected)}`,
-  button('В меню', 'close') + (selected ? primary('Попробовать снова', 'simplex-practice') : ''));
+    ${simplexView(plans, selected)}`;
+}
+
+function bellmanPracticeView() {
+  const { remaining, state, branches } = practiceInvestment;
+  if (!remaining) {
+    const rows = investmentPractice.branches.map(({ action, child, value }) =>
+      `<tr><th scope="row">${action.title}</th><td>${money(child.state.cash)}</td><td>${money(value)}</td></tr>`).join('');
+    return `<h3 id="practice-step" tabindex="-1">Итог за ${investmentPractice.remaining} смены</h3>
+      <p>Твой остаток в кассе — <strong>${money(state.cash)}</strong>. Максимум — <strong>${money(investmentPractice.value)}</strong>.</p>
+      <p>Метод Беллмана оценивает каждый первый ход по лучшему результату, которого можно достичь за оставшиеся смены.</p>
+      <table class="studio-table"><thead><tr><th scope="col">Первый ход</th><th scope="col">Касса после 1-й смены</th>
+        <th scope="col">Лучшая касса к концу</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  const options = branches.map(({ action, child, outcome }) => button(
+    `<strong>${state.equipped ? 'Продолжить смену' : action.title}</strong>
+      <span>${child ? `Доход за смену ${money(child.state.income)}<br>Касса после смены ${money(child.state.cash)}` : outcome.error}</span>`,
+    'bellman-practice-move', { style: 'simple-choice', value: action.id, disabled: !child })).join('');
+  return `<p>Собери как можно больше денег за ${investmentPractice.remaining} смены. Пакет можно купить один раз.
+    Его стоимость списывается сразу, а новый доход начисляется уже в этой смене.</p>
+    <h3 id="practice-step" tabindex="-1">Смена ${state.index + 1} из ${investmentPractice.remaining}</h3>
+    <p>В кассе <strong>${money(state.cash)}</strong>. Текущий доход за смену — ${money(state.income)}.</p>
+    <div class="studio-cards">${options}</div>`;
+}
+
+function practiceView() {
+  const simplex = practiceMode === 'simplex';
+  const switcher = `<div class="studio-actions" role="group" aria-label="Алгоритм">
+    ${button('Симплекс-метод', 'practice-mode', { value: 'simplex', pressed: simplex })}
+    ${button('Метод Беллмана', 'practice-mode', { value: 'bellman', pressed: !simplex })}
+  </div>`;
+  const canRetry = simplex ? practicePlan !== undefined : practiceInvestment !== investmentPractice;
+  return layout('Практика', switcher + (simplex ? simplexPracticeView() : bellmanPracticeView()),
+    button('В меню', 'close') + (canRetry ? primary('Попробовать снова', 'practice-retry') : ''));
 }
 
 function reportView() {
@@ -1466,7 +1502,7 @@ function settingsView() {
 
 const views = {
   achievements: () => layout('Достижения', awards.html()),
-  'simplex-practice': simplexPracticeView,
+  practice: practiceView,
   setup: setupView, orders: projectsView, brief: briefView, team: teamView, staff: staffCheckView,
   investments: investmentsView, shift: shiftView, report: reportView, archive: archiveView, analytics: analyticsView,
   ending: endingView, restart: restartView, settings: settingsView, desk: deskView, build: buildView, problems: problemsView, event: eventView,
@@ -1663,11 +1699,39 @@ function handleAction(action, value) {
     case 'achievements': open('achievements'); return;
     case 'presentation': showPresentation(); return;
     case 'title-continue': resumeCampaign(); return;
-    case 'simplex-practice':
-      practicePlan = undefined; open('simplex-practice'); return;
-    case 'simplex-practice-plan':
-      if (view === 'simplex-practice') { practicePlan = value; renderDialog(); }
+    case 'practice':
+      practiceMode = 'simplex';
+      practicePlan = undefined;
+      practiceInvestment = investmentPractice;
+      open('practice');
       return;
+    case 'practice-mode':
+      if (view === 'practice' && (value === 'simplex' || value === 'bellman')) {
+        practiceMode = value;
+        dialog.querySelector('.dialog-body').scrollTop = 0;
+        renderDialog();
+      }
+      return;
+    case 'practice-retry':
+      if (view !== 'practice') return;
+      if (practiceMode === 'simplex') practicePlan = undefined;
+      else practiceInvestment = investmentPractice;
+      dialog.querySelector('.dialog-body').scrollTop = 0;
+      renderDialog();
+      dialog.querySelector('[data-studio="practice-mode"][aria-pressed="true"]').focus();
+      return;
+    case 'simplex-practice-plan':
+      if (view === 'practice' && practiceMode === 'simplex') { practicePlan = value; renderDialog(); }
+      return;
+    case 'bellman-practice-move': {
+      if (view !== 'practice' || practiceMode !== 'bellman') return;
+      const move = practiceInvestment.branches.find(branch => branch.action.id === value);
+      if (!move?.child) return;
+      practiceInvestment = move.child;
+      renderDialog();
+      dialog.querySelector('#practice-step').focus();
+      return;
+    }
     case 'office-activity': officeActivity(value); return;
     case 'ending': case 'restart': case 'settings':
       open(action); return;
