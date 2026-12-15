@@ -8,8 +8,8 @@ const base = process.argv.find(value => value.startsWith('--base='))?.slice(7) ?
 if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw new Error('Префикс должен начинаться и заканчиваться косой чертой.');
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.pdf': 'application/pdf',
-  '.webp': 'image/webp', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
-const allowed = /^(index\.html|src\/(?!main\.js$|simple-game\.js$)[a-z\d-]+\.(?:js|css)|assets\/(?:[a-z\d-]+\.(?:png|ttf|txt)|ending-scenes\/island-[a-z-]+\.webp))$/;
+  '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
+const allowed = /^(index\.html|src\/(?!main\.js$|simple-game\.js$)[a-z\d-]+\.(?:js|css)|assets\/(?:[a-z\d-]+\.(?:png|ttf|txt)|team-(?:lyutyy|savenok|smetanin|trikula)\.jpg|ending-scenes\/island-[a-z-]+\.webp))$/;
 
 createServer(async (req, res) => {
   try {

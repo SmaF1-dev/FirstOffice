@@ -149,7 +149,11 @@ try {
   const saved = await evaluate('localStorage.getItem("first-office-studio-v1")');
   await send('Page.navigate', { url: page + '?presentation' });
   await until(() => evaluate('!!document.querySelector("#defense[open] [data-next]")'), 'презентация');
-  for (let index = 0; index < 3; index += 1) await clickAt('#defense [data-next]');
+  await clickAt('#defense [data-next]');
+  await until(() => evaluate(`Array.from(document.querySelectorAll('#defense .project-team:not([hidden]) img.team-avatar'))
+    .filter(photo => photo.naturalWidth > 0).length === 4`), 'фотографии на слайде команды');
+  await capture('presentation-team');
+  for (let index = 0; index < 2; index += 1) await clickAt('#defense [data-next]');
   assert.equal(await evaluate('document.querySelector("#defense nav output").value'), '4 из 7');
   assert.match(await evaluate('document.querySelector("[data-demo-result]").innerText'), /Проверено 3 из 6/);
   await evaluate(`(() => {
