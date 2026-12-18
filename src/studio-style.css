@@ -348,6 +348,8 @@
 .studio-hours > div { padding: 7px 10px; background: #eaf1e6; border-radius: 7px; }
 .studio-hours dt { font-size: var(--studio-note); color: var(--studio-muted); }
 .studio-hours dd { margin: 3px 0 0; font-size: var(--studio-action); font-weight: 600; }
+.studio-departments { margin: 12px 0; }
+.studio-departments + button { margin-bottom: 12px; }
 .studio-project-hours { padding: 9px 12px; margin: 10px 0; border: 1px solid #d5e4d4; border-radius: 9px; background: #f0f5eb; }
 .studio-project-hours h3 { font-size: var(--studio-card); }
 .studio-form + [data-brief-preview] .brief-review { min-block-size: 2lh; }

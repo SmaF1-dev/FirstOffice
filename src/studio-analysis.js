@@ -21,10 +21,13 @@ function details(title, body) {
 
 function planDetails(plan) {
   const { model, load } = plan;
+  const supportColumns = plan.support ? ['Геймдизайн, ч', 'Серверы, ч'] : [];
   return `<p>На срочную правку и приёмку зарезервировано ${number(model.fixedDev)} ч разработки и ${number(model.fixedQA)} ч тестирования.</p>
+    ${model.serverBench ? `<p>Настройка серверов занимает ${number(model.serverBench)} ч стенда.</p>` : ''}
     ${plan.reviewPrep ? `<p>На подготовку к приёмке выделено ${number(plan.reviewPrep)} ч.</p>` : ''}
-    ${table(['Сотрудник', 'Разработка, ч', 'Тестирование, ч', 'Анализ, ч', 'Свободно, ч'],
-      load.map(row => [row.name, number(row.dev), number(row.qa), number(row.analysis), number(row.free)]))}
+    ${table(['Сотрудник', 'Разработка, ч', 'Тестирование, ч', ...supportColumns, 'Анализ, ч', 'Свободно, ч'],
+      load.map(row => [row.name, number(row.dev), number(row.qa), ...(plan.support ? [number(row.design), number(row.infra)] : []),
+        number(row.analysis), number(row.free)]))}
     <p>Границы выбранного плана: ${plan.binding.join(', ').toLowerCase() || 'нет активного ограничения'}.</p>
     ${details('Ограничения для расчёта', table(['Ограничение', 'Разработка', 'Тестирование', 'Предел'], model.limits.map(row =>
       [row.title, number(row.a[0]), number(row.a[1]), number(row.max)])))}`;
@@ -179,7 +182,8 @@ export function bellmanView({ forecast, brief, day, reports = [] }, inspect) {
 
 const plotColors = ['#217367', '#aa581b', '#6953a4', '#2569a4', '#9d3e6e', '#796419',
   '#474082', '#973f37', '#2a798f', '#635340', '#7b448d', '#406525'];
-const planRulesMatch = (a, b) => a.express === b.express && a.accept === b.accept;
+const planRulesMatch = (a, b) => a.express === b.express && a.accept === b.accept &&
+  (a.support?.infra ?? 0) === (b.support?.infra ?? 0);
 
 function productionPath({ dev, qa, model }, area) {
   const end = [dev, qa];
@@ -216,7 +220,7 @@ export function simplexView(plans, played) {
         <figcaption class="studio-plot-notes">
           <ul class="studio-legend">
             ${series.map((action, index) => `<li${action === reference ? ' class="reference"' : ''}>
-              <i style="--plan-color:${plotColors[index]}" aria-hidden="true"></i>
+              <i style="--plan-color:${plotColors[index % plotColors.length]}" aria-hidden="true"></i>
               <div><strong>${shiftPlanLabel(action)}</strong>
                 ${action === reference ? ' — Эталон' : ''}${action === played ? ' — Сыгранный план' : ''}
                 <small>Собрать ${number(action.dev)}, протестировать ${number(action.qa)}</small></div>
@@ -224,6 +228,7 @@ export function simplexView(plans, played) {
           </ul>
           <p>Вправо растёт число разработанных блоков, вверх число протестированных.</p>
           <p>Зелёная область показывает возможный выпуск по условиям эталонного плана. Эталон отдаёт приоритет тестированию.</p>
+          ${plans.some(action => action.support?.infra) ? '<p>Для разных часов настройки серверов симплекс считает отдельную область. Настройка занимает часть стенда и меняет доступный объём тестирования.</p>' : ''}
           <p>Если собранные блоки ждут проверки, попробуй больше тестирования. Если проверять пока нечего, сравни планы по выпуску разработки.</p>
         </figcaption>
       </figure>
@@ -231,21 +236,25 @@ export function simplexView(plans, played) {
     ${details('Часы и ограничения расчёта', planDetails(played ?? reference))}`;
 }
 
-const strategies = [['base', 'Оставить команду'], ['early', 'Нанять сразу'], ['late', 'Нанять после первой смены']];
+export const controlStrategies = [
+  ['base', 'Один тестировщик'],
+  ['early', 'Второй с первой смены'],
+  ['late', 'Второй со второй смены'],
+];
 
 export function controlView(strategy, inspect) {
-  const examples = strategies.map(([id, title]) => ({ id, title, ...controlExample(id) }));
+  const examples = controlStrategies.map(([id, title]) => ({ id, title, ...controlExample(id) }));
   const selected = examples.find(example => example.id === strategy);
   const forecast = selected.next ?? selected;
   const shift = ({ action }) => number(action.qa) + (action.accept ? ` и приёмка ${number(action.model.reviewHours)} ч`
     : action.reviewPrep ? ` и подготовка ${number(action.reviewPrep)} ч` : '');
-  const html = `<p>Нужно сдать 6 блоков за две смены. Исходная команда даёт 6 ч разработки и 2 ч тестирования за смену.
+  const html = `<p>Нужно сдать 6 блоков за две смены. Во всех вариантах уже есть разработчик и один тестировщик. Вместе они дают 6 ч разработки и 2 ч тестирования за смену.
     Один блок требует 2 ч разработки и 1 ч тестирования. На приёмку нужен ещё 1 ч, из него полчаса можно заложить на подготовку заранее.
     Дополнительный тестировщик даёт 2 ч за смену.</p>
-    ${table(['Решение', 'Смена 1', 'Смена 2', 'Готово', 'Касса'], examples.map(example => [
+    ${table(['Состав команды', 'Смена 1', 'Смена 2', 'Готово', 'Касса'], examples.map(example => [
       example.title, ...example.route.map(shift), `${example.result.ready} из 6`, money(example.result.cash),
     ]))}
-    ${strategy === 'late' ? '<p>Смену 1 считаем со старым составом. Ниже прогноз из состояния после найма.</p>' : ''}
+    ${strategy === 'late' ? '<p>В первой смене работает один тестировщик. Ниже показан прогноз на вторую смену, когда к команде присоединяется второй.</p>' : ''}
     ${simplexView(availableShiftPlans(selected.brief, forecast.node.state, forecast.resources, false))}
     <details class="studio-details studio-bellman-details"><summary>Дерево Беллмана</summary>
       ${bellmanView({ forecast, brief: selected.brief, day: strategy === 'late' ? 2 : 1 }, inspect)}</details>`;
@@ -307,7 +316,7 @@ export function mountPlot(canvas, animated) {
       const next = points[Math.ceil(edge)];
       const fraction = edge - Math.floor(edge);
       const point = first.map((value, axis) => value + (next[axis] - value) * fraction);
-      const color = plotColors[index];
+      const color = plotColors[index % plotColors.length];
       path([...points.slice(0, Math.floor(edge) + 1), point]);
       ctx.strokeStyle = color;
       ctx.lineWidth = index === 0 ? 5 : 2.5;

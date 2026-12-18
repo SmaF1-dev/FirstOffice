@@ -47,6 +47,10 @@ const releaseLines = {
 
 export function studioEnding(ending, money) {
   const { id, report } = ending;
+  if (id === 'ruby-games') return {
+    title: 'Ruby Games открыт',
+    summary: '«Островная почта» появилась в собственном магазине. Из гаража команда выросла до компании из 50 человек.',
+  };
   if (id === 'disaster') {
     const event = eventById[ending.event];
     return { ...sceneData(studioScenes.bankrupt, true, event.detail), title: 'Работа студии остановлена', summary: event.detail };

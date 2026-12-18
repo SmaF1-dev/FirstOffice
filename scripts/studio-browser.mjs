@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
-import { newStudio, projectProgress, signBrief, staffChange, startStudioShift } from '../src/studio-campaign.js';
+import { forecastStudio, newStudio, projectProgress, signBrief, staffChange, startStudioShift } from '../src/studio-campaign.js';
 import { studioFloor, studioSeats } from '../src/studio-layout.js';
 import { availableShiftPlans, shiftResources } from '../src/studio-planning.js';
+import { crewCandidates, platformProjects } from '../src/studio-projects.js';
 
 export async function checkStudioGame({ evaluate, clickAt, send, until, capture, viewport, checkEnding }) {
   const action = (name, value, scope = '') => clickAt(`${scope}[data-studio="${name}"]${value === undefined ? '' : `[data-value="${value}"]`}`);
@@ -351,10 +352,10 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await capture('studio-title-mobile');
   await action('achievements');
   await openView('achievements');
-  assert.match(await dialogText(), /Получено 0 из 25/);
+  assert.match(await dialogText(), /Получено 0 из 26/);
   assert.match(await dialogText(), /Все заказы выполнены/);
   assert.doesNotMatch(await dialogText(), /Гусь переманил/);
-  assert.equal(await evaluate('document.querySelectorAll(".award-card.locked").length'), 25);
+  assert.equal(await evaluate('document.querySelectorAll(".award-card.locked").length'), 26);
   await inDialog('close');
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await action('settings');
@@ -750,7 +751,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.match(await dialogText(), /\$480/);
   await capture('balance-upgrades');
   await inDialog('invest', 'office');
-  assert.deepEqual((await state()).seats, ['dev', 'qa', null]);
+  assert.deepEqual((await state()).seats, ['dev', 'qa', null, null, null]);
   assert.equal(await evaluate('document.querySelector("#office").dataset.level'), '2');
   await inDialog('close');
   await clickAt('#team-pin');
@@ -876,10 +877,9 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('#dialog [data-studio=choose-plan]:enabled strong')]
     .map(title => title.textContent.split(':')[0])`), ['План 1', 'План 2', 'План 3']);
   const planBlocks = await evaluate(`[...document.querySelectorAll('#dialog [data-studio=choose-plan]:enabled > span')]
-    .filter(span => span.querySelector('b')?.textContent === 'Блоки за смену').map(span => span.innerText)`);
+    .filter(span => span.querySelector('b')?.textContent === 'Работы за смену').map(span => span.innerText)`);
   assert.equal(planBlocks.length, 3);
-  for (const text of planBlocks) assert.match(text, /Разработать [\d,]+\nПротестировать [\d,]+/);
-  assert.doesNotMatch(await dialogText(), /Часы работы|Свободно|\d ч\b|\d ч\s|Тесты блоков/);
+  for (const text of planBlocks) assert.match(text, /Разработать [\d,]+ бл\. \([\d,]+ ч\)\nПротестировать [\d,]+ бл\. \([\d,]+ ч\)/);
   await capture('studio-shift-shared');
   await inDialog('choose-plan', '0-0-1');
   const beforeAnalysis = (await state()).cash;
@@ -1116,9 +1116,9 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await viewport(1280, 720);
   await clickAt('#shop-pin');
   await inDialog('invest', 'extra-desk');
-  assert.equal((await state()).seats.length, 5);
+  assert.equal((await state()).seats.length, 10);
   assert.equal((await state()).cash, 280);
-  assert.match(await dialogText(), /Пятое рабочее место открыто/);
+  assert.match(await dialogText(), /Пятый стол в переговорной установлен/);
   await inDialog('close');
   await clickAt('#desk4-pin');
   await openView('desk');
@@ -1371,5 +1371,56 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   })()`));
   await capture('studio-summary-200');
   await viewport(1366, 768);
+  await inDialog('platform');
+  await openView('orders');
+  assert.equal((await state()).release, 'independent');
+  assert.match(await dialogText(), /Этапов Ruby Games завершено 0 из 10/);
+  await inDialog('select-project', 'ruby-catalog');
+  assert.match(await dialogText(), /Геймдизайн/);
+  assert.match(await dialogText(), /6 обязательных блоков/);
+  assert.ok(await evaluate('document.querySelector("#dialog [data-studio=sign]").disabled'));
+  await inDialog('team');
+  await inDialog('team-skill', 'design');
+  await inDialog('staff-check', 'hire-group/design');
+  assert.match(await dialogText(), /Нанять отдел/);
+  await inDialog('staff-commit', 'hire-group/design');
+  assert.equal((await state()).staff.length, 5);
+  await person('fire', 'design-14');
+  await inDialog('team-skill', 'qa');
+  await person('hire', 'qa-13');
+  await inDialog('brief');
+  assert.ok(await evaluate('!document.querySelector("#dialog [data-studio=sign]").disabled'));
+  await inDialog('sign');
+  await openView('shift');
+  assert.match(await dialogText(), /Геймдизайн\s*\d+ ч/);
+  await capture('studio-ruby-catalog');
+
+  const stages = platformProjects.slice(0, -1).map(({ id }) => ({ id, result: { requiredMet: true, payment: 1 } }));
+  let company = { ...newStudio('misha'), phase: 'office', release: 'independent', office: 4, bench: true, cash: 70_000,
+    contracts: [...previousCampaign.contracts, ...stages] };
+  for (const [skill, count] of [['dev', 15], ['qa', 14], ['shared', 4], ['design', 6], ['infra', 11]]) {
+    const candidates = crewCandidates(company).filter(worker => worker.skill === skill)
+      .toSorted((left, right) => right.hours * right.rate - left.hours * left.rate);
+    for (const worker of candidates.slice(0, count)) company = staffChange(company, 'hire', worker.id);
+  }
+  assert.equal(company.staff.length, 50);
+  const launch = signBrief(company, 'ruby-launch');
+  const { route } = forecastStudio(launch);
+  await loadFixture(launch, false);
+  await ready();
+  await control();
+  await openView('shift');
+  assert.match(await dialogText(), /Настройка серверов\s*\d+ ч/);
+  for (const { action } of route) {
+    await run(false, action.id);
+    if ((await state()).active) await inDialog('shift');
+  }
+  await openView('ending');
+  assert.match(await dialogText(), /Ruby Games открыт/);
+  assert.match(await dialogText(), /из 50 человек/);
+  assert.match(await dialogText(), /дополнительных бл. остались за рамками сдачи/);
+  await inDialog('close');
+  assert.match(await evaluate('document.querySelector("#office-caption").innerText'), /50 из 50/);
+  await capture('studio-ruby-headquarters');
   console.log('Титул, редактор, касание, 200% масштаб, занятия в офисе, сокращённое движение и запасной кадр финала проверены.');
 }

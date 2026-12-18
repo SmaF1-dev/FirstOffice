@@ -18,7 +18,7 @@ if (!executable) throw new Error('Укажите путь к Chrome или Edge 
 
 const useDist = process.argv.includes('--dist');
 const screenshots = process.argv.find(item => item.startsWith('--screenshots='))?.slice(14);
-const port = '5187';
+const port = process.env.FIRST_OFFICE_TEST_PORT ?? '5187';
 const base = '/FirstOffice/';
 const page = `http://127.0.0.1:${port}${base}`;
 const profile = await mkdtemp(join(tmpdir(), 'first-office-browser-'));
@@ -155,6 +155,9 @@ try {
   await capture('presentation-team');
   for (let index = 0; index < 2; index += 1) await clickAt('#defense [data-next]');
   assert.equal(await evaluate('document.querySelector("#defense nav output").value'), '4 из 7');
+  assert.match(await evaluate('document.querySelector("#defense .calculation form").innerText'), /уже есть разработчик и один тестировщик/);
+  assert.deepEqual(await evaluate('Array.from(document.querySelector("#defense select[name=strategy]").options, option => option.text)'),
+    ['Один тестировщик', 'Второй с первой смены', 'Второй со второй смены']);
   assert.match(await evaluate('document.querySelector("[data-demo-result]").innerText'), /Проверено 3 из 6/);
   await evaluate(`(() => {
     const form = document.querySelector('#defense form');

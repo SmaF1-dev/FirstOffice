@@ -59,6 +59,7 @@
 #defense .branch:last-of-type { background: #dce9d9; font-weight: 600; }
 #defense .demo { grid-template-columns: minmax(0, calc(29 * var(--u))) minmax(0, 1fr); align-items: start; }
 #defense .demo form { display: grid; gap: calc(.85 * var(--u)); }
+#defense .demo form p { margin: 0; }
 #defense .demo label { display: grid; gap: calc(.25 * var(--u)); }
 #defense .demo select { width: 100%; padding: calc(.5 * var(--u)); font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: calc(.45 * var(--u)); }
 #defense .demo button { border: 1px solid var(--line); }

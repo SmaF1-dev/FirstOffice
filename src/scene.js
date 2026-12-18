@@ -1021,6 +1021,19 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
     mesh.box(boardX, 1.08, -3.12, 3.64, .064, .19, '#9b9f82');
   });
 
+  if (state?.office >= 3) {
+    const z = -3.12;
+    const headquarters = state.office === 4;
+    mesh.box(6.23, 1.64, z, 3.10, 1.50, .09, '#405a57');
+    mesh.box(6.23, 1.76, z + .057, 2.85, 1.26, .027, headquarters ? '#5d354c' : '#658788');
+    mesh.face([[5.16, 2.77, z + .09], [5.53, 2.40, z + .09], [5.16, 2.03, z + .09], [4.79, 2.40, z + .09]],
+      headquarters ? '#e87991' : '#e5c581');
+    const levels = headquarters ? [.35, .50, .64, .77, .88] : [.62, .35, .60, .47, .77];
+    for (const [index, height] of levels.entries()) {
+      mesh.box(5.89 + .30 * index, 1.99, z + .084, .19, height, .025, headquarters ? '#eab9c5' : '#b5d6bd');
+    }
+  }
+
   if (garage) {
     for (const y of [.60, 1.24, 1.88, 2.52, 3.16]) {
       mesh.box(.20, y, -3.357, 9.10, .016, .012, '#9fa298');
@@ -1762,7 +1775,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     lastPoses = poses;
     const furnishing = prologue?.pose ? prologue : null;
     const state = settings.state;
-    const key = [settings.scenario, state?.level, state?.market, state?.phase, state?.upgraded, state?.branch,
+    const key = [settings.scenario, state?.level, state?.office, state?.market, state?.phase, state?.upgraded, state?.branch,
       state?.workstations, state?.furniture, !!state?.deskCrew, state?.equipment?.id, state?.equipment?.ready <= state?.index, openWindow];
     const cacheable = !furnishing && closing === null && !outcome;
     if (!cacheable || !roomCache || key.some((value, i) => value !== roomCache.key[i])) {

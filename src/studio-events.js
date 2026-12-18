@@ -98,7 +98,7 @@ export function randomFor(seed) {
 export function pickStudioEvent(random, used = [], { staff = [], bench = false, office = 0, contracts = [] } = {}) {
   const fulfilled = contracts.filter(contract => contract.result?.requiredMet);
   const tier = fulfilled.length >= 7 || fulfilled.some(contract => contract.id === 'demo') ? 2
-    : Math.max(office, Number(fulfilled.length >= 4));
+    : Math.min(2, Math.max(office, Number(fulfilled.length >= 4)));
   const eligible = studioEvents.filter(event => (event.minTier ?? 0) <= tier &&
     (event.effect !== 'leave' || staff.length) && (event.effect !== 'bench' || !bench));
   const fresh = eligible.filter(event => !used.includes(event.id));

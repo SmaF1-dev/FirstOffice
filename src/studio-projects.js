@@ -14,14 +14,24 @@ const candidates = [
 ];
 
 export const offices = [
-  { title: 'Гараж', seats: 2, rent: 0, price: 0, qa: 6 },
-  { title: 'Мастерская', seats: 3, rent: 40, price: 560, qa: 8 },
-  { title: 'Студия', seats: 4, rent: 80, price: 1080, qa: 10 },
+  { title: 'Гараж', seats: 2, room: 1, desks: 2, rent: 0, price: 0, qa: 6 },
+  { title: 'Мастерская', seats: 5, room: 2, desks: 3, rent: 40, price: 560, qa: 8 },
+  { title: 'Студия', seats: 10, room: 3, desks: 4, rent: 80, price: 1080, qa: 10 },
+  { title: 'Продюсерский центр', seats: 25, room: 3, desks: 5, rent: 210, price: 3600, qa: 36 },
+  { title: 'Штаб-квартира Ruby Games', seats: 50, room: 3, desks: 5, rent: 510, price: 9600, qa: 75 },
 ];
 
 export const bench = { title: 'Стенд для тестирования', price: 480, qa: 4 };
-export const extraDesk = { title: 'Дополнительное рабочее место', price: 720 };
-export const officeCapacity = studio => offices[studio?.office ?? 0].seats + Number(studio?.extraDesk === true);
+export const extraDesk = { title: 'Дополнительный стол в переговорной', price: 720 };
+export const officeCapacity = studio => offices[studio?.office ?? 0].seats;
+export const officeDesks = studio => offices[studio?.office ?? 0].desks + Number(studio?.office === 2 && studio.extraDesk === true);
+
+export const supportWork = [
+  { id: 'design', title: 'Геймдизайн' },
+  { id: 'infra', title: 'Настройка серверов' },
+];
+export const workTitle = { dev: 'Разработка', qa: 'Тестирование', shared: 'Универсалы',
+  analysis: 'Аналитика', ...Object.fromEntries(supportWork.map(({ id, title }) => [id, title])) };
 
 export const projects = [
   { id: 'fair', title: 'Игра для ярмарки', type: 'Учебный заказ', client: 'Оргкомитет ярмарки', scope: [3, 4, 5, 6], deadline: 2, maxDeadline: 4, hours: 6,
@@ -63,6 +73,14 @@ export const clientOffers = [...projects.slice(1, 3),
   { id: 'save-patch', title: 'Патч сохранений', type: 'Заказ', client: 'Студия «Берег»', scope: [5, 6],
     deadline: 2, hours: 6, feature: 'Сценарии сохранения', dev: 5, qa: 0, acceptance: 1, price: 290, urgentRate: 220,
     brief: 'Восстановите перенос прогресса между версиями игры. Клиент проверит готовый патч на общей приёмке.' },
+  { id: 'coop-servers', title: 'Серверы для кооператива', type: 'Заказ', client: 'Студия «Клевер»', scope: [5, 6, 7],
+    deadline: 3, maxDeadline: 4, hours: 6, feature: 'Сценарии подключения', dev: 2, qa: 1.5, infra: 10,
+    acceptance: 1, price: 390, optionalBlocks: 2, bonus: 400, minOffice: 1,
+    brief: 'Настройте игровые серверы и проверьте, как игроки входят в лобби и возвращаются после обрыва связи. Дополнительно можно проверить смену хоста.' },
+  { id: 'night-museum', title: 'Ночная экспозиция', type: 'Заказ', client: 'Городской музей', scope: [4, 5, 6],
+    deadline: 3, maxDeadline: 4, hours: 6, feature: 'Интерактивные залы', dev: 4, qa: 1, design: 12,
+    acceptance: 1, price: 420, optionalBlocks: 3, bonus: 400, minOffice: 1,
+    brief: 'Спроектируйте маршрут вечерней экскурсии и соберите интерактивные залы. Если останется время, добавьте задания для повторных посещений.' },
   { id: 'shop-qa', title: 'Тестирование магазина в игре', type: 'Заказ', client: 'Студия «Мозаика»', scope: [3, 4, 5],
     deadline: 3, maxDeadline: 4, hours: 5, feature: 'Сценарии покупки', dev: 0, qa: 3, acceptance: 1, price: 280, clientBuild: true,
     brief: 'Клиент прислал обновление магазина. Проверьте покупку, отмену и повторное получение предметов.' },
@@ -77,9 +95,46 @@ export const clientOffers = [...projects.slice(1, 3),
     brief: 'Перенесите карты из старого редактора в новый. Проверьте импорт на контрольных картах и проведите приёмку.' },
 ];
 
+export const platformProjects = [
+  { id: 'ruby-catalog', title: 'Ruby Games: каталог', feature: 'Карточки и поиск', scope: [6, 7, 8], dev: 3, qa: 1,
+    design: 8, deadline: 3, price: 660, minStaff: 3, minOffice: 1, optionalBlocks: 3,
+    brief: 'После релиза «Островной почты» партнёры предлагают вместе запустить игровой магазин. Подготовьте каталог и поиск.' },
+  { id: 'ruby-accounts', title: 'Ruby Games: аккаунты', feature: 'Пользовательские сценарии', scope: [8, 9, 10], dev: 4, qa: 1.5,
+    infra: 10, deadline: 3, price: 660, minStaff: 4, minOffice: 1, optionalBlocks: 4,
+    brief: 'Разверните тестовое окружение. Проверьте регистрацию, восстановление доступа и перенос сохранений между устройствами.' },
+  { id: 'ruby-library', title: 'Ruby Games: библиотека', feature: 'Игры и обновления', scope: [11, 12, 13], dev: 4, qa: 2,
+    design: 14, infra: 14, deadline: 4, price: 660, minStaff: 6, minOffice: 2, optionalBlocks: 4,
+    brief: 'Соберите библиотеку игр с загрузкой и откатом обновлений. Настройте хранилище сборок и отдачу файлов.' },
+  { id: 'ruby-partners', title: 'Ruby Games: кабинет студии', feature: 'Инструменты издателя', scope: [14, 15, 16], dev: 5, qa: 2,
+    design: 24, infra: 18, deadline: 4, price: 690, minStaff: 8, minOffice: 2, optionalBlocks: 5,
+    brief: 'Дайте другим студиям возможность загружать сборки, управлять страницами игр и видеть замечания модерации.' },
+  { id: 'ruby-checkout', title: 'Ruby Games: оплата', feature: 'Сценарии покупки', scope: [19, 20, 21], dev: 4, qa: 3,
+    design: 18, infra: 22, deadline: 3, price: 690, minStaff: 11, minOffice: 3, optionalBlocks: 6,
+    brief: 'Подключите оплату и возвраты. Проверьте, что при задержке связи деньги не списываются повторно.' },
+  { id: 'ruby-regions', title: 'Ruby Games: региональные серверы', feature: 'Регионы и зеркала', scope: [24, 25, 26], dev: 4, qa: 2,
+    infra: 58, deadline: 4, price: 700, minStaff: 14, minOffice: 3, optionalBlocks: 7,
+    brief: 'Распределите скачивания между регионами. Проверьте, что при недоступности одного сервера клиенты загружают игры с зеркала.' },
+  { id: 'ruby-beta', title: 'Ruby Games: закрытая бета', feature: 'Сценарии бета-теста', scope: [32, 33, 34], dev: 5, qa: 3,
+    design: 36, infra: 48, deadline: 4, price: 750, minStaff: 19, minOffice: 3, optionalBlocks: 8,
+    brief: 'Пригласите игроков из разных регионов. Испытайте путь от открытия магазина до установки и запуска игры.' },
+  { id: 'ruby-festival', title: 'Ruby Games: фестиваль демоверсий', feature: 'Кампании и эфиры', scope: [42, 43, 44], dev: 5, qa: 2.5,
+    design: 60, infra: 64, deadline: 4, price: 760, minStaff: 27, minOffice: 4, optionalBlocks: 9,
+    brief: 'Откройте подборки демоверсий, страницы эфиров и расписание фестиваля. Рассчитайте нагрузку на загрузки в первый вечер.' },
+  { id: 'ruby-load', title: 'Ruby Games: нагрузочные испытания', feature: 'Нагрузочные сценарии', scope: [52, 53, 54], dev: 4, qa: 3.5,
+    infra: 125, deadline: 4, price: 790, minStaff: 36, minOffice: 4, optionalBlocks: 10,
+    brief: 'Воспроизведите наплыв игроков в день релиза. Договоритесь, чем занять стенд: испытаниями сборки или настройкой дополнительных серверов.' },
+  { id: 'ruby-launch', title: 'Ruby Games: открытие магазина', feature: 'Функции публичного запуска', scope: [68, 69, 70], dev: 5, qa: 3.5,
+    design: 96, infra: 135, deadline: 4, price: 800, minStaff: 50, minOffice: 4, optionalBlocks: 16,
+    brief: 'Откройте Ruby Games для всех игроков. Для запуска нужны рабочие покупки, загрузки и «Островная почта» в каталоге. Дополнительные подборки можно выпустить позже.' },
+].map(project => ({
+  ...project, type: 'Платформа', client: 'Ruby Games', hours: 6, acceptance: 2,
+  price: Math.round(project.price * .94), bonus: Math.round(project.price * project.optionalBlocks * .61),
+}));
+
 export const expressJob = { title: 'Срочная клиентская правка', dev: 2, qa: 1, payment: 190 };
+export const platformFunding = 2400;
 export const maxShiftLength = 8;
-export const projectById = Object.fromEntries([...projects, ...clientOffers].map(project => [project.id, project]));
+export const projectById = Object.fromEntries([...projects, ...clientOffers, ...platformProjects].map(project => [project.id, project]));
 
 export const adjustedWage = wage => Math.round(wage * 13 / 10);
 export const roundToTen = amount => Math.round(amount / 10) * 10;
@@ -102,8 +157,32 @@ export function makeCandidates(seed) {
 }
 
 const defaultCandidates = makeCandidates(0);
-export const crewCandidates = studio => studio.candidates ?? defaultCandidates;
-export const studioWorker = (studio, id) => crewCandidates(studio).find(worker => worker.id === id);
+const specialists = [
+  { skill: 'design', role: 'Геймдизайнер', names: ['Вера', 'Кирилл', 'Лина', 'Ренат'], hours: 6, wage: 23,
+    help: 'Готовит материалы и сценарии по ТЗ.' },
+  { skill: 'infra', role: 'Инженер инфраструктуры', names: ['Лев', 'Тая', 'Марат', 'Нина'], hours: 6, wage: 27,
+    help: 'Настраивает серверы. Час настройки занимает полчаса общего стенда.' },
+  { skill: 'dev', role: 'Программист', names: ['Артём', 'Полина', 'Иван', 'Диана'], hours: 7, wage: 24,
+    help: candidates[0].help },
+  { skill: 'qa', role: 'Тестировщик', names: ['Вика', 'Егор', 'Лада', 'Семён'], hours: 6, wage: 20,
+    help: 'Проверяет блоки и проводит приёмку.' },
+  { skill: 'shared', role: 'Универсал', names: ['Даша', 'Глеб', 'Лена', 'Марк'], hours: 6, wage: 28,
+    help: candidates[3].help },
+];
+const departments = [1, 2, 4, 8, 12].flatMap((count, minOffice) => specialists.flatMap(spec => {
+  if (!minOffice && !['design', 'infra'].includes(spec.skill)) return [];
+  return Array.from({ length: count }, (_, index) => {
+    const serial = minOffice * 12 + index + 1;
+    return {
+      id: `${spec.skill}-${serial}`, name: spec.names[serial % spec.names.length] + (minOffice ? ` (${serial})` : ''),
+      role: spec.role, skill: spec.skill, grade: 'Специалист', hours: spec.hours, wage: spec.wage,
+      rate: 1, help: spec.help, minOffice, unlock: 1,
+    };
+  });
+}));
+export const crewCandidates = studio => [...(studio.candidates ?? defaultCandidates), ...departments];
+const departmentById = Object.fromEntries(departments.map(worker => [worker.id, worker]));
+export const studioWorker = (studio, id) => (studio.candidates ?? defaultCandidates).find(worker => worker.id === id) ?? departmentById[id];
 
 export function maxProjectDeadline(project, availableShifts = Infinity) {
   const limit = project.urgentRate ? 2 : project.type === 'Заказ' ? 5 : Infinity;
@@ -114,7 +193,7 @@ export function makeBrief(id, changes = {}, availableShifts = Infinity) {
   const project = projectById[id];
   if (!project) return null;
   const { required = project.scope[0], hours = project.hours } = changes;
-  const clientDeadline = project.type === 'Заказ' || project.type === 'Учебный заказ';
+  const clientDeadline = project.type === 'Заказ' || project.type === 'Учебный заказ' || project.type === 'Платформа';
   const maxDeadline = maxProjectDeadline(project, availableShifts);
   const fixedDeadline = !!project.urgentRate && maxDeadline === 1;
   const defaultDeadline = Math.min(project.deadline, maxDeadline);
@@ -125,10 +204,13 @@ export function makeBrief(id, changes = {}, availableShifts = Infinity) {
     ? roundToTen((project.price + project.urgentRate) * required / 1.5)
     : project.price * required;
   const urgencyBonus = project.urgentRate ? payment - roundToTen(project.price * required / 1.5) : 0;
+  const support = Object.fromEntries(supportWork.filter(({ id }) => project[id]).map(({ id }) => [id, project[id]]));
   return {
     id, required, extra: false, deadline, clientDeadline, fixedDeadline, clientBuild: !!project.clientBuild,
     hours, acceptance: project.acceptance, dev: project.dev, qa: project.qa,
-    payment, urgencyBonus, bonus: 0, launchFee: project.launchFee ?? 0, advance: 0,
+    ...(Object.keys(support).length ? { support } : {}),
+    ...(project.optionalBlocks ? { optionalBlocks: project.optionalBlocks } : {}),
+    payment, urgencyBonus, bonus: project.bonus ?? 0, launchFee: project.launchFee ?? 0, advance: 0,
     express: project.express ?? 0, expressPayment: expressJob.payment,
   };
 }

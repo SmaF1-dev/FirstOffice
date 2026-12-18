@@ -1,5 +1,6 @@
 import { heroProfile, resolveHero } from './studio-hero.js';
-import { adjustedWage, bench, clientOffers, extraDesk, makeBrief, makeCandidates, maxProjectDeadline, officeCapacity, offices, projectById, projects, studioWorker } from './studio-projects.js';
+import { adjustedWage, bench, clientOffers, crewCandidates, extraDesk, makeBrief, makeCandidates, maxProjectDeadline,
+  officeCapacity, officeDesks, offices, platformFunding, platformProjects, projectById, projects, studioWorker } from './studio-projects.js';
 import { advanceShift, availableShiftPlans, deliveredBlocks, forecastProject, initialProgress, roundCash, shiftPlans, shiftResources } from './studio-planning.js';
 import { eventFromSignal, pickStudioEvent, randomFor } from './studio-events.js';
 import { findFurniturePosition, studioFurniture } from './studio-layout.js';
@@ -52,12 +53,12 @@ function revealOffers(studio) {
   const revealed = withNewDeadlines(studio, inboxOffers(studio));
   if (revealed.pending || revealed.active) return revealed;
   const vacancies = Math.max(0, 2 - inboxOffers(revealed).length);
-  const arrivals = clientOffers.filter(project => !known.includes(project.id)).slice(0, vacancies);
+  const arrivals = clientOffers.filter(project => !known.includes(project.id) && revealed.office >= (project.minOffice ?? 0)).slice(0, vacancies);
   return arrivals.length ? withNewDeadlines({ ...revealed, knownOffers: [...known, ...arrivals.map(project => project.id)] }, arrivals) : revealed;
 }
 
 function assignSeats(staff, capacity, previous = []) {
-  const seats = Array.from({ length: capacity }, (_, index) => previous[index] ?? null);
+  const seats = Array.from({ length: capacity }, (_, index) => staff.includes(previous[index]) ? previous[index] : null);
   const unseated = staff.filter(id => !seats.includes(id));
   return seats.map(id => id ?? unseated.shift() ?? null);
 }
@@ -89,6 +90,11 @@ export function restoreStudio(saved) {
 
 const finishedDemo = studio => studio.contracts.some(report => report.id === 'demo');
 const canViewClientOrders = studio => !studio.ending && studio.active?.brief.id !== 'demo' && !finishedDemo(studio);
+const eligibleClients = studio => clientOffers.filter(project => studio.office >= (project.minOffice ?? 0));
+const clientsExhausted = (studio, clients) => !clients.length && eligibleClients(studio).every(project => studio.knownOffers?.includes(project.id));
+const nextPlatformProject = studio => platformProjects.find(project =>
+  !studio.contracts.some(contract => contract.id === project.id && contract.result?.requiredMet));
+export const platformRequirementsMet = (studio, project) => studio.office >= project.minOffice && studio.staff.length >= project.minStaff;
 
 export function orderDeadlineShift(studio, id) {
   const lastWorkShift = studio.orderDeadlines?.[id];
@@ -114,18 +120,26 @@ export function declineOrder(studio, id) {
 
 export function offers(studio) {
   if (studio.pending || studio.active || studio.ending) return [];
+  if (studio.release) {
+    const project = nextPlatformProject(studio);
+    return project && platformRequirementsMet(studio, project) ? [project] : [];
+  }
   if (studio.contracts.length === 0) return projects.slice(0, 1);
   if (finishedDemo(studio)) return projects.slice(4);
   const revealed = revealOffers(studio);
   const clients = inboxOffers(revealed);
-  const noClientOrdersLeft = !clients.length && revealed.knownOffers?.length === clientOffers.length;
+  const noClientOrdersLeft = clientsExhausted(revealed, clients);
   return studio.contracts.length >= 3 || noClientOrdersLeft ? [...clients, projectById.demo] : clients;
 }
 
 export function orderCatalog(studio) {
   const signable = offers(studio);
+  if (studio.release) {
+    const project = !studio.active && !studio.pending && !studio.ending && nextPlatformProject(studio);
+    return project ? [{ project, canSign: signable.includes(project), canDecline: false }] : [];
+  }
   const clients = inboxOffers(studio);
-  const knownClientsExhausted = !clients.length && studio.knownOffers?.length === clientOffers.length;
+  const knownClientsExhausted = clientsExhausted(studio, clients);
   const demo = canViewClientOrders(studio) && (studio.contracts.length >= 3 || knownClientsExhausted)
     ? [projectById.demo] : [];
   const all = new Map([...clients, ...signable, ...demo].map(project => [project.id, project]));
@@ -138,10 +152,21 @@ export const hasProjectAnalysis = (studio, id) => studio.staff.includes('analyst
 export const canHire = (studio, id) => {
   const worker = studioWorker(studio, id);
   return !!worker && !studio.ending && !studio.staff.includes(id)
-    && studio.staff.length < officeCapacity(studio) && studio.contracts.length >= (worker.unlock ?? 0);
+    && studio.staff.length < officeCapacity(studio) && studio.contracts.length >= (worker.unlock ?? 0)
+    && studio.office >= (worker.minOffice ?? 0);
 };
 
+export function hiringGroup(studio, skill) {
+  const vacancies = officeCapacity(studio) - studio.staff.length;
+  return crewCandidates(studio).filter(worker => worker.skill === skill && canHire(studio, worker.id))
+    .slice(0, Math.min(5, vacancies));
+}
+
 export function staffChange(studio, action, id) {
+  if (action === 'hire-group') {
+    if (studio.pending || studio.ending) return studio;
+    return hiringGroup(studio, id).reduce((next, worker) => staffChange(next, 'hire', worker.id), studio);
+  }
   const onStaff = studio.staff.includes(id);
   if (studio.pending || studio.ending || (action === 'hire' ? !canHire(studio, id) : !onStaff)) return studio;
   if (action === 'hire') {
@@ -172,8 +197,8 @@ function entry(studio, title, amount, day = studio.day) {
 }
 
 function installFurniture(studio, id) {
-  const level = studio.office + 1;
-  const items = studioFurniture(level, studio.bench, officeCapacity(studio));
+  const level = offices[studio.office].room;
+  const items = studioFurniture(level, studio.bench, officeDesks(studio));
   const positions = studio.furniture?.[studio.office] ?? {};
   const position = findFurniturePosition(level, items, positions, id);
   if (!position) return null;
@@ -183,22 +208,23 @@ function installFurniture(studio, id) {
 
 const installBench = studio => installFurniture({ ...studio, bench: true }, 'server');
 
+export const nextOffice = studio => studio.office < 2 || studio.release ? offices[studio.office + 1] : undefined;
+
 export function invest(studio, id) {
   if (!studio.contracts.length || studio.ending || studio.pending) return studio;
   if (id === 'bench' && !studio.bench && studio.cash >= bench.price) {
     const installed = installBench(studio);
     return installed ? entry({ ...installed, cash: roundCash(studio.cash - bench.price) }, bench.title, -bench.price) : studio;
   }
-  const next = offices[studio.office + 1];
-  if (id === 'extra-desk' && !next && !studio.extraDesk && studio.cash >= extraDesk.price) {
+  const next = nextOffice(studio);
+  if (id === 'extra-desk' && studio.office === 2 && !studio.extraDesk && studio.cash >= extraDesk.price) {
     const upgraded = { ...studio, extraDesk: true };
     const installed = installFurniture(upgraded, 'desk4');
-    return installed ? entry({ ...installed, cash: roundCash(studio.cash - extraDesk.price),
-      seats: assignSeats(studio.staff, officeCapacity(upgraded), studio.seats) }, extraDesk.title, -extraDesk.price) : studio;
+    return installed ? entry({ ...installed, cash: roundCash(studio.cash - extraDesk.price) }, extraDesk.title, -extraDesk.price) : studio;
   }
   if (id === 'office' && next && studio.cash >= next.price) {
-    return entry({ ...studio, office: studio.office + 1, cash: roundCash(studio.cash - next.price),
-      seats: Array.from({ length: next.seats }, (_, index) => studio.seats?.[index] ?? null) }, next.title, -next.price);
+    return revealOffers(entry({ ...studio, office: studio.office + 1, cash: roundCash(studio.cash - next.price),
+      seats: assignSeats(studio.staff, next.seats, studio.seats) }, next.title, -next.price));
   }
   return studio;
 }
@@ -210,7 +236,13 @@ export function signBrief(studio, id, terms) {
   if (!brief) return studio;
   const cash = studio.cash + brief.advance;
   return { ...current, cash, rushDay: null,
-    active: { brief, progress: initialProgress(brief, cash), openingCash: studio.cash } };
+    active: { brief: current.release ? { ...brief, startedDay: studio.day } : brief, progress: initialProgress(brief, cash), openingCash: studio.cash } };
+}
+
+export function continueWithPlatform(studio) {
+  if (studio.release || studio.pending || studio.reportDue || !['independent', 'publisher'].includes(studio.ending?.id)) return studio;
+  return entry({ ...studio, release: studio.ending.id, phase: 'office', ending: null,
+    cash: roundCash(studio.cash + platformFunding) }, 'Вклад партнёров в Ruby Games', platformFunding);
 }
 
 export const projectProgress = studio => ({ ...studio.active.progress, cash: studio.cash });
@@ -222,11 +254,13 @@ export function forecastStudio(studio) {
 export function projectHistory(studio) {
   const groups = new Map();
   for (const report of studio.reports) {
-    if (!groups.has(report.id)) groups.set(report.id, { brief: report.brief, shifts: [] });
-    groups.get(report.id).shifts.push(report);
+    const key = report.brief.startedDay ?? report.id;
+    if (!groups.has(key)) groups.set(key, { key, brief: report.brief, shifts: [] });
+    groups.get(key).shifts.push(report);
   }
   const active = studio.active?.brief;
-  if (active && !groups.has(active.id)) groups.set(active.id, { brief: active, shifts: [] });
+  const key = active?.startedDay ?? active?.id;
+  if (active && !groups.has(key)) groups.set(key, { key, brief: active, shifts: [] });
   return [...groups.values()].reverse();
 }
 
@@ -252,7 +286,7 @@ export function runStudioShift(studio, planId) {
   const report = {
     day: studio.day, id: brief.id, brief, before: progress, office, planId, plan,
     payroll: worked ? resources.people.map(({ id, name, time, wage, pay, assigned }) => ({ id, name, time, wage, pay, assigned })) : [],
-    dev: state.dev, qa: state.qa, reviewPrep: state.reviewPrep, accepted: state.accepted,
+    dev: state.dev, qa: state.qa, ...(state.support ? { support: state.support } : {}), reviewPrep: state.reviewPrep, accepted: state.accepted,
     ready: deliveredBlocks(brief, state.dev, state.qa),
     released: worked ? plan.ready : 0, cashBefore: studio.cash, cash: state.cash,
     wages: worked ? plan.wages : 0, rent: worked ? plan.rent : 0,
@@ -277,6 +311,7 @@ export function runStudioShift(studio, planId) {
     demo: result.requiredMet ? null : 'delayed',
     independent: result.requiredMet ? 'independent' : 'delayed',
     publisher: result.requiredMet ? 'publisher' : 'awaits-build',
+    'ruby-launch': result.requiredMet ? 'ruby-games' : null,
   }[brief.id];
   return final ? { ...next, phase: 'end', ending: { id: final, report } } : revealOffers(next);
 }

@@ -124,7 +124,7 @@ export function mountLiveDemo(container, animated) {
       }
       case 3: {
         const alternative = example.node.branches.find(branch => branch.action && branch.value !== example.node.value);
-        panel.innerHTML = `<small>Студия · работа с аналитиком</small><h3>Метод Беллмана</h3><p>Прогноз исходного заказа при раннем найме.</p>
+        panel.innerHTML = `<small>Студия · работа с аналитиком</small><h3>Метод Беллмана</h3><p>Прогноз заказа со вторым тестировщиком с первой смены.</p>
           <div class="live-route"><div>Старт<br><b>${money(1250)}</b></div>
           ${route.map(({child}, i) => `${icon('arrow')}<div>Смена&nbsp;${i + 1}<br><b>${number(child.state.qa)} из ${brief.required}</b><br>${money(child.state.cash)}</div>`).join('')}</div>
           ${alternative ? `<div class="live-route live-alternative"><div>${alternative.action.title}<br><b>${alternative.value.ready} из ${brief.required}</b> · ${money(alternative.value.cash)}</div></div>` : ''}

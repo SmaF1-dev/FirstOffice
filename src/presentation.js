@@ -1,6 +1,6 @@
 import { controlExample } from './studio-campaign.js';
 import { icon } from './icons.js';
-import { controlView, money, mountPlot, number, outcomeText } from './studio-analysis.js';
+import { controlStrategies, controlView, money, mountPlot, number, outcomeText } from './studio-analysis.js';
 import { liveDemoMarkup, mountLiveDemo, mountCoverOffice } from './presentation-demo.js';
 
 function demoResult({ brief, route, result }) {
@@ -36,8 +36,7 @@ export function present(animated, onClose) {
   const deck = document.createElement('dialog');
   deck.id = 'defense';
   deck.setAttribute('aria-label', 'Презентация игры Первый офис');
-  const strategies = [['base', 'Без найма'], ['late', 'Найм после первой смены'], ['early', 'Найм сразу']];
-  const results = strategies.map(([id, label]) => {
+  const results = controlStrategies.map(([id, label]) => {
     const { result } = controlExample(id);
     return `<div class="branch"><span>${label}</span><b>${result.ready} из 6</b><span>$${result.cash}</span></div>`;
   }).join('');
@@ -45,7 +44,7 @@ export function present(animated, onClose) {
     <main>
       <article class="cover">
         <h1>Первый<br>офис</h1>
-        <p>От заказа в гараже до выпуска<br>своей игры «Островная почта»</p>
+        <p>От заказа в гараже<br>до игрового магазина Ruby Games</p>
         <div class="mission">
           <h3>Задача оптимизации</h3>
           Распределить часы разработки и тестирования, уложиться в срок и сохранить кассу.
@@ -88,7 +87,7 @@ export function present(animated, onClose) {
             <p>Сначала проверяем, хватит ли денег до срока, затем сравниваем выполнение ТЗ и остаток в кассе.</p>
             <div class="branch"><span>Состав команды</span><span>Готово</span><span>Касса</span></div>
             ${results}
-            <p>На шесть проверок и приёмку нужно 7 ч. Поздний найм даёт лишь 6 ч, ранний — 8 ч.</p>
+            <p>Во всех вариантах работает один разработчик. На тестирование и приёмку нужно 7 ч. Если второй тестировщик подключится со второй смены, будет 6 ч, а если с первой, то 8 ч.</p>
           </section>
         </div>
       </article>
@@ -97,7 +96,8 @@ export function present(animated, onClose) {
         <h2>Примерьте план для ярмарки</h2>
         <div class="demo">
           <form aria-label="Параметры расчёта">
-            <label>Момент найма <select name="strategy">${strategies.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+            <p>Во всех вариантах уже есть разработчик и один тестировщик.</p>
+            <label>Состав команды <select name="strategy">${controlStrategies.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
             <label>Блоки <select name="required">${[3, 4, 5, 6].map(value => `<option${value === 6 ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
             <label>Часов за смену <select name="hours">${[3, 4, 5, 6, 7, 8].map(value => `<option${value === 6 ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
           </form>
@@ -116,7 +116,7 @@ export function present(animated, onClose) {
           <div class="reflection-challenges">
             <section>
               <div><h3>Планирование</h3>
-              <p>Симплекс оптимизирует смену. Беллман учитывает срок, кассу и приёмку всего заказа.</p></div>
+              <p>Тестировщики и инженеры делят стенд. Симплекс рассчитывает варианты смены, Беллман сравнивает их вплоть до сдачи.</p></div>
               <figure><img src="./assets/presentation-plan.webp" alt="График симплекс-метода из игры"></figure>
             </section>
             <section>
