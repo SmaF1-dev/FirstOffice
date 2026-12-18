@@ -1453,6 +1453,17 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     select.value = '9';
     select.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
+  await viewport(390, 844);
+  assert.equal(await evaluate('document.documentElement.scrollWidth'), 390);
+  assert.ok(await evaluate(`(() => {
+    const select = document.querySelector('[data-office-room]');
+    const bounds = select.getBoundingClientRect();
+    const measure = document.createElement('canvas').getContext('2d');
+    const style = getComputedStyle(select);
+    measure.font = style.font;
+    return bounds.right <= innerWidth && measure.measureText(select.selectedOptions[0].textContent).width + 18 <= select.clientWidth;
+  })()`));
+  await viewport(1366, 768);
   await clickAt('#desk4-pin');
   await openView('desk');
   assert.match(await dialogText(), /Стол 50/);

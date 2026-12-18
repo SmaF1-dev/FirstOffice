@@ -456,9 +456,9 @@ function renderOffice() {
     `${textGroup(currentOffice.title, `Занято ${staffCount} из ${capacity}`)}<span class="studio-hero-name">${escapeText(person().name)}</span>
       ${playing && rooms.length > 1 ? `<span class="studio-room-switch">
         ${button('‹', 'room', { value: officeRoom - 1, disabled: officeRoom === 0, label: 'Предыдущее помещение' })}
-        <span><select data-office-room aria-label="Выбрать помещение">${rooms.map(({ desks, start }, index) =>
-          `<option value="${index}"${index === officeRoom ? ' selected' : ''}>Помещение ${index + 1} из ${rooms.length} (столы ${start + 1}–${start + desks})</option>`).join('')}</select>
-          <small>${sceneState.deskCrew.filter(Boolean).length} из ${desks} мест</small></span>
+        <span><select data-office-room aria-label="Выбрать помещение">${rooms.map((_, index) =>
+          `<option value="${index}"${index === officeRoom ? ' selected' : ''}>Помещение ${index + 1} из ${rooms.length}</option>`).join('')}</select>
+          <small>Столы ${start + 1}–${start + desks}, ${sceneState.deskCrew.filter(Boolean).length} из ${desks} мест</small></span>
         ${button('›', 'room', { value: officeRoom + 1, disabled: officeRoom === rooms.length - 1, label: 'Следующее помещение' })}
       </span>` : ''}`;
   const readyBlocks = active && deliveredBlocks(active.brief, active.progress.dev, active.progress.qa);
