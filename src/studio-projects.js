@@ -15,16 +15,28 @@ const candidates = [
 
 export const offices = [
   { title: 'Гараж', seats: 2, room: 1, desks: 2, rent: 0, price: 0, qa: 6 },
-  { title: 'Мастерская', seats: 5, room: 2, desks: 3, rent: 40, price: 560, qa: 8 },
+  { title: 'Мастерская', seats: 5, room: 3, desks: 5, rent: 40, price: 560, qa: 8 },
   { title: 'Студия', seats: 10, room: 3, desks: 4, rent: 80, price: 1080, qa: 10 },
   { title: 'Продюсерский центр', seats: 25, room: 3, desks: 5, rent: 210, price: 3600, qa: 36 },
   { title: 'Штаб-квартира Ruby Games', seats: 50, room: 3, desks: 5, rent: 510, price: 9600, qa: 75 },
 ];
 
 export const bench = { title: 'Стенд для тестирования', price: 480, qa: 4 };
-export const extraDesk = { title: 'Дополнительный стол в переговорной', price: 720 };
+export const extraDesk = { title: 'Дополнительный стол в основном помещении', price: 720 };
 export const officeCapacity = studio => offices[studio?.office ?? 0].seats;
 export const officeDesks = studio => offices[studio?.office ?? 0].desks + Number(studio?.office === 2 && studio.extraDesk === true);
+export function officeRooms(studio) {
+  const capacity = officeCapacity(studio);
+  const firstRoom = officeDesks(studio);
+  const rooms = studio?.office === 2 ? [firstRoom, 3, capacity - firstRoom - 3]
+    : Array.from({ length: Math.ceil(capacity / firstRoom) }, (_, index) => Math.min(firstRoom, capacity - index * firstRoom));
+  let start = 0;
+  return rooms.map(desks => {
+    const room = { start, desks };
+    start += desks;
+    return room;
+  });
+}
 
 export const supportWork = [
   { id: 'design', title: 'Геймдизайн' },
@@ -174,7 +186,7 @@ const departments = [1, 2, 4, 8, 12].flatMap((count, minOffice) => specialists.f
   return Array.from({ length: count }, (_, index) => {
     const serial = minOffice * 12 + index + 1;
     return {
-      id: `${spec.skill}-${serial}`, name: spec.names[serial % spec.names.length] + (minOffice ? ` (${serial})` : ''),
+      id: `${spec.skill}-${serial}`, name: spec.names[serial % spec.names.length],
       role: spec.role, skill: spec.skill, grade: 'Специалист', hours: spec.hours, wage: spec.wage,
       rate: 1, help: spec.help, minOffice, unlock: 1,
     };
@@ -183,6 +195,7 @@ const departments = [1, 2, 4, 8, 12].flatMap((count, minOffice) => specialists.f
 export const crewCandidates = studio => [...(studio.candidates ?? defaultCandidates), ...departments];
 const departmentById = Object.fromEntries(departments.map(worker => [worker.id, worker]));
 export const studioWorker = (studio, id) => (studio.candidates ?? defaultCandidates).find(worker => worker.id === id) ?? departmentById[id];
+export const workerDisplayName = name => name.replace(/ \(\d+\)$/, '');
 
 export function maxProjectDeadline(project, availableShifts = Infinity) {
   const limit = project.urgentRate ? 2 : project.type === 'Заказ' ? 5 : Infinity;

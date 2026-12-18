@@ -80,6 +80,16 @@ export function restoreStudio(saved) {
   delete state.deskItems;
   delete state.queue;
   state.seats = assignSeats(state.staff, officeCapacity(state), saved.seats);
+  if (state.office === 1 && state.furniture?.[1]) {
+    const positions = { ...state.furniture[1] };
+    const items = studioFurniture(offices[1].room, state.bench, offices[1].desks);
+    for (const id of ['desk3', 'desk4']) {
+      if (positions[id]) continue;
+      const position = findFurniturePosition(offices[1].room, items, positions, id);
+      if (position && position.some((value, index) => value !== items.find(item => item.id === id).bounds[index])) positions[id] = position;
+    }
+    state.furniture = { ...state.furniture, 1: positions };
+  }
   if (state.pending && state.pending.duration !== shiftDuration) {
     const startedAt = state.pending.endsAt - (state.pending.duration ?? 30_000);
     state.pending = { ...state.pending, endsAt: startedAt + shiftDuration, duration: shiftDuration };
@@ -274,6 +284,7 @@ export function projectBaseline(studio, project) {
 export function runStudioShift(studio, planId) {
   if (!studio.active || studio.ending || studio.pending) return studio;
   const { brief, openingCash } = studio.active;
+  if (brief.id === 'ruby-launch' && !platformRequirementsMet(studio, projectById[brief.id])) return studio;
   const progress = projectProgress(studio);
   const resources = shiftResources(studio, brief.hours);
   const plan = shiftPlans(brief, progress, resources).find(option => option.id === planId);

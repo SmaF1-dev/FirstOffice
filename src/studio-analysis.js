@@ -1,4 +1,5 @@
 import { controlExample } from './studio-campaign.js';
+import { workerDisplayName } from './studio-projects.js';
 import { availableShiftPlans, bestBranch, compareProjectResults, forecastProject, numberShiftPlans, planGraph,
   shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 
@@ -26,7 +27,7 @@ function planDetails(plan) {
     ${model.serverBench ? `<p>Настройка серверов занимает ${number(model.serverBench)} ч стенда.</p>` : ''}
     ${plan.reviewPrep ? `<p>На подготовку к приёмке выделено ${number(plan.reviewPrep)} ч.</p>` : ''}
     ${table(['Сотрудник', 'Разработка, ч', 'Тестирование, ч', ...supportColumns, 'Анализ, ч', 'Свободно, ч'],
-      load.map(row => [row.name, number(row.dev), number(row.qa), ...(plan.support ? [number(row.design), number(row.infra)] : []),
+      load.map(row => [workerDisplayName(row.name), number(row.dev), number(row.qa), ...(plan.support ? [number(row.design), number(row.infra)] : []),
         number(row.analysis), number(row.free)]))}
     <p>Границы выбранного плана: ${plan.binding.join(', ').toLowerCase() || 'нет активного ограничения'}.</p>
     ${details('Ограничения для расчёта', table(['Ограничение', 'Разработка', 'Тестирование', 'Предел'], model.limits.map(row =>

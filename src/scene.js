@@ -606,6 +606,8 @@ const studioShiftLines = {
     'Подправлю иконку сохранения.',
     'На скриншоте виден курсор.',
   ],
+  design: ['Проверю сценарий первого запуска.', 'Упростил путь до каталога.', 'Собрал требования к этому экрану.'],
+  infra: ['Серверы готовы к проверке.', 'Проверю нагрузку на стенд.', 'Уточню состояние резервного сервера.'],
 };
 
 const studioCrewSeats = [0, 1, 3, 4, 5];
@@ -922,7 +924,8 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
   const marketWalls = { city: '#c2d6cf', region: '#ded0b9', home: '#bfc9e1', world: '#abc7c1' };
   const off = closing !== null && closing > .18;
   const garage = state?.market === 'garage';
-  const wall = garage ? '#b7b8ab' : marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
+  const wall = garage ? '#b7b8ab' : state?.office === 1 ? '#c3c4d6' :
+    marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
   const level = Math.min(3, state?.level ?? 1);
   const furniture = state?.deskCrew ? studioFurniture(level, state.upgraded, state.workstations) : [];
   const furnitureDelta = id => furnitureOffset(furniture, id, state?.furniture);
@@ -1543,6 +1546,41 @@ function introDream(director, time) {
   return { mesh, floorFaces };
 }
 
+function headquartersOverview(director, company) {
+  const mesh = new Mesh();
+  const columns = 10, rows = Math.ceil(company.length / columns);
+  const width = 27.2, depth = rows * 3.35 + 2.4;
+  mesh.box(0, -.35, 0, width, .35, depth, '#bda487');
+  for (let z = -depth / 2 + .38; z < depth / 2; z += .76) {
+    mesh.box(0, 0, z, width - .1, .02, .745, '#e1c19c');
+  }
+  const floorFaces = mesh.faces.length;
+  mesh.box(0, .02, -depth / 2, width, 3.45, .2, '#b6c8b7');
+  mesh.box(-width / 2, .02, 0, .2, 3.45, depth, '#dbe4c8');
+  for (let z = -depth / 2 + 1.6; z < depth / 2 - .8; z += 2.35) {
+    mesh.box(-width / 2 + .13, 1.08, z, .085, 2.05, 1.95, '#f1ead6');
+    mesh.box(-width / 2 + .19, 1.20, z, .05, 1.79, 1.72, '#9cc4c4', true);
+  }
+  const screenZ = -depth / 2 + .16;
+  mesh.box(0, 1.03, screenZ, 5.7, 2.28, .12, '#5d354c');
+  for (const [index, height] of [.6, .95, .82, 1.26, 1.48].entries()) {
+    mesh.box(-.5 + index * .62, 1.31, screenZ + .09, .40, height, .025, '#eab9c5');
+  }
+  mesh.face([[-2.15, 2.75, screenZ + .095], [-1.57, 2.17, screenZ + .095],
+    [-2.15, 1.59, screenZ + .095], [-2.73, 2.17, screenZ + .095]], '#e87991');
+  company.forEach((worker, index) => {
+    const column = index % columns, row = Math.floor(index / columns);
+    const x = (column - (columns - 1) / 2) * 2.48;
+    const z = -depth / 2 + 2.35 + row * 3.35;
+    const appearance = worker.look ? { ...worker.look, hairstyle: crewHairstyles[worker.id] } : dreamCrew[index % dreamCrew.length];
+    workstation(mesh, x, z, 'studio', column % 2 === 0);
+    chair(mesh, x, z + .92);
+    person(mesh, x, .025, z + .92, appearance, { facing: Math.PI, sitting: true });
+  });
+  person(mesh, 0, .025, depth / 2 - .6, director, { facing: Math.PI });
+  return { mesh, floorFaces };
+}
+
 export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep, onSpeech, onChairPush } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
@@ -1686,17 +1724,20 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     if (settings.introScene) {
       voiceLine();
       speech.hidden = true;
-      const dreaming = ['dream', 'forum'].includes(settings.introScene);
+      const headquarters = settings.introScene === 'headquarters';
+      const dreaming = headquarters || ['dream', 'forum'].includes(settings.introScene);
       const { introScene, director, introMoment, introOffset } = settings;
       const buying = introScene === 'purchase';
       const still = introScene === 'savings' ? 1990 : introScene === 'depart' ? 1230 : bedMotionTime + 120;
       const moment = buying ? introOffset : (settings.animated ? introMoment() : still) + introOffset;
-      const scene = dreaming ? introDream(director, moment)
+      const scene = headquarters ? headquartersOverview(director, settings.state.company)
+        : dreaming ? introDream(director, moment)
         : introBedroom(director, buying ? 'depart' : introScene, moment);
       const focus = introScene === 'savings' ? ease(clamp((moment - 740) / 620))
         : introScene === 'depart' ? 1 - ease(clamp(moment / 1000)) : 0;
       const drawer = [2.78, .95, -1.32];
-      const zoom = Math.min(width / (dreaming ? 27.1 : 11.1), height / (dreaming ? 18.9 : 9.2)) * (1 + .28 * focus);
+      const zoom = Math.min(width / (headquarters ? 37 : dreaming ? 27.1 : 11.1),
+        height / (headquarters ? 24 : dreaming ? 18.9 : 9.2)) * (1 + .28 * focus);
       const lowerBedroom = dreaming ? 0 : Math.min(48, height * .068) * (1 - focus);
       const center = [-dot(drawer, X) * zoom * focus, -height * .075 - dot(drawer, Y) * zoom * focus - lowerBedroom];
       drawMesh(scene.mesh.faces, width, height, zoom, center, ratio, scene.floorFaces);
@@ -1775,7 +1816,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     lastPoses = poses;
     const furnishing = prologue?.pose ? prologue : null;
     const state = settings.state;
-    const key = [settings.scenario, state?.level, state?.office, state?.market, state?.phase, state?.upgraded, state?.branch,
+    const key = [settings.scenario, state?.level, state?.office, state?.room, state?.market, state?.phase, state?.upgraded, state?.branch,
       state?.workstations, state?.furniture, !!state?.deskCrew, state?.equipment?.id, state?.equipment?.ready <= state?.index, openWindow];
     const cacheable = !furnishing && closing === null && !outcome;
     if (!cacheable || !roomCache || key.some((value, i) => value !== roomCache.key[i])) {
@@ -1878,7 +1919,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     if (settings?.shiftEndsAt !== update.shiftEndsAt) crewFootstep = -1;
     const state = update.state;
     const previous = settings?.state;
-    const geometryChanged = state?.furniture !== previous?.furniture || state?.level !== previous?.level ||
+    const geometryChanged = state?.furniture !== previous?.furniture || state?.level !== previous?.level || state?.room !== previous?.room ||
       state?.upgraded !== previous?.upgraded || state?.workstations !== previous?.workstations ||
       !!state?.deskCrew !== !!previous?.deskCrew;
     const castChanged = state?.deskCrew?.some((worker, seat) => worker?.id !== previous?.deskCrew?.[seat]?.id);

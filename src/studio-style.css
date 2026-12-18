@@ -112,6 +112,11 @@
 .studio-ui .office-caption > span { background: #fbfaf1f5; border-radius: .375rem; padding: .2rem .45rem; }
 .studio-ui .workspace-heading { max-inline-size: min(52rem, calc(100% - 2rem)); }
 .studio-ui .office-caption { flex-wrap: wrap; gap: .25rem .75rem; }
+.studio-ui .office-caption .studio-room-switch { gap: .5rem; pointer-events: auto; }
+.studio-room-switch > span { display: grid; text-align: center; gap: .1rem; }
+.studio-room-switch small { color: var(--studio-muted); font-weight: 400; }
+.studio-room-switch button { padding: .2rem .55rem; min-width: 1.8rem; }
+.studio-room-switch select { max-inline-size: min(15rem, 49vw); font: inherit; color: var(--green); background: transparent; border: 0; }
 .studio-ui .office-speech { max-inline-size: min(21rem, 70vw); white-space: normal; overflow-wrap: anywhere; }
 .studio-ui :is(.office-speech, .studio-tip p) { font-size: var(--studio-body); line-height: 1.45; }
 .studio-ui .scene-pin {
@@ -152,13 +157,25 @@
 .studio-ui[data-intro-scene="purchase"] #office-outcome:not(:empty) {
   inset: 72px 0 70px;
   max-width: none;
+  max-block-size: none;
   width: min(760px, calc(100% - 32px), max(230px, calc((100dvh - 214px) * 1.5)));
   height: max-content;
   margin: auto;
 }
-.studio-purchase { margin: 0; }
+.studio-purchase { display: grid; margin: 0; }
+.studio-purchase :is(img, figcaption) { grid-area: 1 / 1; }
 .studio-purchase img { display: block; width: 100%; height: auto; }
-.studio-purchase figcaption { padding: 10px 14px; color: var(--studio-on-dark); background: #304e46; font-size: var(--studio-body); }
+.studio-purchase figcaption {
+  align-self: end;
+  justify-self: start;
+  margin: clamp(10px, 2.5vw, 22px);
+  padding: .55rem .85rem;
+  color: var(--studio-on-dark);
+  background: #304e46;
+  border-radius: .5rem;
+  font-size: var(--studio-body);
+  line-height: 1.35;
+}
 @keyframes studio-caption {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }

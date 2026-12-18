@@ -2,7 +2,7 @@ import { activateEvent, canConsultAnalyst, canHire, continueWithPlatform, declin
   platformRequirementsMet, projectBaseline, projectHistory, projectProgress, restoreStudio, seatWorker, settleStudioShift,
   shiftDuration, signBrief, staffChange, startStudioShift, waterFlower } from './studio-campaign.js';
 import { analystShiftPay, bench, crewCandidates, expressJob, extraDesk, makeBrief, maxProjectDeadline, maxShiftLength,
-  officeCapacity, officeDesks, offices, platformFunding, platformProjects, projectById, studioWorker, supportWork, workerShiftPay, workTitle } from './studio-projects.js';
+  officeCapacity, officeRooms, offices, platformFunding, platformProjects, projectById, studioWorker, supportWork, workerDisplayName, workerShiftPay, workTitle } from './studio-projects.js';
 import { acceptanceHoursLeft, advanceShift, availableShiftPlans, completeBlocks, deliveredBlocks, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve,
   projectTarget, rushPayment, shiftPlanLabel, shiftPlans, shiftResources } from './studio-planning.js';
 import { bellmanView, controlStrategies, controlView, mountPlot, money, number, outcomeText, shiftAnalysis, signed, simplexView } from './studio-analysis.js';
@@ -96,6 +96,7 @@ let archive = {};
 let forecastCache;
 let baselineCache;
 let deskIndex = 0;
+let officeRoom = 0;
 let notice = '';
 let highlighted;
 let plot;
@@ -236,6 +237,7 @@ function write(name, value) {
 }
 
 function save(next) {
+  if (studio?.office !== next.office || studio?.phase === 'intro') officeRoom = 0;
   studio = next;
   write(key, next);
   awards.award(studioAwards(next), !!next.ending);
@@ -374,29 +376,34 @@ function renderOffice() {
   const playing = studio?.phase === 'office';
   const currentOffice = offices[studio?.office ?? 0];
   const capacity = officeCapacity(studio);
-  const desks = officeDesks(studio);
+  const rooms = officeRooms(studio);
+  officeRoom = Math.min(officeRoom, rooms.length - 1);
+  const { start, desks } = rooms[officeRoom];
   const active = studio?.active;
   const allowReview = (!!last() || !!active) && !opening && !running;
   const progress = active ? deadlineText(studio.day + active.progress.left) : '';
   const level = currentOffice.room;
   const headquarters = studio?.ending?.id === 'ruby-games';
-  const staffCount = studio?.staff.length ?? 0;
+  const launchStaff = headquarters ? studio.ending.report.office?.staff ?? studio.staff : null;
+  const staffCount = (launchStaff ?? studio.staff).length;
   const flower = flowerGrowth(studio);
   const sceneState = {
-    level, workstations: desks, office: studio?.office ?? 0,
+    level, workstations: desks, office: studio?.office ?? 0, room: officeRoom,
     flowerStage: flower.stage,
-    deskCrew: (studio?.seats ?? []).slice(0, desks).map(id => studioWorker(studio, id)),
+    deskCrew: (studio?.seats ?? []).slice(start, start + desks).map(id => studioWorker(studio, id)),
     phase: studio?.signal ? 'event' : '',
-    index: studio?.day ?? 0, market: level === 1 ? 'garage' : 'home', upgraded: !!studio?.bench,
-    equipment: studio?.bench ? { id: 'bench', ready: 0 } : null,
-    furniture: studio?.furniture?.[studio.office],
+    index: studio?.day ?? 0, market: level === 1 ? 'garage' : 'home', upgraded: !!studio?.bench && officeRoom === 0,
+    equipment: studio?.bench && officeRoom === 0 ? { id: 'bench', ready: 0 } : null,
+    furniture: studio?.furniture?.[furnitureKey()],
   };
   app.classList.toggle('no-motion', !motion());
   app.classList.toggle('studio-intro', !!opening);
   app.classList.toggle('studio-shift-hud', running || !!studio?.reportDue);
   app.dataset.introScene = opening?.scene ?? '';
   dialog.classList.toggle('no-motion', !motion());
-  $('#office').dataset.level = level;
+  $('#office').dataset.level = Math.min(3, studio.office + 1);
+  $('#office').dataset.room = officeRoom + 1;
+  $('#office').dataset.workstations = desks;
   officeHud.dataset.level = level;
   $('#office').dataset.staff = staffCount;
   $('#office').classList.toggle('closed', studio?.ending?.id === 'bankrupt');
@@ -405,7 +412,7 @@ function renderOffice() {
       <div class="cash-pill">${icon('cash', 18)}<span><small>КАССА</small><strong>${money(studio?.cash ?? openingCash)}</strong></span></div></div>`;
   $('#workspace-heading').innerHTML = opening ? `<h1>${opening.label}</h1>`
     : `<p class="eyebrow"><span></span>${studio.release ? 'Игровая платформа' : 'Игровая студия'}</p><h1>${studio.release ? 'Ruby Games' : 'Островная почта'}</h1>
-    <p class="workspace-period">${textGroup(active ? projectTitle(active.brief.id) : currentOffice.title, `Смена ${studio.day}`)}</p>`;
+    <p class="workspace-period">${textGroup(active ? projectTitle(active.brief.id) : currentOffice.title, `Смена ${studio.ending?.report?.day ?? studio.day}`)}</p>`;
   const rush = playing ? rushOffer() : null;
   const hasRush = !!rush?.withRush && !rush.accepted;
   const canImprove = playing && !!studio.contracts.length && (!running || !studio.bench || !!nextOffice(studio));
@@ -414,22 +421,22 @@ function renderOffice() {
   pins.board.classList.toggle('has-rush', hasRush);
   pin('team', 'team', 'Команда', 'team', playing && (!running || studio.staff.length > 0 || crewCandidates(studio).some(worker => canHire(studio, worker.id))));
   pin('shop', 'investments', 'Улучшения офиса', 'office', canImprove);
-  pin('archive', 'archive', 'Отчёты', 'history', allowReview);
+  pin('archive', 'archive', 'Отчёты', 'history', allowReview && !headquarters);
   pin('monitor', 'build', 'Игра', 'game', playing && availableBuild(Date.now()) > 0);
   pin('laptop', 'orders', 'Заказы', 'mail', playing);
   pin('rearrange', 'rearrange', 'Перестановка', 'home', playing && !running);
   pins.laptop.classList.toggle('has-event', !!studio.signal);
-  if (!studio.signal && !eventToast.hidden) dismissEventToast();
+  if ((!studio.signal || studio.ending) && !eventToast.hidden) dismissEventToast();
   if (studio.signal) {
     pins.laptop.querySelector('i').innerHTML = icon('flag', 15);
     pins.laptop.setAttribute('aria-label', 'Заказы. Новое событие');
   } else pins.laptop.removeAttribute('aria-label');
   const watered = studio.wateredShift === studio.day;
   pin('window-view', 'office-activity', 'Выглянуть в окно', 'window',
-    running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'window-view', desks));
+    running && !!officeActivityPoint(level, sceneState.upgraded, sceneState.furniture, 'window-view', desks));
   const flowerStatus = flower.remaining ? '' : ' <small>Цветёт</small>';
   pin('flower', 'office-activity', `${watered ? 'Полито' : 'Полить цветок'}${flowerStatus}`, 'plant',
-    running && !!officeActivityPoint(level, studio.bench, sceneState.furniture, 'flower', desks));
+    running && !!officeActivityPoint(level, sceneState.upgraded, sceneState.furniture, 'flower', desks));
   const canvas = $('#scene');
   if (playing) {
     canvas.tabIndex = 0;
@@ -441,12 +448,19 @@ function renderOffice() {
 
   for (let i = 0; i < 5; i += 1) {
     const id = 'desk' + i, worker = sceneState.deskCrew[i];
-    pin(id, 'desk', worker ? worker.name : `Стол ${i + 1} <small>Свободно</small>`, 'team',
+    pin(id, 'desk', worker ? worker.name : `Стол ${start + i + 1} <small>Свободно</small>`, 'team',
       playing && i < desks && (!running || !!worker));
-    pins[id].dataset.value = i;
+    pins[id].dataset.value = start + i;
   }
   $('#office-caption').innerHTML = opening ? '' :
-    `${textGroup(currentOffice.title, `Занято ${staffCount} из ${capacity}`)}<span class="studio-hero-name">${escapeText(person().name)}</span>`;
+    `${textGroup(currentOffice.title, `Занято ${staffCount} из ${capacity}`)}<span class="studio-hero-name">${escapeText(person().name)}</span>
+      ${playing && rooms.length > 1 ? `<span class="studio-room-switch">
+        ${button('‹', 'room', { value: officeRoom - 1, disabled: officeRoom === 0, label: 'Предыдущее помещение' })}
+        <span><select data-office-room aria-label="Выбрать помещение">${rooms.map(({ desks, start }, index) =>
+          `<option value="${index}"${index === officeRoom ? ' selected' : ''}>Помещение ${index + 1} из ${rooms.length} (столы ${start + 1}–${start + desks})</option>`).join('')}</select>
+          <small>${sceneState.deskCrew.filter(Boolean).length} из ${desks} мест</small></span>
+        ${button('›', 'room', { value: officeRoom + 1, disabled: officeRoom === rooms.length - 1, label: 'Следующее помещение' })}
+      </span>` : ''}`;
   const readyBlocks = active && deliveredBlocks(active.brief, active.progress.dev, active.progress.qa);
   $('#metrics').innerHTML = active ? `<article><span class="metric-icon sage">${icon('flag', 17)}</span><div><small>${progress}</small>
     <strong>${Math.min(readyBlocks, active.brief.required)} из ${active.brief.required} обязательных блоков</strong>
@@ -464,9 +478,10 @@ function renderOffice() {
       ${displayedBrief?.qa ? `<div><dt>Блоков протестировано</dt>${shiftCounter('shift-tested')}</div>` : ''}</dl>`
     : (!opening && nextAction()[1] === 'orders' ? '' : primary(...nextAction())) + (opening && !motion() && opening.scene !== 'purchase' ? button('Пропустить вступление', 'skip-intro') : '');
   const restartControl = studio?.ending ? toolbar('В главное меню', 'main-menu') : studio ? toolbar('Начать заново', 'restart') : '';
-  $('#footer').innerHTML = restartControl + settingsButton();
+  $('#footer').innerHTML = (headquarters ? toolbar('Отчёты', 'archive') : '') + restartControl + settingsButton();
   const introOffset = ['forum', 'purchase'].includes(opening?.scene) ? intro[introStep - 1].duration : 0;
-  office({ scenario: 'studio', director: person(), state: sceneState, introScene: headquarters ? 'dream' : opening?.scene, introSpeech: opening?.speech,
+  office({ scenario: 'studio', director: person(), state: { ...sceneState, company: launchStaff?.map(id => studioWorker(studio, id)) },
+    introScene: headquarters ? 'headquarters' : opening?.scene, introSpeech: opening?.speech,
     introMoment: headquarters ? 1850 : introMoment, introOffset,
     shiftEndsAt: studio?.pending?.endsAt,
     motion: motion(), animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
@@ -1119,13 +1134,13 @@ function investmentsView() {
   const equipment = studio.bench ? '<p>Стенд установлен.</p>' : `<p>Даёт ещё ${bench.qa} ч работы оборудования за смену.
     Тесты блоков и общая приёмка занимают время стенда. Чтобы использовать дополнительные часы, нужен свободный тестировщик или универсал.</p>
     ${button(investmentLabel('Купить стенд за ' + expense(bench.price), 'bench'), 'invest', { value: 'bench', disabled: !studio.pending && studio.cash < bench.price })}`;
-  const expansion = studio.extraDesk ? '<p>Пятый стол в переговорной установлен.</p>' : `<p>Открывает пятый стол в переговорной.</p>
+  const expansion = studio.extraDesk ? '<p>Пятый стол в основном помещении установлен.</p>' : `<p>Переносит рабочее место из третьего помещения в основное. Общая вместимость студии остаётся 10 человек.</p>
     ${button(investmentLabel('Купить за ' + expense(extraDesk.price), 'extra-desk'), 'invest',
     { value: 'extra-desk', disabled: !studio.pending && studio.cash < extraDesk.price })}`;
   return layout('Улучшения офиса', `<div class="studio-cards">
     <article class="studio-bench"><h3>${bench.title}</h3>${equipment}
       ${active ? `<p>${constrained ? 'Стенд ограничивает тестирование текущего заказа.' : 'Текущему заказу хватает часов стенда для этой смены.'}</p>` : ''}</article>
-    ${next ? `<article><h3>${next.title}</h3><p>Рабочих мест: ${next.seats}. Стенд на ${next.qa} ч тестирования.
+    ${next ? `<article><h3>${next.title}</h3><p>Рабочих мест: ${next.seats}. Помещений: ${officeRooms({ office: studio.office + 1 }).length}. Стенд на ${next.qa} ч тестирования.
       Аренда ${expense(next.rent)} за смену.</p>${button(investmentLabel('Переехать за ' + expense(next.price), 'office'), 'invest',
       { value: 'office', disabled: !studio.pending && studio.cash < next.price })}</article>` : ''}
     ${studio.office === 2 ? `<article><h3>${extraDesk.title}</h3>${expansion}</article>` : ''}
@@ -1153,6 +1168,11 @@ function problemsView() {
   const progress = active?.progress ?? report;
   const queue = progress && brief?.qa ? Math.max(0, completeBlocks(progress.dev) - completeBlocks(progress.qa)) : 0;
   const limiting = report?.binding.filter(limit => ['Часы разработки', 'Часы тестирования', 'Общие часы команды', 'Стенд для тестирования'].includes(limit));
+  const specialistTime = active && projectHours(brief, progress, shiftResources(studio, brief.hours)).support;
+  const specialistNotes = supportWork.filter(({ id }) => specialistTime?.[id]?.required > 0).map(({ id, title }) => {
+    const { required, available } = specialistTime[id];
+    return `<p>${title}: осталось ${number(required)} ч. До дедлайна есть ${number(available)} ч.${available < required ? ' Проверьте состав команды.' : ''}</p>`;
+  }).join('');
   const reason = limiting?.includes('Стенд для тестирования') ? 'Стенд был занят до предела. Дополнительное оборудование увеличит пропускную способность.'
     : limiting?.includes('Общие часы команды') ? 'Общие часы ушли и на разработку, и на тестирование. Сравните приоритеты следующей смены.'
       : 'Проверено меньше блоков, чем собрано. Проверьте запас часов тестирования в следующем плане.';
@@ -1160,6 +1180,7 @@ function problemsView() {
     ${brief?.qa ? `— Протестировано <strong>${completeBlocks(progress.qa)}</strong>` : ''}</p>` : ''}
     <div class="studio-callout">${queue ? `<strong>В очереди на тестирование ${queue} бл.</strong><p>${reason}</p>`
     : '<p>Готовые блоки не ждут тестирования.</p>'}</div>
+    ${specialistNotes}
     ${studio.pending ? '<p>Следующий план будет доступен после завершения смены и просмотра итогов.</p>' : ''}
     ${rushCard()}`,
   (active ? button('ТЗ', 'brief') : button('Заказы', 'orders')) +
@@ -1181,7 +1202,15 @@ function availableBuild(now) {
 
 function prepareLayout() {
   const level = offices[studio.office].room;
-  layoutDraft = { level, items: studioFurniture(level, studio.bench, officeDesks(studio)), floor: studioFloor(level), positions: { ...studio.furniture?.[studio.office] } };
+  const { start, desks } = officeRooms(studio)[officeRoom];
+  const items = studioFurniture(level, studio.bench && officeRoom === 0, desks).map(item =>
+    item.id.startsWith('desk') ? { ...item, name: 'Стол ' + (start + Number(item.id.slice(4)) + 1) } : item);
+  layoutDraft = { level, items, floor: studioFloor(level),
+    positions: { ...studio.furniture?.[furnitureKey()] } };
+}
+
+function furnitureKey() {
+  return officeRoom ? `${studio.office}-${officeRoom}` : studio.office;
 }
 
 function floorPercent([x, z]) {
@@ -1204,7 +1233,7 @@ function rearrangeView() {
   const { floor, items, selected, message } = layoutDraft;
   const shortNames = { laptop: 'Ноутбук', plant0: 'Горшок', plant1: 'Горшок' };
   const width = floor[2] - floor[0], depth = floor[3] - floor[1];
-  return layout(`Перестановка — ${offices[studio.office].title}`, `<p>Перетащи предмет или выбери его и нажми на свободное место.
+  return layout(`Перестановка — ${offices[studio.office].title}${officeRooms(studio).length > 1 ? ', помещение ' + (officeRoom + 1) : ''}`, `<p>Перетащи предмет или выбери его и нажми на свободное место.
     У препятствия предмет остановится, а на свободное место за ним перескочит. Стрелками можно подвинуть его точнее.</p>
     <div class="studio-floor-plan" data-floor-plan style="aspect-ratio:${width / depth}" aria-label="Вид помещения сверху">
     ${items.map(item => {
@@ -1284,7 +1313,7 @@ function eventView() {
     return layout(opened.title, `<p>${opened.detail}</p>${effect(opened.amount, opened.effect)}`, '', eventTones[opened.group]);
   }
   if (known) return layout(known.title, `<p>${known.detail}</p>
-    ${receipt.worker ? `<p>Место освободил сотрудник ${receipt.worker}.</p>` : ''}
+    ${receipt.worker ? `<p>Место освободил сотрудник ${workerDisplayName(receipt.worker)}.</p>` : ''}
     ${!receipt.missed ? effect(receipt.amount, known.effect) : ''}
     ${receipt.missed ? '<p>Сделку провести не удалось.</p>' : ''}`,
   studio.ending ? primary('Итог кампании', 'ending') : button('К заказам', 'orders'), eventTones[known.group]);
@@ -1300,6 +1329,10 @@ function eventView() {
 
 function shiftView() {
   const { brief } = studio.active;
+  if (brief.id === 'ruby-launch' && !platformRequirementsMet(studio, projectById[brief.id])) {
+    return layout('План смены', '<p>Для публичного запуска Ruby Games снова соберите команду из 50 человек.</p>',
+      primary('К команде', 'team'));
+  }
   const progress = projectProgress(studio);
   const resources = shiftResources(studio, brief.hours);
   const lastShift = progress.left === 1;
@@ -1626,13 +1659,14 @@ function playCrewWork(now) {
   const { endsAt } = studio.pending;
   if (shiftSound?.endsAt !== endsAt) shiftSound = { endsAt, next: now + 800, beat: 0 };
   if (now < shiftSound.next) return;
-  const seats = studio.seats.flatMap((id, seat) => id ? [seat] : []);
+  const room = officeRooms(studio)[officeRoom];
+  const seats = studio.seats.slice(room.start, room.start + room.desks).flatMap((id, seat) => id ? [seat] : []);
   const beat = shiftSound.beat++;
   const secondTap = beat % 2;
   shiftSound.next = now + (secondTap ? 1550 + (beat % 5) * 170 : 180);
   if (!seats.length) return;
   const seat = seats[Math.floor(beat / 2) % seats.length];
-  void audio.play(secondTap ? 'deskTap' : 'typing', { pan: [-.58, -.2, .24, .58][seat], rate: .82 + seat * .075 });
+  void audio.play(secondTap ? 'deskTap' : 'typing', { pan: [-.58, -.2, .24, .58, .36][seat], rate: .82 + seat * .075 });
 }
 
 function tickShift() {
@@ -1762,6 +1796,12 @@ $('#office').addEventListener('keydown', event => {
   office.step(offset, motion());
 });
 
+$('#office-caption').addEventListener('change', event => {
+  if (!event.target.matches('[data-office-room]')) return;
+  handleAction('room', event.target.value);
+  $('#office-caption [data-office-room]')?.focus({ preventScroll: true });
+});
+
 function handleAction(action, value) {
   switch (action) {
     case 'title-new': showEditor(); return;
@@ -1812,8 +1852,17 @@ function handleAction(action, value) {
     case 'default-layout':
       layoutDraft.positions = {}; layoutDraft.message = 'Восстановлена исходная расстановка.'; renderDialog(); return;
     case 'save-layout':
-      save({ ...studio, furniture: { ...studio.furniture, [studio.office]: layoutDraft.positions } });
+      save({ ...studio, furniture: { ...studio.furniture, [furnitureKey()]: layoutDraft.positions } });
       close(); renderOffice(); return;
+    case 'room': {
+      const room = Number(value);
+      if (studio.phase !== 'office' || !officeRooms(studio)[room]) return;
+      officeRoom = room;
+      office.cancelWalk();
+      office.position('board');
+      renderOffice();
+      return;
+    }
     case 'event': if (view === 'orders' && studio.signal) open('event'); return;
     case 'brief': if (studio.active) draft = undefined; open('brief'); return;
     case 'team':

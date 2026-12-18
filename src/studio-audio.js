@@ -32,6 +32,7 @@ const speechVoices = [
   ['voiceMidA', 'voiceMidB', .91],
   ['voiceHighA', 'voiceHighB', .95],
   ['voiceHighA', 'voiceHighB', 1.10],
+  ['voiceLowA', 'voiceLowB', 1.04],
 ];
 
 export function makeStudioAudio(settings) {
@@ -166,7 +167,7 @@ export function makeStudioAudio(settings) {
     }
     if (!line || !settings.clickSounds || !settings.clickVolume) return;
 
-    const [first, second, pitch] = speechVoices[speaker];
+    const [first, second, pitch] = speechVoices[speaker] ?? speechVoices[2];
     const tokens = line.toLowerCase().match(/[\p{L}\p{N}]+|[,.!?;:…—]+/gu) ?? [];
     const beats = [];
     let time = 0;

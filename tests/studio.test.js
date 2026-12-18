@@ -10,7 +10,7 @@ import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene,
 import { heroNameError, resolveHero } from '../src/studio-hero.js';
 import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve, shiftPlans,
   shiftResources } from '../src/studio-planning.js';
-import { analystShiftPay, bench, clientOffers, extraDesk, makeBrief, maxProjectDeadline, officeCapacity, officeDesks,
+import { analystShiftPay, bench, clientOffers, extraDesk, makeBrief, maxProjectDeadline, officeCapacity, officeDesks, officeRooms,
   offices, platformFunding, platformProjects, roundToTen, studioWorker } from '../src/studio-projects.js';
 import { canPlaceFurniture, dragFurniture, studioFurniture, studioSafe, studioServer } from '../src/studio-layout.js';
 import { newPostalGame, postalAnalysis, postalMoves, restartPostalGame, sailPostalGame, shortestPostalRoute } from '../src/studio-postal.js';
@@ -189,6 +189,15 @@ test('Новая экономика применяется к новым и со
   assert.equal(fresh.cash, 1000);
   assert.deepEqual(offices.map(office => office.price), [0, 560, 1080, 3600, 9600]);
   assert.deepEqual(offices.map(office => office.seats), [2, 5, 10, 25, 50]);
+  for (const [office, config] of offices.entries()) {
+    for (const extraDesk of [false, true]) {
+      const rooms = officeRooms({ office, extraDesk });
+      assert.deepEqual(rooms.flatMap(({ start, desks }) => Array.from({ length: desks }, (_, index) => start + index)),
+        Array.from({ length: config.seats }, (_, index) => index));
+      assert.ok(rooms.every(room => room.desks <= 5 && room.desks > 0));
+    }
+  }
+  assert.deepEqual(officeRooms({ office: 1 }), [{ start: 0, desks: 5 }]);
   assert.deepEqual([bench.price, extraDesk.price], [480, 720]);
   const previous = { ...fresh, cash: 675, candidates: fresh.candidates.map((worker, index) => ({
     ...worker, wage: [18, 22, 23 + (4 % 3), 26, 36 + (2 % 3), 18][index],
@@ -394,6 +403,11 @@ test('Рассадка, лимит найма и профиль сотрудни
   const restored = restoreStudio(JSON.parse(JSON.stringify(moved)));
   assert.deepEqual(restored.seats, ['dev', 'qa', null, null, null]);
   assert.deepEqual(restored.candidates, initial.candidates);
+  const arranged = restoreStudio({ ...restored, furniture: { 1: { safe: [5.6, .5] } } });
+  const expandedFurniture = studioFurniture(3, false, 5);
+  assert.deepEqual(arranged.furniture[1].safe, [5.6, .5]);
+  assert.ok(canPlaceFurniture(3, expandedFurniture, arranged.furniture[1], 'desk3', arranged.furniture[1].desk3));
+  assert.deepEqual(restoreStudio(arranged), arranged);
   assert.deepEqual(staffChange(restored, 'fire', 'qa').seats, ['dev', null, null, null, null]);
   const prior = { ...team }; delete prior.seats; delete prior.candidates;
   assert.deepEqual(restoreStudio(prior).seats, ['dev', 'qa']);
@@ -1123,6 +1137,8 @@ test('Ruby Games проходит от релиза до штата из 50 че
     assert.deepEqual(offers(studio).map(({ id }) => id), [project.id]);
     studio = signBrief(studio, project.id);
     if (project.id === 'ruby-launch') {
+      const reduced = staffChange(studio, 'fire', studio.staff.at(-1));
+      assert.equal(runStudioShift(reduced, recommend(studio).id), reduced);
       let greedy = studio;
       while (greedy.active) {
         const { brief, progress } = greedy.active;
@@ -1159,6 +1175,12 @@ test('Серверы занимают стенд, а время специали
   assert.equal(serverPlan.load.reduce((hours, worker) => hours + worker.infra, 0), 10);
   assert.ok(serverPlan.qa * brief.qa + serverPlan.reviewPrep + serverPlan.model.serverBench <= resources.bench);
   const pending = startStudioShift(studio, serverPlan.id, 1000);
+  const legacyPlan = pending.pending.report.plan;
+  const savedNames = legacyPlan.load.map(row => row.id === 'infra-13' ? { ...row, name: 'Тая (13)' } : row);
+  const { plans: legacyPlans, played } = shiftAnalysis({ ...pending.pending.report, plan: { ...legacyPlan, load: savedNames } });
+  const oldReport = simplexView(legacyPlans, played);
+  assert.match(oldReport, /<td>Тая<\/td>/);
+  assert.doesNotMatch(oldReport, /Тая \(13\)/);
   const saved = restoreStudio(JSON.parse(JSON.stringify(pending)));
   const next = settleStudioShift(saved, 1000 + shiftDuration);
   assert.equal(next.reports.at(-1).support.infra, 10);

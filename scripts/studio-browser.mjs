@@ -142,10 +142,19 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
       assert.match(await evaluate('document.querySelector(".studio-purchase img").src'), /\/FirstOffice\/assets\/garage-purchase\.png$/);
       assert.match(await evaluate('document.querySelector(".studio-purchase figcaption").textContent'), /\$1\s?000/);
       await until(() => evaluate('Number(getComputedStyle(document.querySelector("#office-outcome")).opacity) > .99'), 'кадр покупки открылся');
+      const purchaseCaptionFits = () => evaluate(`(() => {
+        const picture = document.querySelector('.studio-purchase img').getBoundingClientRect();
+        const caption = document.querySelector('.studio-purchase figcaption').getBoundingClientRect();
+        const panel = document.querySelector('#office-outcome').getBoundingClientRect();
+        return caption.left - picture.left >= 8 && picture.right - caption.right >= 8 &&
+          picture.bottom - caption.bottom >= 8 && caption.top > picture.top && caption.bottom <= panel.bottom;
+      })()`);
+      assert.ok(await purchaseCaptionFits());
       await capture('studio-garage-purchase');
       await viewport(390, 844);
       assert.equal(await evaluate('getComputedStyle(document.querySelector(".workspace-heading")).visibility'), 'hidden');
       assert.ok(await evaluate('document.querySelector(".studio-purchase img").getBoundingClientRect().width <= innerWidth'));
+      assert.ok(await purchaseCaptionFits());
       await capture('studio-garage-purchase-mobile');
       await viewport(1280, 720);
       await until(async () => (await state()).phase === 'office', 'переход в гараж после покупки');
@@ -754,6 +763,9 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.deepEqual((await state()).seats, ['dev', 'qa', null, null, null]);
   assert.equal(await evaluate('document.querySelector("#office").dataset.level'), '2');
   await inDialog('close');
+  assert.equal(await evaluate('document.querySelectorAll(".scene-pin[id^=desk]:not([hidden])").length'), 5);
+  assert.match(await evaluate('document.querySelector("#desk4-pin").textContent'), /Стол 5/);
+  await capture('studio-workshop-five');
   await clickAt('#team-pin');
   assert.equal(await evaluate('document.querySelector("#dialog .studio-cards").firstElementChild.classList.contains("studio-employed")'), true);
   await person('hire', 'generalist');
@@ -1118,7 +1130,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('invest', 'extra-desk');
   assert.equal((await state()).seats.length, 10);
   assert.equal((await state()).cash, 280);
-  assert.match(await dialogText(), /Пятый стол в переговорной установлен/);
+  assert.match(await dialogText(), /Пятый стол в основном помещении установлен/);
   await inDialog('close');
   await clickAt('#desk4-pin');
   await openView('desk');
@@ -1126,6 +1138,20 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('seat-worker', 'dev');
   assert.equal((await state()).seats[4], 'dev');
   await inDialog('close');
+  await action('room', 1);
+  assert.equal(await evaluate('document.querySelector("#office").dataset.room'), '2');
+  assert.equal(await evaluate('document.querySelectorAll(".scene-pin[id^=desk]:not([hidden])").length'), 3);
+  await action('room', 2);
+  await clickAt('#rearrange-pin');
+  await openView('rearrange');
+  assert.match(await dialogText(), /Стол 9/);
+  await inDialog('close');
+  await action('room', 1);
+  await clickAt('#desk0-pin');
+  await openView('desk');
+  assert.match(await dialogText(), /Стол 6/);
+  await inDialog('close');
+  await action('room', 0);
 
   const layout = { sofa: [-3.92, .02], desk0: [-3.54, 2.31], desk1: [5.85, -.55], desk2: [-2.42, -.55],
     desk3: [.40, 2.16], laptop: [1.94, -.02], plant0: [-3.06, .89], plant1: [-1.30, 1.38],
@@ -1381,6 +1407,8 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.ok(await evaluate('document.querySelector("#dialog [data-studio=sign]").disabled'));
   await inDialog('team');
   await inDialog('team-skill', 'design');
+  assert.deepEqual(await evaluate(`['design-1','design-13'].map(id =>
+    document.querySelector('#dialog [data-candidate="' + id + '"] h3').textContent)`), ['Кирилл', 'Кирилл']);
   await inDialog('staff-check', 'hire-group/design');
   assert.match(await dialogText(), /Нанять отдел/);
   await inDialog('staff-commit', 'hire-group/design');
@@ -1408,6 +1436,28 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   const { route } = forecastStudio(launch);
   await loadFixture(launch, false);
   await ready();
+  for (let room = 1; room < 10; room += 1) {
+    await action('room', room);
+    assert.equal(await evaluate('document.querySelector("#office").dataset.room'), String(room + 1));
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll(".scene-pin[id^=desk]:not([hidden])"), pin => Number(pin.dataset.value))`),
+      Array.from({ length: 5 }, (_, seat) => room * 5 + seat));
+  }
+  await evaluate(`(() => {
+    const select = document.querySelector('[data-office-room]');
+    select.value = '0';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  assert.equal(await evaluate('document.querySelector("#office").dataset.room'), '1');
+  await evaluate(`(() => {
+    const select = document.querySelector('[data-office-room]');
+    select.value = '9';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await clickAt('#desk4-pin');
+  await openView('desk');
+  assert.match(await dialogText(), /Стол 50/);
+  await inDialog('close');
+  await action('room', 8);
   await control();
   await openView('shift');
   assert.match(await dialogText(), /Настройка серверов\s*\d+ ч/);
@@ -1421,6 +1471,9 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.match(await dialogText(), /дополнительных бл. остались за рамками сдачи/);
   await inDialog('close');
   assert.match(await evaluate('document.querySelector("#office-caption").innerText'), /50 из 50/);
+  assert.ok(await evaluate('document.querySelector(".studio-event-toast").hidden'));
+  assert.ok(await evaluate('document.querySelector("#archive-pin").hidden && !!document.querySelector("#footer [data-studio=archive]")'));
+  await until(() => evaluate('!document.querySelector(".award-toast")'), 'достижения скрылись');
   await capture('studio-ruby-headquarters');
   console.log('Титул, редактор, касание, 200% масштаб, занятия в офисе, сокращённое движение и запасной кадр финала проверены.');
 }
