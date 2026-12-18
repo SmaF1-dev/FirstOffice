@@ -12,7 +12,7 @@ import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgres
   shiftResources } from '../src/studio-planning.js';
 import { analystShiftPay, bench, clientOffers, extraDesk, makeBrief, maxProjectDeadline, officeCapacity, officeDesks, officeRooms,
   offices, platformFunding, platformProjects, roundToTen, studioWorker } from '../src/studio-projects.js';
-import { canPlaceFurniture, dragFurniture, studioFurniture, studioSafe, studioServer } from '../src/studio-layout.js';
+import { canPlaceFurniture, dragFurniture, studioFloor, studioFurniture, studioFurniturePositions, studioSafe, studioServer } from '../src/studio-layout.js';
 import { newPostalGame, postalAnalysis, postalMoves, restartPostalGame, sailPostalGame, shortestPostalRoute } from '../src/studio-postal.js';
 
 const start = () => ({ ...newStudio('misha'), phase: 'office' });
@@ -1048,10 +1048,27 @@ test('Дополнительный стол оплачивается после 
   const crew = ['generalist', 'senior', 'qa-extra'].reduce(hire, settled);
   const team = restoreStudio(JSON.parse(JSON.stringify(crew)));
   assert.deepEqual(team.seats.slice(0, 5), ['dev', 'qa', 'generalist', 'senior', 'qa-extra']);
-  const items = studioFurniture(3, true, officeDesks(team));
-  assert.ok(canPlaceFurniture(3, items, team.furniture[2], 'desk4', team.furniture[2].desk4));
-  const scene = studioCrewScene(team.day, { level: 3, upgraded: true, deskCrew: team.seats, workstations: officeDesks(team) });
+  const level = offices[team.office].room;
+  const items = studioFurniture(level, true, officeDesks(team));
+  assert.ok(canPlaceFurniture(level, items, team.furniture[2], 'desk4', team.furniture[2].desk4));
+  const scene = studioCrewScene(team.day, { level, upgraded: true, deskCrew: team.seats,
+    furniture: team.furniture[2], workstations: officeDesks(team) });
   assert.equal(scene.crew.find(member => member.seat === 4).occupied, true);
+});
+
+test('У больших офисов разные планы помещений без пересечений мебели', () => {
+  const largeOffices = offices.slice(2);
+  assert.equal(new Set(largeOffices.map(office => office.room)).size, 3);
+  for (const [index, office] of largeOffices.entries()) {
+    const level = office.room;
+    const items = studioFurniture(level, true, 5);
+    const positions = studioFurniturePositions(level, items);
+    assert.ok(items.some(item => item.id === ['prototype', 'conference', 'reception'][index]));
+    assert.ok(studioFloor(level)[2] > studioFloor(level - 1)[2]);
+    for (const item of items) {
+      assert.ok(canPlaceFurniture(level, items, positions, item.id, positions[item.id] ?? item.bounds.slice(0, 2)), item.id);
+    }
+  }
 });
 
 test('Достижение выдаётся после последнего несрочного заказа без выполнения срочных', () => {

@@ -19,7 +19,7 @@ import { studioPinLayout } from './studio-pins.js';
 import { eventById, eventFromSignal } from './studio-events.js';
 import { guideStep, guideSteps, tutorialAction, tutorialHint } from './studio-guide.js';
 import { newPostalGame, postalAnalysis, postalHeight, postalMoves, postalStage, postalTile, postalWidth, restartPostalGame, sailPostalGame } from './studio-postal.js';
-import { canPlaceFurniture, dragFurniture, studioFloor, studioFurniture } from './studio-layout.js';
+import { canPlaceFurniture, dragFurniture, studioDefaultPositions, studioFloor, studioFurniture, studioFurniturePositions } from './studio-layout.js';
 import { makeStudioAudio } from './studio-audio.js';
 
 const $ = selector => document.querySelector(selector);
@@ -157,10 +157,19 @@ const playEnding = makeEndingPlayer(office, {
 const person = () => resolveHero(studio?.director, studio?.profile);
 const demoStudio = newStudio('lera', 16);
 const demoScene = {
-  level: offices[2].room, workstations: offices[2].desks,
+  level: offices[2].room, office: 2, workstations: offices[2].desks, furniture: studioDefaultPositions(offices[2].room),
   deskCrew: ['dev', 'qa', 'generalist', 'senior'].map(id => studioWorker(demoStudio, id)),
   market: 'home', upgraded: true, equipment: { id: 'bench', ready: 0 },
 };
+let roomFurniture;
+function currentFurniture(level, upgraded, desks, saved) {
+  if (roomFurniture?.level !== level || roomFurniture.upgraded !== upgraded ||
+      roomFurniture.desks !== desks || roomFurniture.saved !== saved) {
+    roomFurniture = { level, upgraded, desks, saved,
+      positions: studioFurniturePositions(level, studioFurniture(level, upgraded, desks), saved) };
+  }
+  return roomFurniture.positions;
+}
 const projectTitle = id => projectById[id].title;
 function draftBrief(id, terms = studio.draftTerms[id]) {
   const remaining = orderShiftsLeft(studio, id);
@@ -387,14 +396,15 @@ function renderOffice() {
   const launchStaff = headquarters ? studio.ending.report.office?.staff ?? studio.staff : null;
   const staffCount = (launchStaff ?? studio.staff).length;
   const flower = flowerGrowth(studio);
+  const upgraded = !!studio?.bench && officeRoom === 0;
   const sceneState = {
     level, workstations: desks, office: studio?.office ?? 0, room: officeRoom,
     flowerStage: flower.stage,
     deskCrew: (studio?.seats ?? []).slice(start, start + desks).map(id => studioWorker(studio, id)),
     phase: studio?.signal ? 'event' : '',
-    index: studio?.day ?? 0, market: level === 1 ? 'garage' : 'home', upgraded: !!studio?.bench && officeRoom === 0,
-    equipment: studio?.bench && officeRoom === 0 ? { id: 'bench', ready: 0 } : null,
-    furniture: studio?.furniture?.[furnitureKey()],
+    index: studio?.day ?? 0, market: level === 1 ? 'garage' : 'home', upgraded,
+    equipment: upgraded ? { id: 'bench', ready: 0 } : null,
+    furniture: currentFurniture(level, upgraded, desks, studio?.furniture?.[furnitureKey()]),
   };
   app.classList.toggle('no-motion', !motion());
   app.classList.toggle('studio-intro', !!opening);
@@ -404,7 +414,7 @@ function renderOffice() {
   $('#office').dataset.level = Math.min(3, studio.office + 1);
   $('#office').dataset.room = officeRoom + 1;
   $('#office').dataset.workstations = desks;
-  officeHud.dataset.level = level;
+  officeHud.dataset.level = Math.min(3, level);
   $('#office').dataset.staff = staffCount;
   $('#office').classList.toggle('closed', studio?.ending?.id === 'bankrupt');
   $('#topbar').innerHTML = `<div class="brand"><span class="brand-icon">${icon('office', 23)}</span><strong>Первый офис</strong></div>
@@ -1206,7 +1216,7 @@ function prepareLayout() {
   const items = studioFurniture(level, studio.bench && officeRoom === 0, desks).map(item =>
     item.id.startsWith('desk') ? { ...item, name: 'Стол ' + (start + Number(item.id.slice(4)) + 1) } : item);
   layoutDraft = { level, items, floor: studioFloor(level),
-    positions: { ...studio.furniture?.[furnitureKey()] } };
+    positions: { ...studioFurniturePositions(level, items, studio.furniture?.[furnitureKey()]) } };
 }
 
 function furnitureKey() {
@@ -1850,7 +1860,7 @@ function handleAction(action, value) {
     case 'select-furniture':
       layoutDraft.selected = value; layoutDraft.message = undefined; renderDialog(); return;
     case 'default-layout':
-      layoutDraft.positions = {}; layoutDraft.message = 'Восстановлена исходная расстановка.'; renderDialog(); return;
+      layoutDraft.positions = { ...studioDefaultPositions(layoutDraft.level) }; layoutDraft.message = 'Восстановлена исходная расстановка.'; renderDialog(); return;
     case 'save-layout':
       save({ ...studio, furniture: { ...studio.furniture, [furnitureKey()]: layoutDraft.positions } });
       close(); renderOffice(); return;

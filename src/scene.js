@@ -1,4 +1,4 @@
-import { furnitureObstacles, furnitureOffset, studioDesks as desks, studioFurniture, studioSafe,
+import { furnitureObstacles, furnitureOffset, studioDesks as desks, studioFloor, studioFurniture, studioRoomExtension, studioSafe,
   studioSeats as seats, studioServer } from './studio-layout.js';
 import { defaultTrousers } from './studio-hero.js';
 
@@ -265,13 +265,13 @@ function person(scene, x, y, z, palette, pose = {}) {
 const chairBack = .46;
 const chairSeatTop = .75;
 
-function chair(mesh, x, z) {
+function chair(mesh, x, z, interior) {
   mesh.box(x, .12, z, .11, .54, .12, palette.dark);
   mesh.box(x, .075, z, .60, .1, .10, palette.dark);
   mesh.box(x, .075, z, .1, .10, .60, palette.dark);
-  mesh.box(x, chairSeatTop - .13, z, .57, .13, .52, '#709489');
+  mesh.box(x, chairSeatTop - .13, z, .57, .13, .52, interior?.chair ?? '#709489');
   mesh.box(x, .43, z + .28, .10, .26, .31, palette.dark);
-  mesh.box(x, .62, z + chairBack, .52, .53, .09, '#709489');
+  mesh.box(x, .62, z + chairBack, .52, .53, .09, interior?.chair ?? '#709489');
 }
 
 function projectScreen(mesh, x, y, z, cue) {
@@ -327,13 +327,13 @@ function computer(mesh, x, y, z, variant, off, cue) {
   mesh.box(x + .43, y + .014, z + .38, .11, .046, .16, '#ebd9b7');
 }
 
-function workstation(mesh, x, z, variant, decorations, equipment = 1, off = false, cue = null, garage = false) {
-  contact(mesh, x, z + .12, 1.08, .68, garage ? '#a4a69d' : undefined);
+function workstation(mesh, x, z, variant, decorations, equipment = 1, off = false, cue = null, garage = false, interior) {
+  contact(mesh, x, z + .12, 1.08, .68, interior?.deskShadow ?? (garage ? '#a4a69d' : undefined));
   for (const dx of [-.79, .79]) {
-    for (const dz of [-.38, .38]) mesh.box(x + dx, .04, z + dz, .10, 1.02, .11, '#64716a');
+    for (const dz of [-.38, .38]) mesh.box(x + dx, .04, z + dz, .10, 1.02, .11, interior?.edge ?? '#64716a');
   }
-  mesh.box(x, 1.02, z, 1.85, .139, .96, garage ? '#b7a587' : palette.wood);
-  mesh.box(x, 1.02, z + .479, 1.85, .053, .02, garage ? '#746e60' : '#ae7654');
+  mesh.box(x, 1.02, z, 1.85, .139, .96, interior?.desk ?? (garage ? '#b7a587' : palette.wood));
+  mesh.box(x, 1.02, z + .479, 1.85, .053, .02, interior?.edge ?? (garage ? '#746e60' : '#ae7654'));
   mesh.reveal([x, 1.16, z], equipment, () => {
     computer(mesh, x - .15, 1.16, z - .18, variant, off, cue);
     if (!decorations) return;
@@ -407,7 +407,8 @@ export function officeObstacles(variant, level, { studioCampaign = false, bench 
   ];
 }
 
-const studioWalkRight = level => 4.43 + [0, 1.5, 3.35][level - 1];
+const studioWalkRight = level => studioFloor(level)[2] - .34;
+const studioWalkFront = level => studioFloor(level)[3] - .31;
 
 function studioWalkable(level, obstacles) {
   const boardX = level === 1 ? -1.15 : -.25;
@@ -415,7 +416,7 @@ function studioWalkable(level, obstacles) {
   const right = studioWalkRight(level);
   const alongside = (fixtures, x, z, clearance) => fixtures.some(([a, b, width, depth]) =>
     Math.abs(x - a) < width / 2 + clearance && Math.abs(z - b) < depth / 2 + clearance);
-  return ([x, z]) => x >= -4.30 && x <= right && z >= -2.94 && z <= 3.19 &&
+  return ([x, z]) => x >= -4.30 && x <= right && z >= -2.94 && z <= studioWalkFront(level) &&
     !alongside(obstacles, x, z, .14) && !alongside(wallFixtures, x, z, .32);
 }
 
@@ -425,7 +426,7 @@ function nearestStudioPosition(level, point, obstacles) {
   const right = studioWalkRight(level);
   let nearest = point, bestDistance = Infinity;
   for (let x = -4.30; x <= right; x += .1) {
-    for (let z = -2.94; z <= 3.19; z += .1) {
+    for (let z = -2.94; z <= studioWalkFront(level); z += .1) {
       const distance = (x - point[0]) ** 2 + (z - point[1]) ** 2;
       if (distance < bestDistance && clear([x, z])) {
         nearest = [x, z];
@@ -465,7 +466,7 @@ function walkAround(level, origin, destination, obstacles) {
     return false;
   };
   if (!crosses(origin, destination)) return [origin, destination];
-  const stride = .2, cols = Math.floor((right + 4.4) / stride) + 1, rows = 32;
+  const stride = .2, cols = Math.floor((right + 4.4) / stride) + 1, rows = Math.floor((studioWalkFront(level) + 3.1) / stride) + 1;
   const point = index => [-4.4 + (index % cols) * stride, -3.1 + Math.floor(index / cols) * stride];
   const squared = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
   const originIndex = Array.from({ length: cols * rows }, (_, index) => index)
@@ -918,24 +919,136 @@ function garageSpareWheel(mesh, x, z) {
   mesh.face(hub, '#515953');
 }
 
+const officeInteriors = {
+  4: {
+    wall: '#c5b9d1', side: '#ead9bc', edge: '#806e86', trim: '#f1dfca', frame: '#8b7789',
+    floor: '#d8b89b', planks: ['#d3a784', '#e3b998', '#d2ad92', '#e6c1a4', '#d8af8d'],
+    desk: '#d5a176', deskShadow: '#d7ae91', chair: '#947caa', rack: '#8d756c', rug: '#b7a7d0',
+    seating: ['#7b567b', '#a97ba6', '#ca9db9', '#b989a6'],
+  },
+  5: {
+    wall: '#8ea7b8', side: '#d3dfdf', edge: '#536f80', trim: '#e1e9e9', frame: '#5d7886',
+    floor: '#64808e', tile: ['#8da3ad', '#859ca8', '#95a9b0', '#8ca1ab'],
+    desk: '#e5ddd0', deskShadow: '#8ba0aa', chair: '#52778a', rack: '#617b90', rug: '#b8c5c6',
+    seating: ['#365868', '#527b8b', '#83a4b0', '#7196a6'],
+  },
+  6: {
+    wall: '#585563', side: '#c2c9d1', edge: '#3e4655', trim: '#d7dce0', frame: '#535b6b',
+    floor: '#858a99', tile: ['#c5c9d1', '#d0d3d9', '#bbc1cb', '#c8cbd3'],
+    desk: '#e9e5e3', deskShadow: '#c5c8cd', chair: '#913e57', rack: '#535462', rug: '#b16d80',
+    seating: ['#633246', '#93485e', '#be7185', '#a65b70'],
+  },
+};
+
+function officeTileFloor(mesh, interior, left, right, back, front) {
+  const size = interior === officeInteriors[6] ? 1.12 : .74;
+  for (let z = back, row = 0; z < front; z += size, row += 1) {
+    for (let x = left, col = 0; x < right; x += size, col += 1) {
+      const width = Math.min(size, right - x), depth = Math.min(size, front - z);
+      if (width <= .025 || depth <= .025) continue;
+      mesh.box(x + width / 2, .001, z + depth / 2, width - .019, .018, depth - .019,
+        interior.tile[(row + col * 3) % interior.tile.length]);
+    }
+  }
+}
+
+function rubyMark(mesh, x, y, z, size) {
+  mesh.face([[x, y + size, z], [x + size, y, z], [x, y - size, z], [x - size, y, z]], '#e56b8b');
+  mesh.face([[x, y + size, z + .004], [x + size, y, z + .004], [x, y, z + .004]], '#f6abc0');
+  mesh.face([[x, y - size, z + .004], [x - size, y, z + .004], [x, y, z + .004]], '#a84364');
+}
+
+function officeWallFeatures(mesh, level, extension) {
+  const z = -3.30;
+  if (level === 4) {
+    for (const [i, x] of [2.4, 5.7, 8.15].entries()) {
+      mesh.box(x, 1.78, z, 1.35, 1.28, .10, '#79617e');
+      mesh.box(x, 1.88, z + .065, 1.17, 1.08, .03, ['#e7c499', '#9ab9bb', '#ded0e4'][i]);
+      mesh.box(x - .29, 2.03, z + .09, .43, .44, .012, ['#a47c99', '#557c86', '#b77b67'][i]);
+      mesh.box(x + .24, 2.21, z + .095, .46, .22, .012, ['#f5e8cb', '#dae7d2', '#8a6da4'][i]);
+      mesh.box(x, 2.67, z + .09, .71, .05, .012, '#fff0d6');
+    }
+    return;
+  }
+  if (level === 5) {
+    for (let screen = 0; screen < 3; screen += 1) {
+      const x = 3.2 + screen * 2.15;
+      mesh.box(x, 1.84, z, 2.02, 1.23, .10, '#394959');
+      mesh.box(x, 1.94, z + .065, 1.82, 1.02, .02, '#547589', true);
+      for (let i = 0; i < 5; i += 1) {
+        mesh.box(x - .68 + i * .34, 2.02, z + .08, .22, .20 + ((i + screen * 2) * 7 % 11) * .057,
+          .018, ['#8ac3ce', '#f0d7a1', '#a6cba8'][screen]);
+      }
+    }
+    mesh.box(10.0, 1.48, z, 1.65, 1.7, .075, '#466579');
+    mesh.box(10.0, 1.58, z + .05, 1.49, 1.50, .025, '#e1ebdf');
+    for (let i = 0; i < 4; i += 1) mesh.box(9.55 + i * .30, 1.80 + i % 2 * .40, z + .075, .23, .29, .018, '#799aaf');
+    return;
+  }
+  for (let x = 2.25; x + 1 <= 4.75 + extension; x += 2.05) {
+    mesh.box(x, .41, z, 1.96, 2.69, .11, '#313e50');
+    mesh.box(x, .52, z + .065, 1.76, 2.43, .03, '#a7c7d7', true);
+    for (let i = 0; i < 3; i += 1) {
+      const height = .43 + ((Math.round(x * 13) + i * 7) % 14) * .075;
+      mesh.box(x - .57 + i * .57, .55, z + .09, .43, height, .018, ['#8298ab', '#748c9e', '#91a5b8'][i]);
+    }
+  }
+  mesh.box(8.13, 1.95, z + .15, 3.85, 1.03, .11, '#71384e');
+  rubyMark(mesh, 8.13, 2.46, z + .22, .39);
+  for (const x of [6.9, 9.36]) mesh.box(x, 2.43, z + .22, .95, .08, .02, '#e8b4c3');
+}
+
+function officeSpecialFurniture(mesh, level, place) {
+  if (level === 4) place('prototype', () => {
+    const x = 8.25, z = .65;
+    mesh.box(x, .025, z, 1.20, .92, .92, '#776382');
+    mesh.box(x, .95, z, 1.20, .12, .92, '#e2c8a9');
+    mesh.box(x - .30, 1.07, z, .34, .27, .33, '#86b9aa');
+    mesh.box(x - .30, 1.34, z, .25, .19, .23, '#cb9478');
+    mesh.box(x + .26, 1.07, z, .44, .11, .26, '#414d5b');
+    for (const dx of [.13, .39]) mesh.box(x + dx, 1.18, z, .09, .04, .09, '#e6b781');
+  });
+  if (level === 5) place('conference', () => {
+    const x = 9.2, z = 2.2;
+    mesh.box(x, .04, z, 1.35, .76, .64, '#4d6170');
+    mesh.box(x, .80, z, 2.94, .12, .94, '#e1d9cb');
+    for (const dx of [-.95, 0, .95]) for (const dz of [-.77, .77]) {
+      mesh.box(x + dx, .04, z + dz, .10, .41, .10, '#4d6170');
+      mesh.box(x + dx, .43, z + dz, .48, .12, .47, '#6d91a5');
+      mesh.box(x + dx, .52, z + dz * 1.32, .48, .37, .08, '#52778a');
+    }
+    for (const dx of [-.85, .85]) mesh.box(x + dx, .93, z, .36, .035, .28, '#a9bec4');
+  });
+  if (level === 6) place('reception', () => {
+    const x = 10.9, z = 3.25;
+    mesh.box(x, .03, z, 2.55, .81, 1.22, '#58505e');
+    mesh.box(x, .17, z + .62, 2.55, .55, .055, '#913e57');
+    mesh.box(x, .84, z, 2.70, .12, 1.44, '#e9e5e3');
+    rubyMark(mesh, x, .49, z + .66, .22);
+    mesh.box(x + .78, .96, z, .38, .32, .14, '#4b596a');
+  });
+}
+
 function room(variant, state, openWindow, tokenShop, prologue, closing, outcome) {
   const appear = (start, width) => prologue ? ease(clamp((prologue.furnishing - start) / width)) : 1;
   const mesh = new Mesh();
   const marketWalls = { city: '#c2d6cf', region: '#ded0b9', home: '#bfc9e1', world: '#abc7c1' };
   const off = closing !== null && closing > .18;
   const garage = state?.market === 'garage';
-  const wall = garage ? '#b7b8ab' : state?.office === 1 ? '#c3c4d6' :
-    marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba');
-  const level = Math.min(3, state?.level ?? 1);
+  const level = state?.level ?? 1;
+  const interior = officeInteriors[level];
+  const wall = interior?.wall ?? (garage ? '#b7b8ab' : state?.office === 1 ? '#c3c4d6' :
+    marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba'));
   const furniture = state?.deskCrew ? studioFurniture(level, state.upgraded, state.workstations) : [];
   const furnitureDelta = id => furnitureOffset(furniture, id, state?.furniture);
   const place = (id, paint) => mesh.translate(furnitureDelta(id), paint);
   const desksShown = state?.workstations ?? 4;
-  const extension = [0, 1.5, 3.35][level - 1];
+  const [extension, depthExtension] = studioRoomExtension(level);
   const width = 9.6 + extension, offset = extension / 2;
-  mesh.box(offset, -.40, 0, width, .39, 7.08, '#718577');
-  mesh.box(offset, -.16, 0, width + .05, .115, 7.12, '#a6a887');
-  mesh.box(offset, -.055, 0, width, .055, 7.08, garage ? '#a3a498' : '#e3b286');
+  const depth = 7.08 + depthExtension, zOffset = depthExtension / 2;
+  mesh.box(offset, -.40, zOffset, width, .39, depth, interior?.edge ?? '#718577');
+  mesh.box(offset, -.16, zOffset, width + .05, .115, depth + .04, interior?.trim ?? '#a6a887');
+  mesh.box(offset, -.055, zOffset, width, .055, depth, interior?.floor ?? (garage ? '#a3a498' : '#e3b286'));
   const planks = level === 3 ? ['#c4aa87', '#ccb18b', '#bea17c', '#d0b99b', '#c3ab91']
     : ['#e7b888', '#eaba8c', '#e4b381', '#efc292', '#e1ae80'];
   if (garage) {
@@ -955,33 +1068,34 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
       mesh.box(x, .024, -1.28, .34, .01, .067, '#c4a452');
     }
   }
-  for (let row = 0; !garage && row < 20; row += 1) {
+  for (let row = 0; !garage && !interior?.tile && row < Math.floor((depth - .08) / .35); row += 1) {
     const z = -3.4 + row * .35;
-    for (let segment = -1; segment < 5; segment += 1) {
+    for (let segment = -1; segment < Math.ceil(width / 2.34); segment += 1) {
       const left = Math.max(-4.75, -4.75 + segment * 2.34 + row % 3 * .79);
       const right = Math.min(4.75 + extension, -4.75 + (segment + 1) * 2.34 + row % 3 * .79 - .018);
       if (right <= left) continue;
-      mesh.box((left + right) / 2, .001, z, right - left, .018, .332, planks[(row * 3 + segment + 7) % planks.length]);
+      mesh.box((left + right) / 2, .001, z, right - left, .018, .332, (interior?.planks ?? planks)[(row * 3 + segment + 7) % planks.length]);
     }
   }
 
+  if (interior?.tile) officeTileFloor(mesh, interior, -4.75, 4.75 + extension, -3.49, 3.49 + depthExtension);
   const floorFaces = mesh.faces.length;
-  const sideWall = garage ? '#c0c0b4' : '#f2e7cb';
-  const windowFrame = garage ? '#768077' : '#f8ead2';
+  const sideWall = interior?.side ?? (garage ? '#c0c0b4' : '#f2e7cb');
+  const windowFrame = interior?.frame ?? (garage ? '#768077' : '#f8ead2');
   mesh.box(offset, .015, -3.46, width, 3.38, .19, wall);
   if (openWindow) {
-    for (const [left, right] of [[-3.375, -1.11], [.14, 3.435]]) {
+    for (const [left, right] of [[-3.375, -1.11], [.14, 3.435 + depthExtension]]) {
       mesh.box(-4.7, .015, (left + right) / 2, .20, 3.38, right - left, sideWall);
     }
     mesh.box(-4.7, .015, -.485, .20, 1.115, 1.25, sideWall);
     mesh.box(-4.7, 2.91, -.485, .20, .485, 1.25, sideWall);
   } else {
-    mesh.box(-4.7, .015, .03, .20, 3.38, 6.81, sideWall);
+    mesh.box(-4.7, .015, .03 + zOffset, .20, 3.38, 6.81 + depthExtension, sideWall);
   }
-  mesh.box(offset, 3.38, -3.46, width + .04, .095, .24, garage ? '#ced0c5' : '#e8e7d0');
-  mesh.box(-4.7, 3.38, 0, .24, .095, 7.04, garage ? '#ced0c5' : '#fff0d8');
-  mesh.box(offset, .03, -3.33, width - .24, .15, .09, garage ? '#8e948a' : '#a1ac88');
-  mesh.box(-4.55, .03, .04, .09, .15, 6.69, garage ? '#8e948a' : '#c6b58d');
+  mesh.box(offset, 3.38, -3.46, width + .04, .095, .24, interior?.trim ?? (garage ? '#ced0c5' : '#e8e7d0'));
+  mesh.box(-4.7, 3.38, zOffset, .24, .095, 7.04 + depthExtension, interior?.trim ?? (garage ? '#ced0c5' : '#fff0d8'));
+  mesh.box(offset, .03, -3.33, width - .24, .15, .09, interior?.edge ?? (garage ? '#8e948a' : '#a1ac88'));
+  mesh.box(-4.55, .03, .04 + zOffset, .09, .15, 6.69 + depthExtension, interior?.edge ?? (garage ? '#8e948a' : '#c6b58d'));
 
   if (openWindow) {
     for (const z of [-1.73, .75]) {
@@ -1024,18 +1138,7 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
     mesh.box(boardX, 1.08, -3.12, 3.64, .064, .19, '#9b9f82');
   });
 
-  if (state?.office >= 3) {
-    const z = -3.12;
-    const headquarters = state.office === 4;
-    mesh.box(6.23, 1.64, z, 3.10, 1.50, .09, '#405a57');
-    mesh.box(6.23, 1.76, z + .057, 2.85, 1.26, .027, headquarters ? '#5d354c' : '#658788');
-    mesh.face([[5.16, 2.77, z + .09], [5.53, 2.40, z + .09], [5.16, 2.03, z + .09], [4.79, 2.40, z + .09]],
-      headquarters ? '#e87991' : '#e5c581');
-    const levels = headquarters ? [.35, .50, .64, .77, .88] : [.62, .35, .60, .47, .77];
-    for (const [index, height] of levels.entries()) {
-      mesh.box(5.89 + .30 * index, 1.99, z + .084, .19, height, .025, headquarters ? '#eab9c5' : '#b5d6bd');
-    }
-  }
+  if (interior) officeWallFeatures(mesh, level, extension);
 
   if (garage) {
     for (const y of [.60, 1.24, 1.88, 2.52, 3.16]) {
@@ -1103,7 +1206,7 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
       for (const x of [-2.81, -2.71, -2.61]) mesh.box(x, .105, -.97, .047, .012, .05, '#443e32');
     });
   } else place('tools', () => mesh.reveal([3.43, 0, -2.85], appear(.16, .43), () => {
-    const rack = variant === 'studio' ? '#ad8059' : '#5a7774';
+    const rack = interior?.rack ?? (variant === 'studio' ? '#ad8059' : '#5a7774');
     mesh.box(3.43, .04, -2.91, 1.77, 2.62, .68, rack);
     for (let i = 0; i < 3; i += 1) {
       mesh.box(3.43, .20 + i * .77, -2.54, 1.54, .58, .08, '#5e756b');
@@ -1119,12 +1222,12 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
   }));
 
   {
-    const seating = garage ? ['#686b5c', '#7b7f6d', '#93927b', '#858875']
-      : variant === 'lab' ? ['#537e79', '#6b948b', '#80a69b', '#638880'] : variant === 'social' ? ['#6b7e9c', '#839bb5', '#97b0c5', '#8ba5c1'] : ['#be714d', '#d88b60', '#efa371', '#e29767'];
+    const seating = interior?.seating ?? (garage ? ['#686b5c', '#7b7f6d', '#93927b', '#858875']
+      : variant === 'lab' ? ['#537e79', '#6b948b', '#80a69b', '#638880'] : variant === 'social' ? ['#6b7e9c', '#839bb5', '#97b0c5', '#8ba5c1'] : ['#be714d', '#d88b60', '#efa371', '#e29767']);
     place('laptop', () => mesh.reveal([-2.20, 0, 1.80], appear(.02, .38), () => {
-      mesh.box(-2.20, .026, 1.80, 2.68, .021, 2.13, garage ? '#585e55' : '#d7c58e');
-      mesh.box(-2.20, .051, 1.80, 2.53, .021, 1.98, garage ? '#666d62' : '#ece1ab');
-      for (let i = 0; i < 7; i += 1) mesh.box(-2.20, .073, 1.06 + i * .245, 2.47, .006, .06, garage ? '#6d756a' : '#e6d7a1');
+      mesh.box(-2.20, .026, 1.80, 2.68, .021, 2.13, interior?.edge ?? (garage ? '#585e55' : '#d7c58e'));
+      mesh.box(-2.20, .051, 1.80, 2.53, .021, 1.98, interior?.rug ?? (garage ? '#666d62' : '#ece1ab'));
+      for (let i = 0; i < 7; i += 1) mesh.box(-2.20, .073, 1.06 + i * .245, 2.47, .006, .06, interior?.rug ?? (garage ? '#6d756a' : '#e6d7a1'));
     }));
     place('sofa', () => {
       mesh.box(-3.11, .12, 1.94, .80, .41, 2.00, seating[0]);
@@ -1151,7 +1254,7 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
 
   for (const [i, [x, z]] of desks.slice(0, Math.min(2, desksShown)).entries()) {
     place(`desk${i}`, () => mesh.reveal([x, 0, z], appear(i * .08, .37), () =>
-      workstation(mesh, x, z, variant, true, appear(.32 + i * .10, .35), off, outcome, garage)));
+      workstation(mesh, x, z, variant, true, appear(.32 + i * .10, .35), off, outcome, garage, interior)));
   }
   if (!garage || state?.deskCrew) place('laptop', () => mesh.reveal([-1.70, .625, 2.05], appear(.39, .38), () => {
     const pendingEvent = state?.phase === 'event';
@@ -1161,32 +1264,36 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
   }));
   if (level >= 2) {
     place('cabinet', () => {
-      mesh.box(5.40, .05, -2.78, .78, 1.08, .79, '#637f78');
+      mesh.box(5.40, .05, -2.78, .78, 1.08, .79, interior?.rack ?? '#637f78');
       plant(mesh, 5.40, 1.13, -2.78, .85);
     });
-    mesh.box(5.12, 2.18, -3.28, 1.38, .65, .07, '#728e85');
-    mesh.box(5.12, 2.22, -3.23, 1.30, .56, .035, '#e0e9d6');
-    for (let i = 0; i < 4; i += 1) mesh.box(4.72 + .26 * i, 2.30, -3.20, .13, .11 + i * .07, .025, '#96ad9b');
+    if (!interior) {
+      mesh.box(5.12, 2.18, -3.28, 1.38, .65, .07, '#728e85');
+      mesh.box(5.12, 2.22, -3.23, 1.30, .56, .035, '#e0e9d6');
+      for (let i = 0; i < 4; i += 1) mesh.box(4.72 + .26 * i, 2.30, -3.20, .13, .11 + i * .07, .025, '#96ad9b');
+    }
   }
-  if (level === 3) {
-    place('studioRug', () => mesh.box(6.70, .025, .68, 2.76, .031, 2.56, '#b0c7bc'));
-    mesh.box(6.79, 1.26, -3.28, 1.72, 1.6, .08, '#6d8c85');
-    mesh.box(6.79, 1.31, -3.23, 1.57, 1.49, .04, '#cfe8e4');
-    mesh.box(6.79, 1.31, -3.20, .055, 1.49, .04, '#6d8c85');
+  if (level >= 3) {
+    place('studioRug', () => mesh.box(6.70, .025, .68, 2.76, .031, 2.56, interior?.rug ?? '#b0c7bc'));
+    if (!interior) {
+      mesh.box(6.79, 1.26, -3.28, 1.72, 1.6, .08, '#6d8c85');
+      mesh.box(6.79, 1.31, -3.23, 1.57, 1.49, .04, '#cfe8e4');
+      mesh.box(6.79, 1.31, -3.20, .055, 1.49, .04, '#6d8c85');
+    }
     for (let seat = 3; seat < desksShown; seat += 1) {
       place(`desk${seat}`, () => {
-        workstation(mesh, ...desks[seat], variant, seat === 3, 1, off);
-        chair(mesh, ...seats[seat]);
+        workstation(mesh, ...desks[seat], variant, seat === 3, 1, off, null, false, interior);
+        chair(mesh, ...seats[seat], interior);
       });
     }
   }
   for (const [i, [x, z]] of seats.slice(0, Math.min(2, desksShown)).entries()) {
-    place(`desk${i}`, () => mesh.reveal([x, 0, z], appear(.19 + i * .10, .34), () => chair(mesh, x, z)));
+    place(`desk${i}`, () => mesh.reveal([x, 0, z], appear(.19 + i * .10, .34), () => chair(mesh, x, z, interior)));
   }
   if (state?.level >= 2 && desksShown >= 3) {
     place('desk2', () => {
-      workstation(mesh, ...desks[2], variant, false, 1, off);
-      chair(mesh, ...seats[2]);
+      workstation(mesh, ...desks[2], variant, false, 1, off, null, false, interior);
+      chair(mesh, ...seats[2], interior);
     });
   } else {
     for (const [i, [x, z, shade]] of [[3.46, 2.03, '#c89065'], [4.06, 2.39, '#d39a71']].entries()) {
@@ -1198,6 +1305,7 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
       }));
     }
   }
+  if (interior) officeSpecialFurniture(mesh, level, place);
   if (!tokenShop && (state?.upgraded || variant !== 'studio')) place('server', () => {
     const [x, z, width, depth] = state?.deskCrew ? studioServer : [3.46, -.99, .75, .62];
     const front = z + depth / 2;
@@ -1254,7 +1362,7 @@ function roomPeople(director, state, poses, prologue, activity) {
   });
   for (const [i, skin] of models.entries()) {
     if (i === 3 && !(state?.level >= 2 && (state.workstations ?? 4) >= 3)) continue;
-    if (i === 4 && state?.level !== 3) continue;
+    if (i === 4 && state?.level < 3) continue;
     const pose = poses[i];
     if (!pose || pose.hidden) continue;
     const [x, z] = pose.position;
@@ -1548,17 +1656,16 @@ function introDream(director, time) {
 
 function headquartersOverview(director, company) {
   const mesh = new Mesh();
+  const interior = officeInteriors[6];
   const columns = 10, rows = Math.ceil(company.length / columns);
   const width = 27.2, depth = rows * 3.35 + 2.4;
-  mesh.box(0, -.35, 0, width, .35, depth, '#bda487');
-  for (let z = -depth / 2 + .38; z < depth / 2; z += .76) {
-    mesh.box(0, 0, z, width - .1, .02, .745, '#e1c19c');
-  }
+  mesh.box(0, -.35, 0, width, .35, depth, interior.edge);
+  officeTileFloor(mesh, interior, -width / 2, width / 2, -depth / 2, depth / 2);
   const floorFaces = mesh.faces.length;
-  mesh.box(0, .02, -depth / 2, width, 3.45, .2, '#b6c8b7');
-  mesh.box(-width / 2, .02, 0, .2, 3.45, depth, '#dbe4c8');
+  mesh.box(0, .02, -depth / 2, width, 3.45, .2, interior.wall);
+  mesh.box(-width / 2, .02, 0, .2, 3.45, depth, interior.side);
   for (let z = -depth / 2 + 1.6; z < depth / 2 - .8; z += 2.35) {
-    mesh.box(-width / 2 + .13, 1.08, z, .085, 2.05, 1.95, '#f1ead6');
+    mesh.box(-width / 2 + .13, .43, z, .085, 2.70, 1.95, interior.frame);
     mesh.box(-width / 2 + .19, 1.20, z, .05, 1.79, 1.72, '#9cc4c4', true);
   }
   const screenZ = -depth / 2 + .16;
@@ -1566,15 +1673,14 @@ function headquartersOverview(director, company) {
   for (const [index, height] of [.6, .95, .82, 1.26, 1.48].entries()) {
     mesh.box(-.5 + index * .62, 1.31, screenZ + .09, .40, height, .025, '#eab9c5');
   }
-  mesh.face([[-2.15, 2.75, screenZ + .095], [-1.57, 2.17, screenZ + .095],
-    [-2.15, 1.59, screenZ + .095], [-2.73, 2.17, screenZ + .095]], '#e87991');
+  rubyMark(mesh, -2.0, 2.17, screenZ + .095, .58);
   company.forEach((worker, index) => {
     const column = index % columns, row = Math.floor(index / columns);
     const x = (column - (columns - 1) / 2) * 2.48;
     const z = -depth / 2 + 2.35 + row * 3.35;
     const appearance = worker.look ? { ...worker.look, hairstyle: crewHairstyles[worker.id] } : dreamCrew[index % dreamCrew.length];
-    workstation(mesh, x, z, 'studio', column % 2 === 0);
-    chair(mesh, x, z + .92);
+    workstation(mesh, x, z, 'studio', column % 2 === 0, 1, false, null, false, interior);
+    chair(mesh, x, z + .92, interior);
     person(mesh, x, .025, z + .92, appearance, { facing: Math.PI, sitting: true });
   });
   person(mesh, 0, .025, depth / 2 - .6, director, { facing: Math.PI });
@@ -1749,13 +1855,17 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       }
       return;
     }
-    const expansion = Math.max(0, Math.min(3, settings.state?.level ?? 1) - 1);
+    const level = settings.state?.level ?? 1;
+    const expansion = Math.max(0, Math.min(3, level) - 1);
+    const [widthExtension, depthExtension] = studioRoomExtension(level);
+    const extraWidth = Math.max(0, widthExtension - 3.35);
     const title = settings.title;
     const fullStudio = !title && expansion === 2 && !!settings.state?.deskCrew;
-    const zoom = Math.min(width / (12.6 + expansion * .9), height / (9.8 + expansion * .35)) *
+    const zoom = Math.min(width / (12.6 + expansion * .9 + extraWidth * .85 + depthExtension * .56), height / (9.8 + expansion * .35 + extraWidth * .29 + depthExtension * .43)) *
       (title ? .85 : fullStudio ? .92 : 1) * (settings.zoomScale ?? 1);
-    const center = [width * (title ? (width >= 820 ? .13 : -.065) : fullStudio ? -.045 : -.005),
-      height * (title && width < 820 ? -.155 : fullStudio ? -.095 : -.12)];
+    const offset = [extraWidth / 2, 0, depthExtension / 2];
+    const center = [width * (title ? (width >= 820 ? .13 : -.065) : fullStudio ? -.045 : -.005) - dot(offset, X) * zoom,
+      height * (title && width < 820 ? -.155 : fullStudio ? -.095 : -.12) - dot(offset, Y) * zoom];
     projectFloor = (pixelX, pixelY, y = 0) => {
       const u = (pixelX - width / 2 - center[0]) / zoom;
       const v = (height / 2 - center[1] - pixelY) / zoom - Y[1] * y;

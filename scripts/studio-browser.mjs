@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { forecastStudio, newStudio, projectProgress, signBrief, staffChange, startStudioShift } from '../src/studio-campaign.js';
 import { studioFloor, studioSeats } from '../src/studio-layout.js';
 import { availableShiftPlans, shiftResources } from '../src/studio-planning.js';
-import { crewCandidates, platformProjects } from '../src/studio-projects.js';
+import { crewCandidates, offices, platformProjects } from '../src/studio-projects.js';
 
 export async function checkStudioGame({ evaluate, clickAt, send, until, capture, viewport, checkEnding }) {
   const action = (name, value, scope = '') => clickAt(`${scope}[data-studio="${name}"]${value === undefined ? '' : `[data-value="${value}"]`}`);
@@ -1162,7 +1162,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await ready();
   await clickAt('#rearrange-pin');
   await openView('rearrange');
-  const [left, back, right, front] = studioFloor(3);
+  const [left, back, right, front] = studioFloor(offices[2].room);
   const [floorX, floorY, width, depth] = await evaluate(`(() => {
     const plan = document.querySelector('[data-floor-plan]');
     const rect = plan.getBoundingClientRect();

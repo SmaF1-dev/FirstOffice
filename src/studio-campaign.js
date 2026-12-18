@@ -3,7 +3,7 @@ import { adjustedWage, bench, clientOffers, crewCandidates, extraDesk, makeBrief
   officeCapacity, officeDesks, offices, platformFunding, platformProjects, projectById, projects, studioWorker } from './studio-projects.js';
 import { advanceShift, availableShiftPlans, deliveredBlocks, forecastProject, initialProgress, roundCash, shiftPlans, shiftResources } from './studio-planning.js';
 import { eventFromSignal, pickStudioEvent, randomFor } from './studio-events.js';
-import { findFurniturePosition, studioFurniture } from './studio-layout.js';
+import { findFurniturePosition, studioFurniture, studioFurniturePositions } from './studio-layout.js';
 
 export const openingCash = 1000;
 export const shiftDuration = 10_000;
@@ -209,7 +209,7 @@ function entry(studio, title, amount, day = studio.day) {
 function installFurniture(studio, id) {
   const level = offices[studio.office].room;
   const items = studioFurniture(level, studio.bench, officeDesks(studio));
-  const positions = studio.furniture?.[studio.office] ?? {};
+  const positions = studioFurniturePositions(level, items, studio.furniture?.[studio.office]);
   const position = findFurniturePosition(level, items, positions, id);
   if (!position) return null;
   return { ...studio, furniture: { ...studio.furniture,

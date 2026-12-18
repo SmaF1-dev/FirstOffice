@@ -16,9 +16,9 @@ const candidates = [
 export const offices = [
   { title: 'Гараж', seats: 2, room: 1, desks: 2, rent: 0, price: 0, qa: 6 },
   { title: 'Мастерская', seats: 5, room: 3, desks: 5, rent: 40, price: 560, qa: 8 },
-  { title: 'Студия', seats: 10, room: 3, desks: 4, rent: 80, price: 1080, qa: 10 },
-  { title: 'Продюсерский центр', seats: 25, room: 3, desks: 5, rent: 210, price: 3600, qa: 36 },
-  { title: 'Штаб-квартира Ruby Games', seats: 50, room: 3, desks: 5, rent: 510, price: 9600, qa: 75 },
+  { title: 'Студия', seats: 10, room: 4, desks: 4, rent: 80, price: 1080, qa: 10 },
+  { title: 'Продюсерский центр', seats: 25, room: 5, desks: 5, rent: 210, price: 3600, qa: 36 },
+  { title: 'Штаб-квартира Ruby Games', seats: 50, room: 6, desks: 5, rent: 510, price: 9600, qa: 75 },
 ];
 
 export const bench = { title: 'Стенд для тестирования', price: 480, qa: 4 };
