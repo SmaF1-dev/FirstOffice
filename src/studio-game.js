@@ -80,6 +80,7 @@ let practicePlan;
 let practiceInvestment = investmentPractice;
 let layoutDraft;
 let teamSkill = 'dev';
+let teamFilters = {};
 let furnitureDrag;
 let choice;
 let shiftClock;
@@ -517,6 +518,7 @@ function open(name) {
 }
 
 function close() {
+  teamFilters = {};
   if (eventRevealTimer) {
     clearTimeout(eventRevealTimer);
     eventRevealTimer = undefined;
@@ -1081,6 +1083,35 @@ function workerCard(worker) {
       ${(studio.deferred ?? []).some(change => change.id === worker.id) ? '<small>Изменение запланировано</small>' : ''}</div></article>`;
 }
 
+function teamControls(list, departments, hours) {
+  const select = (key, title, caption, options) => `<label>${title}
+    <select data-team-filter="${key}"><option value="">${caption}</option>
+      ${options.map(([value, name]) => `<option value="${escapeText(String(value))}"${teamFilters[key] === String(value) ? ' selected' : ''}>${escapeText(name)}</option>`).join('')}
+    </select></label>`;
+  const roles = new Map(list.map(worker => [worker.skill, worker.role]));
+  const grades = new Set(list.map(worker => worker.grade));
+  const limits = new Set(list.filter(worker => worker.skill !== 'analysis').map(worker => worker.hours));
+  return `<div class="team-filters" role="group" aria-label="Фильтры команды">
+    ${departments ? '' : select('skill', 'Роль', 'Все роли', [...roles])}
+    ${select('hours', 'Часы за смену', 'Любой', [...limits].sort((a, b) => a - b).map(n => [n, 'До ' + n + ' ч']))}
+    ${select('grade', 'Уровень', 'Все уровни', [...grades].map(name => [name, name]))}
+    ${select('status', 'Статус', 'Все', [['free', 'Кандидаты'], ['staff', 'В команде'], ['project', 'На проекте'], ['reserve', 'В резерве']])}
+    ${select('sort', 'Сортировка', 'Исходная', [['pay', `Цена за ${hours} ч ↑`], ['hours', 'Часы ↓']])}
+    ${button('Сбросить', 'team-reset', { disabled: !Object.values(teamFilters).some(Boolean) })}
+  </div>`;
+}
+
+function matchesTeamFilters(worker) {
+  const { skill, grade, hours, status } = teamFilters;
+  if (skill && worker.skill !== skill || grade && worker.grade !== grade) return false;
+  if (hours && (worker.skill === 'analysis' || worker.hours !== Number(hours))) return false;
+  const employed = studio.staff.includes(worker.id);
+  if (!status) return true;
+  if (status === 'free') return !employed;
+  if (status === 'staff') return employed;
+  return employed && worker.skill !== 'analysis' && studio.assigned.includes(worker.id) === (status === 'project');
+}
+
 function teamView() {
   const list = crewCandidates(studio).filter(worker => studio.staff.includes(worker.id) ||
     ((worker.unlock ?? 0) <= studio.contracts.length && (worker.minOffice ?? 0) <= studio.office))
@@ -1089,8 +1120,14 @@ function teamView() {
   const place = offices[studio.office], next = nextOffice(studio);
   const capacity = officeCapacity(studio);
   const departments = !!studio.release || studio.office >= 3;
+  const pool = departments ? list.filter(worker => worker.skill === teamSkill) : list;
+  const staff = pool.filter(matchesTeamFilters);
+  if (teamFilters.sort === 'pay') staff.sort((a, b) => workerShiftPay(a, hours) - workerShiftPay(b, hours));
+  if (teamFilters.sort === 'hours') {
+    const limit = worker => worker.skill === 'analysis' ? 0 : worker.hours;
+    staff.sort((a, b) => limit(b) - limit(a));
+  }
   const group = departments ? hiringGroup(studio, teamSkill) : [];
-  const staff = departments ? list.filter(worker => worker.skill === teamSkill) : list;
   return layout('Команда', `<p><strong>${textGroup(place.title, `Занято ${studio.seats.filter(Boolean).length} из ${capacity}`)}</strong>.
     ${!studio.staff.length ? 'Откройте карточку кандидата. Перед наймом увидите, сколько часов он принесёт и сколько будет стоить смена.'
     : 'Сотрудники в резерве получают зарплату. Назначение определяет, чьи часы доступны проекту.'}</p>
@@ -1101,8 +1138,10 @@ function teamView() {
     ${studio.staff.length ? hoursStrip(shiftResources(studio, hours), hours) : ''}
     ${departments ? `<div class="studio-actions studio-departments" aria-label="Отделы">${Object.entries(workTitle).map(([skill, name]) =>
       button(`${name} (${staffCountFor(list, skill)})`, 'team-skill', { value: skill, pressed: skill === teamSkill })).join('')}</div>
-      ${group.length > 1 ? button(`Нанять группу из ${group.length} чел.`, 'staff-check', { value: 'hire-group/' + teamSkill }) : ''}` : ''}
-    ${staff.length ? `<div class="studio-cards">${staff.map(workerCard).join('')}</div>` : '<p>В этом отделе пока нет сотрудников и кандидатов.</p>'}`,
+      ` : ''}
+    ${teamControls(list, departments, hours)}
+    ${group.length > 1 && group.every(worker => staff.includes(worker)) ? button(`Нанять группу из ${group.length} чел.`, 'staff-check', { value: 'hire-group/' + teamSkill }) : ''}
+    ${staff.length ? `<div class="studio-cards">${staff.map(workerCard).join('')}</div>` : '<p>Никого не найдено. Измените фильтры или сбросьте их.</p>'}`,
   (next && studio.release ? button('Улучшения офиса', 'investments') : '') +
   (studio.active || draft ? primary('К ТЗ', 'brief') : primary('К заказам', 'orders')));
 }
@@ -2009,6 +2048,11 @@ function handleAction(action, value) {
       return;
     }
     case 'team-skill': teamSkill = value; renderDialog(); return;
+    case 'team-reset':
+      teamFilters = {};
+      renderDialog();
+      dialog.querySelector('[data-team-filter]').focus({ preventScroll: true });
+      return;
     case 'staff-check': choice = value; open('staff'); return;
     case 'staff-commit': case 'invest': {
       const [change, id] = action === 'invest' ? ['invest', value] : value.split('/');
@@ -2135,6 +2179,13 @@ dialog.addEventListener('input', event => {
 });
 
 dialog.addEventListener('change', event => {
+  const filter = event.target.dataset.teamFilter;
+  if (view === 'team' && filter) {
+    teamFilters[filter] = event.target.value;
+    renderDialog();
+    dialog.querySelector(`[data-team-filter="${filter}"]`).focus({ preventScroll: true });
+    return;
+  }
   if (view !== 'settings' || !event.target.matches('input[type="range"]')) return;
   write(preferenceKey, settings);
   if (event.target.dataset.audioVolume === 'click-sounds') {
