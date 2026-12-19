@@ -1889,7 +1889,7 @@ function liftTrip(previous, target, pose, now, current) {
   const from = current?.height ?? previous.room;
   const cabin = liftCenter(target.level);
   const landing = liftLanding(target);
-  const path = current ? [cabin] : studioWalkRoute(previous.level, pose.position, liftLanding(previous),
+  const path = current || pose.inLift ? [cabin] : studioWalkRoute(previous.level, pose.position, liftLanding(previous),
     previous.upgraded, previous.furniture, undefined, previous.workstations);
   const board = pathMetrics([...path, cabin]);
   return { from, to: target.room, height: from, start: now, board, exit: pathMetrics([cabin, landing]),
@@ -1933,7 +1933,7 @@ function liftCabin(mesh, level) {
   mesh.box(x + .7, .85, z, .08, .08, 1.29, '#eac289');
 }
 
-export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep, onSpeech, onChairPush } = {}) {
+export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep, onSpeech, onChairPush, onLift } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
     const replacement = canvas.cloneNode();
@@ -2491,7 +2491,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     if (borrowedChair) return;
     const current = director;
     stopDirector();
-    director = current && { position: current.position, facing: current.facing };
+    director = current && { position: current.position, facing: current.facing, inLift: current.inLift };
     invalidate();
   };
   refresh.propAt = event => {
@@ -2501,7 +2501,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const ground = projectFloor(...pixel);
     const unit = projectFloor(...pixel, 1);
     let hit, highest = -1;
-    for (const prop of settings.state.props) {
+    const props = settings.state.props;
+    const [x, z] = liftCenter(settings.state.level);
+    const lift = { kind: 'lift', label: 'Войти в лифт', x, z, width: 1.62, depth: 1.5, height: 2.34 };
+    for (const prop of settings.floors ? [...props, lift] : props) {
       let low = 0, high = prop.height;
       for (const [axis, center, size] of [[0, prop.x, prop.width], [1, prop.z, prop.depth]]) {
         const slope = unit[axis] - ground[axis];
@@ -2569,11 +2572,25 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       activityFrame = enqueue(perform);
     });
   };
+  refresh.enterLift = motion => {
+    if (!settings?.floors || trip) return;
+    refresh.walk(liftLanding(settings.state), motion, () => {
+      director.inLift = true;
+      director.facing = 0;
+      onLift?.();
+    }, true);
+  };
+  refresh.leaveLift = motion => {
+    if (director?.inLift && settings?.floors) refresh.walk(liftLanding(settings.state), motion);
+  };
   refresh.step = (offset, motion) => {
     const position = borrowedChair?.approach ?? director?.position ?? stationPosition(location);
-    refresh.walk(position.map((axis, i) => axis + offset[i]), motion);
+    const target = position.map((axis, i) => axis + offset[i]);
+    if (settings.floors && target[0] >= studioWalkRight(settings.state.level) - .12 &&
+        Math.abs(target[1] - liftCenter(settings.state.level)[1]) < .79) return refresh.enterLift(motion);
+    refresh.walk(target, motion);
   };
-  refresh.walk = (destination, motion, arrive = () => {}) => {
+  refresh.walk = (destination, motion, arrive = () => {}, boarding = false) => {
     if (!settings?.state?.deskCrew || !destination || borrowedChair?.push !== undefined) return;
     const station = typeof destination === 'string' ? stations[destination] : null;
     const from = borrowedChair?.approach ?? director?.position ?? stationPosition(location);
@@ -2581,7 +2598,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const offset = station ? furnitureOffset(furniture, pinnedFurniture(destination), settings.state.furniture) : null;
     const target = station ? station.position.map((value, i) => value + offset[i]) : destination;
     const { level, upgraded, furniture: positions, workstations } = settings.state;
-    const route = studioWalkRoute(level, from, target, upgraded, positions, undefined, workstations);
+    const landing = director?.inLift ? liftLanding(settings.state) : from;
+    const route = studioWalkRoute(level, landing, target, upgraded, positions, undefined, workstations);
+    if (director?.inLift) route.unshift(from);
+    if (boarding) route.push(liftCenter(level));
     const segments = route.slice(1).map(([x, z], i) => {
       const [a, b] = route[i];
       return { from: [a, b], dx: x - a, dz: z - b, length: Math.hypot(x - a, z - b) };

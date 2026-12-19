@@ -1410,7 +1410,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('team');
   await inDialog('team-skill', 'design');
   assert.deepEqual(await evaluate(`['design-1','design-13'].map(id =>
-    document.querySelector('#dialog [data-candidate="' + id + '"] h3').textContent)`), ['Кирилл', 'Кирилл']);
+    document.querySelector('#dialog [data-candidate="' + id + '"] h3').textContent)`), ['Вера', 'Кирилл']);
   await inDialog('staff-check', 'hire-group/design');
   assert.match(await dialogText(), /Нанять отдел/);
   await inDialog('staff-commit', 'hire-group/design');
@@ -1444,26 +1444,17 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll(".scene-pin[id^=desk]:not([hidden])"), pin => Number(pin.dataset.value))`),
       Array.from({ length: 5 }, (_, seat) => room * 5 + seat));
   }
-  await evaluate(`(() => {
-    const select = document.querySelector('[data-office-room]');
-    select.value = '0';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await clickAt('[data-office-room]');
+  await clickAt('#floor-menu [data-floor="0"]');
   assert.equal(await evaluate('document.querySelector("#office").dataset.room'), '1');
-  await evaluate(`(() => {
-    const select = document.querySelector('[data-office-room]');
-    select.value = '9';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await clickAt('[data-office-room]');
+  await clickAt('#floor-menu [data-floor="9"]');
   await viewport(390, 844);
   assert.equal(await evaluate('document.documentElement.scrollWidth'), 390);
   assert.ok(await evaluate(`(() => {
     const select = document.querySelector('[data-office-room]');
     const bounds = select.getBoundingClientRect();
-    const measure = document.createElement('canvas').getContext('2d');
-    const style = getComputedStyle(select);
-    measure.font = style.font;
-    return bounds.right <= innerWidth && measure.measureText(select.selectedOptions[0].textContent).width + 18 <= select.clientWidth;
+    return bounds.right <= innerWidth && select.scrollWidth <= select.clientWidth && select.textContent.includes('Этаж 10');
   })()`));
   await viewport(1366, 768);
   await clickAt('#desk4-pin');

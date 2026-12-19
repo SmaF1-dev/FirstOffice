@@ -82,7 +82,7 @@ let practiceMode = 'simplex';
 let practicePlan;
 let practiceInvestment = investmentPractice;
 let layoutDraft;
-let teamSkill = 'dev';
+let teamSkill = 'all';
 let teamFilters = {};
 let furnitureDrag;
 let choice;
@@ -150,6 +150,7 @@ const playFootstep = (step, pan, strength) => {
   void audio.play('footstep', { pan, strength, rate: step % 2 ? .72 : .64 });
 };
 const office = makeOffice($('#scene'), pins, $('#office-speech'), {
+  onLift: () => showFloors(true),
   arrangePins, onFootstep: playFootstep, onSpeech: audio.speak, onChairPush: () => awards.award(['ousted-from-chair']),
 });
 const playEnding = makeEndingPlayer(office, {
@@ -481,11 +482,11 @@ function renderOffice() {
   $('#office-caption').innerHTML = opening ? '' :
     `${textGroup(currentOffice.title, `Занято ${staffCount} из ${capacity}`)}<span class="studio-hero-name">${escapeText(person().name)}</span>
       ${playing && rooms.length > 1 ? `<span class="studio-room-switch">
-        ${button('↓', 'room', { value: officeRoom - 1, disabled: officeRoom === 0, label: 'Этаж ниже' })}
-        <span><select data-office-room aria-label="Выбрать этаж">${rooms.map((_, index) =>
-          `<option value="${index}"${index === officeRoom ? ' selected' : ''}>Этаж ${index + 1} из ${rooms.length}</option>`).join('')}</select>
+        ${button(icon('floorDown', 18), 'room', { value: officeRoom - 1, disabled: officeRoom === 0, label: 'Этаж ниже' })}
+        <span><button type="button" data-office-room aria-haspopup="menu" aria-controls="floor-menu" aria-expanded="false">
+          Этаж ${officeRoom + 1} из ${rooms.length} ${icon('chevron', 16)}</button>
           <small>Столы ${start + 1}–${start + desks}, ${sceneState.deskCrew.filter(Boolean).length} из ${desks} мест</small></span>
-        ${button('↑', 'room', { value: officeRoom + 1, disabled: officeRoom === rooms.length - 1, label: 'Этаж выше' })}
+        ${button(icon('floorUp', 18), 'room', { value: officeRoom + 1, disabled: officeRoom === rooms.length - 1, label: 'Этаж выше' })}
       </span>` : ''}`;
   const readyBlocks = active && deliveredBlocks(active.brief, active.progress.dev, active.progress.qa);
   $('#metrics').innerHTML = active ? `<article><span class="metric-icon sage">${icon('flag', 17)}</span><div><small>${progress}</small>
@@ -524,6 +525,7 @@ function layout(title, body, foot = '', eventTone = '', head = '') {
 }
 
 function open(name) {
+  hideFloors();
   if (name !== 'setup') office.cancelWalk();
   if (!dialog.open) returningFocus = document.activeElement;
   view = name;
@@ -1100,27 +1102,25 @@ function workerCard(worker) {
       ${(studio.deferred ?? []).some(change => change.id === worker.id) ? '<small>Изменение запланировано</small>' : ''}</div></article>`;
 }
 
-function teamControls(list, departments, hours) {
+function teamControls(list, hours) {
   const select = (key, title, caption, options) => `<label>${title}
     <select data-team-filter="${key}"><option value="">${caption}</option>
       ${options.map(([value, name]) => `<option value="${escapeText(String(value))}"${teamFilters[key] === String(value) ? ' selected' : ''}>${escapeText(name)}</option>`).join('')}
     </select></label>`;
-  const roles = new Map(list.map(worker => [worker.skill, worker.role]));
   const grades = new Set(list.map(worker => worker.grade));
   const limits = new Set(list.filter(worker => worker.skill !== 'analysis').map(worker => worker.hours));
   return `<div class="team-filters" role="group" aria-label="Фильтры команды">
-    ${departments ? '' : select('skill', 'Роль', 'Все роли', [...roles])}
     ${select('hours', 'Часы за смену', 'Любой', [...limits].sort((a, b) => a - b).map(n => [n, 'До ' + n + ' ч']))}
     ${select('grade', 'Уровень', 'Все уровни', [...grades].map(name => [name, name]))}
     ${select('status', 'Статус', 'Все', [['free', 'Кандидаты'], ['staff', 'В команде'], ['project', 'На проекте'], ['reserve', 'В резерве']])}
-    ${select('sort', 'Сортировка', 'Исходная', [['pay', `Цена за ${hours} ч ↑`], ['hours', 'Часы ↓']])}
+    ${select('sort', 'Сортировка', 'Исходная', [['pay', `Дешевле за ${hours} ч`], ['hours', 'Больше часов']])}
     ${button('Сбросить', 'team-reset', { disabled: !Object.values(teamFilters).some(Boolean) })}
   </div>`;
 }
 
 function matchesTeamFilters(worker) {
-  const { skill, grade, hours, status } = teamFilters;
-  if (skill && worker.skill !== skill || grade && worker.grade !== grade) return false;
+  const { grade, hours, status } = teamFilters;
+  if (grade && worker.grade !== grade) return false;
   if (hours && (worker.skill === 'analysis' || worker.hours !== Number(hours))) return false;
   const employed = studio.staff.includes(worker.id);
   if (!status) return true;
@@ -1136,15 +1136,16 @@ function teamView() {
   const hours = studio.active?.brief.hours ?? draft?.hours ?? 6;
   const place = offices[studio.office], next = nextOffice(studio);
   const capacity = officeCapacity(studio);
-  const departments = !!studio.release || studio.office >= 3;
-  const pool = departments ? list.filter(worker => worker.skill === teamSkill) : list;
-  const staff = pool.filter(matchesTeamFilters);
+  const departments = !!studio.release;
+  const selectedDepartment = departments && teamSkill !== 'all';
+  const pool = selectedDepartment ? list.filter(worker => worker.skill === teamSkill) : list;
+  const staff = departments ? pool.filter(matchesTeamFilters) : pool;
   if (teamFilters.sort === 'pay') staff.sort((a, b) => workerShiftPay(a, hours) - workerShiftPay(b, hours));
   if (teamFilters.sort === 'hours') {
     const limit = worker => worker.skill === 'analysis' ? 0 : worker.hours;
     staff.sort((a, b) => limit(b) - limit(a));
   }
-  const group = departments ? hiringGroup(studio, teamSkill) : [];
+  const group = selectedDepartment ? hiringGroup(studio, teamSkill) : [];
   return layout('Команда', `<p><strong>${textGroup(place.title, `Занято ${studio.seats.filter(Boolean).length} из ${capacity}`)}</strong>.
     ${!studio.staff.length ? 'Откройте карточку кандидата. Перед наймом увидите, сколько часов он принесёт и сколько будет стоить смена.'
     : 'Сотрудники в резерве получают зарплату. Назначение определяет, чьи часы доступны проекту.'}</p>
@@ -1153,10 +1154,12 @@ function teamView() {
     ${studio.pending ? '<p>Изменения вступят в силу после завершения смены.</p>' : ''}
     ${canConsultAnalyst(studio) ? '' : '<p><strong>Аналитик.</strong> Доступен для найма после двух закрытых заказов.</p>'}
     ${studio.staff.length ? hoursStrip(shiftResources(studio, hours), hours) : ''}
-    ${departments ? `<div class="studio-actions studio-departments" aria-label="Отделы">${Object.entries(workTitle).map(([skill, name]) =>
+    ${departments ? `<div class="studio-actions studio-departments" aria-label="Отделы">
+      ${button(`Все отделы (${studio.staff.length})`, 'team-skill', { value: 'all', pressed: !selectedDepartment })}
+      ${Object.entries(workTitle).map(([skill, name]) =>
       button(`${name} (${staffCountFor(list, skill)})`, 'team-skill', { value: skill, pressed: skill === teamSkill })).join('')}</div>
       ` : ''}
-    ${teamControls(list, departments, hours)}
+    ${departments ? teamControls(list, hours) : ''}
     ${group.length > 1 && group.every(worker => staff.includes(worker)) ? button(`Нанять группу из ${group.length} чел.`, 'staff-check', { value: 'hire-group/' + teamSkill }) : ''}
     ${staff.length ? `<div class="studio-cards">${staff.map(workerCard).join('')}</div>` : '<p>Никого не найдено. Измените фильтры или сбросьте их.</p>'}`,
   (next && studio.release ? button('Улучшения офиса', 'investments') : '') +
@@ -1934,7 +1937,8 @@ $('#office').addEventListener('pointermove', event => {
 $('#office').addEventListener('click', event => {
   if (title || !event.target.matches('#scene:not([data-lift])') || studio?.phase !== 'office' || app.inert) return;
   const prop = office.propAt(event);
-  if (prop) useProp(prop);
+  if (prop?.kind === 'lift') office.enterLift(motion());
+  else if (prop) useProp(prop);
   else office.walkClick(event, motion());
 });
 
@@ -1947,11 +1951,70 @@ $('#office').addEventListener('keydown', event => {
   office.step(offset, motion());
 });
 
-$('#office-caption').addEventListener('change', event => {
-  if (!event.target.matches('[data-office-room]')) return;
-  handleAction('room', event.target.value);
-  $('#office-caption [data-office-room]')?.focus({ preventScroll: true });
+const floorMenu = document.createElement('div');
+floorMenu.id = 'floor-menu';
+floorMenu.popover = 'manual';
+floorMenu.setAttribute('role', 'menu');
+floorMenu.setAttribute('aria-label', 'Выбрать этаж');
+app.append(floorMenu);
+
+function hideFloors(travel = false) {
+  if (!floorMenu.matches(':popover-open')) return;
+  floorMenu.hidePopover();
+  $('[data-office-room]')?.setAttribute('aria-expanded', 'false');
+  if (!travel) office.leaveLift(motion());
+}
+
+function showFloors(cabin = false) {
+  const trigger = $('[data-office-room]');
+  if (!trigger || view || title || studio.phase !== 'office') return;
+  if (floorMenu.matches(':popover-open')) return hideFloors();
+  const rooms = officeRooms(studio);
+  floorMenu.innerHTML = `<header>${icon('lift', 20)} ${cabin ? 'Куда едем?' : 'Выберите этаж'}</header>` +
+    rooms.map(({ start, desks }, index) => {
+      const current = index === officeRoom;
+      const occupied = studio.seats.slice(start, start + desks).filter(Boolean).length;
+      return `<button type="button" role="menuitemradio" aria-checked="${current}" data-floor="${index}">
+        <strong>Этаж ${index + 1}</strong><small>Занято ${occupied} из ${desks}</small>${current ? icon('check', 17) : ''}</button>`;
+    }).reverse().join('');
+  trigger.setAttribute('aria-expanded', 'true');
+  floorMenu.showPopover();
+  const rect = trigger.getBoundingClientRect();
+  const x = cabin ? innerWidth / 2 : rect.left + rect.width / 2;
+  const y = cabin ? (innerHeight - floorMenu.offsetHeight) / 2 : rect.top - floorMenu.offsetHeight - 14;
+  floorMenu.style.left = Math.max(8, Math.min(innerWidth - floorMenu.offsetWidth - 8, x - floorMenu.offsetWidth / 2)) + 'px';
+  floorMenu.style.top = Math.max(8, y) + 'px';
+  floorMenu.querySelector('[aria-checked="true"]').focus();
+}
+
+$('#office-caption').addEventListener('click', event => {
+  if (event.target.closest('[data-office-room]')) showFloors();
 });
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest('#floor-menu, [data-office-room]')) hideFloors();
+});
+floorMenu.addEventListener('click', event => {
+  const option = event.target.closest('[data-floor]');
+  if (!option) return;
+  const room = Number(option.dataset.floor);
+  hideFloors(room !== officeRoom);
+  if (room !== officeRoom) handleAction('room', room);
+  $('[data-office-room]')?.focus({ preventScroll: true });
+});
+floorMenu.addEventListener('keydown', event => {
+  const items = [...floorMenu.querySelectorAll('button')];
+  const index = items.indexOf(document.activeElement);
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    hideFloors();
+    $('[data-office-room]')?.focus({ preventScroll: true });
+    return;
+  }
+  const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: items.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  items[(next + items.length) % items.length].focus();
+});
+window.addEventListener('resize', () => hideFloors());
 
 function handleAction(action, value) {
   switch (action) {

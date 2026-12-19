@@ -1,4 +1,7 @@
 const paths = {
+  floorUp: '<path d="M12 20V5m-7 7 7-7 7 7M5 2h14"/>',
+  floorDown: '<path d="M12 4v15m-7-7 7 7 7-7M5 22h14"/>',
+  lift: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 16V8m-3 3 3-3 3 3m5-3v8m-3-3 3 3 3-3"/>',
   window: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 13h16"/>',
   plant: '<path d="M12 15v-4m0 1C6 12 4 9 5 5c5 0 8 2 7 7Zm0-2c0-4 3-6 7-6 0 4-2 7-7 7Zm-5 5h10l-1 6H8z"/>',
   office: '<path d="M3 21h18M5 21V9l9-5v17m0-12 5 3v9M8 11v1m3-3v1m-3 5v1m3-3v1m6 1v1"/>',
