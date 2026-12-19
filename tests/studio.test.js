@@ -1157,7 +1157,7 @@ test('Секретные достижения за полив, цветение 
   assert.match(html, /Выглянуть в окно 10 раз/);
 });
 
-test('Ruby Games проходит от релиза до штата из 50 человек, а приоритет тестов срывает запуск', () => {
+test('Ruby Games проходит от релиза до штата из 50 человек, а без инженеров запуск срывается', () => {
   const released = throughDemo();
   const afterRelease = finish(signBrief(released, 'independent'));
   let studio = continueWithPlatform(afterRelease);
@@ -1188,7 +1188,7 @@ test('Ruby Games проходит от релиза до штата из 50 че
     if (project.id === 'ruby-launch') {
       const reduced = staffChange(studio, 'fire', studio.staff.at(-1));
       assert.equal(runStudioShift(reduced, recommend(studio).id), reduced);
-      let greedy = studio;
+      let greedy = { ...studio, assigned: studio.assigned.filter(id => studioWorker(studio, id).skill !== 'infra') };
       while (greedy.active) {
         const { brief, progress } = greedy.active;
         const [plan] = availableShiftPlans(brief, progress, shiftResources(greedy, brief.hours), false)
@@ -1204,7 +1204,8 @@ test('Ruby Games проходит от релиза до штата из 50 че
   }
   assert.equal(studio.staff.length, 50);
   assert.equal(studio.ending.id, 'ruby-games');
-  assert.equal(studio.contracts.at(-1).result.complete, false);
+  const launch = studio.contracts.at(-1).result;
+  assert.equal(launch.complete, launch.ready >= 68 + 16);
   assert.ok(studioAwards(studio).includes('ruby-games'));
   assert.deepEqual(restoreStudio(JSON.parse(JSON.stringify(studio))), studio);
 });

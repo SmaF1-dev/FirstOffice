@@ -418,8 +418,10 @@ export function officeObstacles(variant, level, { studioCampaign = false, bench 
 const studioWalkRight = level => studioFloor(level)[2] - .34;
 const studioWalkFront = level => studioFloor(level)[3] - .31;
 
+const boardCenter = (level, garage = level === 1) => garage ? -1.15 : level === 6 ? -.95 : -.25;
+
 function studioWalkable(level, obstacles) {
-  const boardX = level === 1 ? -1.15 : -.25;
+  const boardX = boardCenter(level);
   const wallFixtures = [[-4.31, -.48, .38, 3.95], [boardX, -3.12, 3.64, .19]];
   const right = studioWalkRight(level);
   const alongside = (fixtures, x, z, clearance) => fixtures.some(([a, b, width, depth]) =>
@@ -658,7 +660,7 @@ export function studioCrewScene(day, state) {
     const targets = scenario === 'meeting'
       ? [crewPaths[worker]?.path.at(-1) ?? [5.26, -.4], [-.30 + index * .67, .81 + index % 2 * .64]]
       : scenario === 'board'
-        ? [[(level === 1 ? -1.15 : -.25) + .36 + index * .83, -2.58], [index * .8, -2.29]]
+        ? [[boardCenter(level) + .36 + index * .83, -2.58], [index * .8, -2.29]]
         : [1, -1].map(side => offset(`desk${host?.seat ?? seat}`,
           [desks[host?.seat ?? seat][0] + side * 1.14, desks[host?.seat ?? seat][1] + .45]));
     const clear = studioWalkable(level, furnitureObstacles(furniture, positions));
@@ -1203,7 +1205,7 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
 
 
   if (closing !== null) passingSeasons(mesh, closing);
-  const boardX = garage ? -1.15 : -.25;
+  const boardX = boardCenter(level, garage);
   mesh.reveal([boardX, .6, -3.2], appear(.13, .39), () => {
     mesh.box(boardX, 1.01, -3.28, 3.55, 1.96, .105, '#708574');
     mesh.box(boardX, 1.09, -3.208, 3.36, 1.78, .039, '#ece9ca');
@@ -2358,6 +2360,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       canvas.removeAttribute('data-lift');
     } else drawMesh(mesh.faces, width, height, zoom, center, ratio, floorFaces, moving.faces);
     const anchors = [];
+    const boardXOffset = boardCenter(level, state?.market === 'garage') + .25;
     for (const [id, pin] of Object.entries(pins)) {
       if (pin.hidden) continue;
       const prop = state?.props?.find(item => item.id === id);
@@ -2365,8 +2368,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
         settings.state?.deskCrew && id === 'team' ? [-.1, 2.74, -3.12] : stations[id].anchor;
       const [dx, dz] = furnitureOffset(furniture, pinnedFurniture(id), settings.state?.furniture);
       const anchor = prop ? base : id === 'shop' ? shopAnchor : [base[0] + dx, base[1], base[2] + dz];
-      const point = settings.state?.market === 'garage' && ['board', 'archive', 'team'].includes(id)
-        ? [anchor[0] - .9, anchor[1], anchor[2]] : anchor;
+      const point = ['board', 'archive', 'team'].includes(id)
+        ? [anchor[0] + boardXOffset, anchor[1], anchor[2]] : anchor;
       const x = width / 2 + center[0] + dot(point, X) * zoom;
       const y = height / 2 - center[1] - dot(point, Y) * zoom;
       if (arrangePins && pin.matches('.scene-pin')) anchors.push({ id, x, y });

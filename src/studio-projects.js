@@ -141,10 +141,16 @@ export const platformProjects = [
   { id: 'ruby-launch', title: 'Ruby Games: открытие магазина', feature: 'Функции публичного запуска', scope: [68, 69, 70], dev: 5, qa: 3.5,
     design: 96, infra: 135, deadline: 4, price: 800, minStaff: 50, minOffice: 4, optionalBlocks: 16,
     brief: 'Откройте Ruby Games для всех игроков. Для запуска нужны рабочие покупки, загрузки и «Островная почта» в каталоге. Дополнительные подборки можно выпустить позже.' },
-].map(project => ({
-  ...project, type: 'Платформа', client: 'Ruby Games', hours: 6, acceptance: 2,
-  price: Math.round(project.price * .94), bonus: Math.round(project.price * project.optionalBlocks * .61),
-}));
+].map((project, index) => {
+  const workload = index >= 3 ? .75 : 1;
+  return {
+    ...project, type: 'Платформа', client: 'Ruby Games', hours: 6,
+    dev: project.dev * workload, qa: project.qa * workload, acceptance: 2 * workload,
+    ...(project.design && { design: project.design * workload }),
+    ...(project.infra && { infra: project.infra * workload }),
+    price: Math.round(project.price * .94), bonus: Math.round(project.price * project.optionalBlocks * .61),
+  };
+});
 
 export const expressJob = { title: 'Срочная клиентская правка', dev: 2, qa: 1, payment: 190 };
 export const platformFunding = 2400;
