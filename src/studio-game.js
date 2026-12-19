@@ -19,7 +19,7 @@ import { studioPinLayout } from './studio-pins.js';
 import { eventById, eventFromSignal } from './studio-events.js';
 import { guideStep, guideSteps, tutorialAction, tutorialHint } from './studio-guide.js';
 import { newPostalGame, postalAnalysis, postalHeight, postalMoves, postalStage, postalTile, postalWidth, restartPostalGame, sailPostalGame } from './studio-postal.js';
-import { canPlaceFurniture, dragFurniture, studioDefaultPositions, studioFloor, studioFurniture, studioFurniturePositions } from './studio-layout.js';
+import { canPlaceFurniture, dragFurniture, roomTheme, studioDefaultPositions, studioFloor, studioFurniture, studioFurniturePositions } from './studio-layout.js';
 import { makeStudioAudio } from './studio-audio.js';
 
 const $ = selector => document.querySelector(selector);
@@ -164,9 +164,9 @@ const demoScene = {
 let roomFurniture;
 function currentFurniture(level, upgraded, desks, saved) {
   if (roomFurniture?.level !== level || roomFurniture.upgraded !== upgraded ||
-      roomFurniture.desks !== desks || roomFurniture.saved !== saved) {
-    roomFurniture = { level, upgraded, desks, saved,
-      positions: studioFurniturePositions(level, studioFurniture(level, upgraded, desks), saved) };
+      roomFurniture.room !== officeRoom || roomFurniture.desks !== desks || roomFurniture.saved !== saved) {
+    roomFurniture = { room: officeRoom, level, upgraded, desks, saved,
+      positions: studioFurniturePositions(level, studioFurniture(level, upgraded, desks), saved, officeRoom) };
   }
   return roomFurniture.positions;
 }
@@ -1069,7 +1069,9 @@ function workerCard(worker) {
   const hours = studio.active?.brief.hours ?? draft?.hours ?? 6;
   const analyst = worker.skill === 'analysis';
   const action = (label, id, disabled) => button(label, 'staff-check', { value: id + '/' + worker.id, disabled });
-  return `<article data-candidate="${worker.id}"${employed ? ' class="studio-employed"' : ''}><span class="studio-meta">${worker.role} — ${worker.grade}${employed ? '<br>В команде' : ''}</span><h3>${worker.name}</h3>
+  const reserve = !analyst && !assigned;
+  const classes = reserve ? 'studio-employed studio-reserve' : 'studio-employed';
+  return `<article data-candidate="${worker.id}"${employed ? ` class="${classes}"` : ''}><span class="studio-meta">${worker.role} — ${worker.grade}${employed ? '<br>В команде' : ''}</span><h3>${worker.name}</h3>
     <p class="candidate-hours">${analyst ? `${rate(analystShiftPay, 'смена')} при любой длительности` : `До ${worker.hours} ч за смену — ${rate(worker.wage, 'ч')}`}</p><p>${worker.help}</p>
     ${employed && !analyst ? `<p class="studio-meta">${assigned ? 'На проекте' : 'В резерве'}</p>` : ''}
     <div class="studio-actions">${employed
@@ -1214,9 +1216,10 @@ function prepareLayout() {
   const level = offices[studio.office].room;
   const { start, desks } = officeRooms(studio)[officeRoom];
   const items = studioFurniture(level, studio.bench && officeRoom === 0, desks).map(item =>
+    item.id === 'tools' && roomTheme(level, officeRoom) ? { ...item, name: roomTheme(level, officeRoom).name } :
     item.id.startsWith('desk') ? { ...item, name: 'Стол ' + (start + Number(item.id.slice(4)) + 1) } : item);
   layoutDraft = { level, items, floor: studioFloor(level),
-    positions: { ...studioFurniturePositions(level, items, studio.furniture?.[furnitureKey()]) } };
+    positions: { ...studioFurniturePositions(level, items, studio.furniture?.[furnitureKey()], officeRoom) } };
 }
 
 function furnitureKey() {
@@ -1860,7 +1863,7 @@ function handleAction(action, value) {
     case 'select-furniture':
       layoutDraft.selected = value; layoutDraft.message = undefined; renderDialog(); return;
     case 'default-layout':
-      layoutDraft.positions = { ...studioDefaultPositions(layoutDraft.level) }; layoutDraft.message = 'Восстановлена исходная расстановка.'; renderDialog(); return;
+      layoutDraft.positions = { ...studioDefaultPositions(layoutDraft.level, officeRoom) }; layoutDraft.message = 'Восстановлена исходная расстановка.'; renderDialog(); return;
     case 'save-layout':
       save({ ...studio, furniture: { ...studio.furniture, [furnitureKey()]: layoutDraft.positions } });
       close(); renderOffice(); return;

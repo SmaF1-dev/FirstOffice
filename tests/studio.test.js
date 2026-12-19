@@ -1204,3 +1204,22 @@ test('Серверы занимают стенд, а время специали
   assert.equal(next.active.progress.support.infra, 10);
   assert.equal(projectHours(brief, next.active.progress, resources).support.infra.required, 0);
 });
+
+test('Помещения имеют разные расстановки без пересечений и сохраняют перестановку', () => {
+  for (const office of [2, 3, 4]) {
+    const level = offices[office].room;
+    const plans = new Set();
+    for (const [room, { desks }] of officeRooms({ office }).entries()) {
+      const items = studioFurniture(level, !room, desks);
+      const positions = studioFurniturePositions(level, items, undefined, room);
+      const plan = JSON.stringify(items.filter(item => item.id.startsWith('desk')).map(item => positions[item.id]));
+      assert.ok(!plans.has(plan));
+      plans.add(plan);
+      for (const { id } of items) {
+        assert.ok(canPlaceFurniture(level, items, positions, id, positions[id]), [office, room, id].join('/'));
+      }
+      const saved = { plant0: positions.plant1, plant1: positions.plant0 };
+      assert.deepEqual(studioFurniturePositions(level, items, saved, room), { ...positions, ...saved });
+    }
+  }
+});

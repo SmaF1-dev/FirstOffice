@@ -1,4 +1,4 @@
-import { furnitureObstacles, furnitureOffset, studioDesks as desks, studioFloor, studioFurniture, studioRoomExtension, studioSafe,
+import { furnitureObstacles, furnitureOffset, roomTheme, studioDesks as desks, studioFloor, studioFurniture, studioRoomExtension, studioSafe,
   studioSeats as seats, studioServer } from './studio-layout.js';
 import { defaultTrousers } from './studio-hero.js';
 
@@ -941,7 +941,7 @@ const officeInteriors = {
 };
 
 function officeTileFloor(mesh, interior, left, right, back, front) {
-  const size = interior === officeInteriors[6] ? 1.12 : .74;
+  const size = interior.tile === officeInteriors[6].tile ? 1.12 : .74;
   for (let z = back, row = 0; z < front; z += size, row += 1) {
     for (let x = left, col = 0; x < right; x += size, col += 1) {
       const width = Math.min(size, right - x), depth = Math.min(size, front - z);
@@ -998,6 +998,55 @@ function officeWallFeatures(mesh, level, extension) {
   for (const x of [6.9, 9.36]) mesh.box(x, 2.43, z + .22, .95, .08, .02, '#e8b4c3');
 }
 
+function roomEquipment(mesh, { kind, chair, rug }) {
+  const box = (x, y, z, w, h, d, color) => mesh.box(3.43 + x, y, -2.8 + z, w, h, d, color);
+  const dark = '#344153', cream = '#fff0d1';
+  if (kind === 'arcade') {
+    box(0, .03, -.08, 1.32, 2.45, .72, dark);
+    for (const x of [-.7, .7]) box(x, .03, 0, .11, 2.5, .94, '#ba534e');
+    box(0, 2.12, .32, 1.3, .3, .25, rug);
+    box(0, 1.15, .29, 1.13, .86, .04, '#163448');
+    for (const [i, row] of ['01010', '11111', '10101', '01110'].entries()) {
+      [...row].forEach((pixel, j) => {
+        if (pixel === '1') box((j - 2) * .16, 1.77 - i * .15, .32, .16, .15, .02, '#88e7bd');
+      });
+    }
+    box(0, .92, .32, 1.36, .12, .38, chair);
+    box(-.37, 1.04, .42, .07, .16, .07, cream);
+    box(-.37, 1.2, .42, .13, .12, .13, '#fe7056');
+    for (const x of [.15, .38]) box(x, 1.04, .42, .13, .06, .12, rug);
+  } else if (kind === 'garden') {
+    for (const x of [-.84, .84]) box(x, .04, -.24, .09, 2.28, .12, chair);
+    for (const [i, y] of [.18, .99, 1.8].entries()) {
+      box(0, y, 0, 1.86, .09, .72, '#c89162');
+      for (const x of [-.61, 0, .61]) plant(mesh, 3.43 + x, y + .09, -2.8, x === 0 || i === 2 ? .72 : .49);
+    }
+  } else if (kind === 'music') {
+    for (const x of [-.68, .68]) {
+      box(x, .03, 0, .11, .96, .64, dark);
+      box(x, 1.12, -.23, .42, .75, .37, dark);
+      for (const y of [1.22, 1.61]) box(x, y, -.03, .23, .19, .04, rug);
+    }
+    box(0, .96, 0, 1.87, .16, .86, chair);
+    for (let i = 0; i < 17; i++) {
+      box((i - 8) * .1, 1.12, .24, .092, .05, .34, cream);
+      if (![2, 6].includes(i % 7) && i < 16) box((i - 7.5) * .1, 1.17, .15, .055, .05, .2, dark);
+    }
+    for (let i = 0; i < 9; i++) box((i - 4) * .1, 1.12, -.18, .065, .13 + (i * 3 % 5) * .1, .06, rug);
+  } else {
+    box(0, .03, 0, 1.74, .94, .79, chair);
+    box(0, .97, 0, 1.87, .12, .88, cream);
+    box(-.34, 1.09, -.12, .85, .86, .52, dark);
+    box(-.34, 1.63, .18, .86, .28, .28, '#c96b48');
+    box(-.34, 1.09, .24, .85, .09, .33, dark);
+    for (const x of [-.53, -.16]) {
+      box(x, 1.51, .22, .09, .12, .09, cream);
+      mesh.lathe(3.43 + x, 1.18, -2.55, [[0, .09], [.19, .12]], cream);
+    }
+    for (const x of [.3, .64]) mesh.lathe(3.43 + x, 1.09, -2.8, [[0, .14], [.42, .14], [.46, .11]], rug);
+  }
+}
+
 function officeSpecialFurniture(mesh, level, place) {
   if (level === 4) place('prototype', () => {
     const x = 8.25, z = .65;
@@ -1036,7 +1085,8 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
   const off = closing !== null && closing > .18;
   const garage = state?.market === 'garage';
   const level = state?.level ?? 1;
-  const interior = officeInteriors[level];
+  const theme = roomTheme(level, state?.room);
+  const interior = theme ? { ...officeInteriors[level], ...theme } : officeInteriors[level];
   const wall = interior?.wall ?? (garage ? '#b7b8ab' : state?.office === 1 ? '#c3c4d6' :
     marketWalls[state?.market] ?? (variant === 'social' ? '#d0d5ec' : variant === 'lab' ? '#c8dedb' : '#cdd8ba'));
   const furniture = state?.deskCrew ? studioFurniture(level, state.upgraded, state.workstations) : [];
@@ -1205,6 +1255,8 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
       mesh.box(-2.71, .029, -.97, .35, .074, .15, '#cfab6b');
       for (const x of [-2.81, -2.71, -2.61]) mesh.box(x, .105, -.97, .047, .012, .05, '#443e32');
     });
+  } else if (theme) {
+    place('tools', () => roomEquipment(mesh, theme));
   } else place('tools', () => mesh.reveal([3.43, 0, -2.85], appear(.16, .43), () => {
     const rack = interior?.rack ?? (variant === 'studio' ? '#ad8059' : '#5a7774');
     mesh.box(3.43, .04, -2.91, 1.77, 2.62, .68, rack);

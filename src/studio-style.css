@@ -322,6 +322,11 @@
 }
 .studio-cards h3 { margin: 0; font-size: var(--studio-card); }
 .studio-cards .studio-employed { border: 2px solid #6c977a; background: #eaf3e7; }
+.studio-cards .studio-employed.studio-reserve { border-color: #bd7d2c; background: #fff1d6; }
+.studio-dialog .studio-cards .studio-reserve .studio-meta { color: #774616; }
+.studio-cards .studio-reserve p.studio-meta {
+  width: fit-content; padding: 1px 9px; border-radius: 6px; background: #f5d399; font-weight: 700;
+}
 .studio-cards .studio-story-order { background: #faefd7; border-color: #dfc893; }
 .studio-cards .studio-order-two-shifts { background: #fff3cc; border-color: #b38724; }
 .studio-cards .studio-order-last-shift { background: #fae3e1; border-color: #bd5851; }

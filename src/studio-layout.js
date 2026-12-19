@@ -27,7 +27,46 @@ const officeArrangements = {
   },
 };
 
-export const studioDefaultPositions = level => officeArrangements[level] ?? {};
+const roomThemes = [
+  { kind: 'arcade', name: 'Игровой автомат', wall: '#93afbf', chair: '#42647b', rug: '#e4a775' },
+  { kind: 'garden', name: 'Зимний сад', wall: '#acc6af', chair: '#387567', rug: '#90b89b' },
+  { kind: 'music', name: 'Синтезатор', wall: '#ada6c5', chair: '#655689', rug: '#d294a1' },
+  { kind: 'coffee', name: 'Кофейная станция', wall: '#e0b69c', chair: '#985841', rug: '#dab66a' },
+];
+
+export function roomTheme(level, room) {
+  if (!room || level < 4) return;
+  return roomThemes[(room - 1 + level - 4) % roomThemes.length];
+}
+
+// Each digit selects a desk bay, starting with the row along the back wall.
+const deskPlans = ['124', '035', '01245', '02346', '12356', '01345', '01236', '02356', '01246', '12345', '01356'];
+
+export function studioDefaultPositions(level, room = 0) {
+  const base = officeArrangements[level] ?? {};
+  if (!room || level < 4) return base;
+  const plan = deskPlans[(level === 4 ? 0 : 2) + room - 1];
+  const right = studioFloor(level)[2];
+  const rearLounge = room % 2 === 1;
+  const positions = {
+    ...base,
+    sofa: [-3.75, rearLounge ? -1.65 : 2.45],
+    laptop: [-2.95, rearLounge ? -1.55 : 2.45],
+    plant0: [-4, rearLounge ? 3.8 : -2.6],
+    plant1: [right - .55, 4],
+    tools: [right - (rearLounge ? 1.25 : 3.55), -2.75],
+    cabinet: [right - (rearLounge ? 3.55 : 1.25), -2.75],
+    safe: [6.25, rearLounge ? 3.65 : 1.35],
+    studioRug: [rearLounge ? -1.05 : 4.3, 2.55],
+  };
+  if (level === 4) positions.prototype = [7.85, rearLounge ? 1.25 : 2.8];
+  if (level === 5) positions.conference = [9.45, rearLounge ? .65 : 2.55];
+  if (level === 6) positions.reception = [rearLounge ? 10.9 : 9.5, 2.7];
+  [...plan].forEach((bay, i) => {
+    positions['desk' + i] = [-1 + (bay % 4) * 2.65, bay < 4 ? -.75 : 2.6];
+  });
+  return positions;
+}
 
 const item = (id, name, bounds, collisions = [bounds], tone = 'wood') => ({ id, name, bounds, collisions, tone });
 const workstations = studioDesks.map(([x, z], i) => {
@@ -62,8 +101,8 @@ export function studioFloor(level) {
   return [-4.56, -3.34, 4.77 + width, 3.50 + depth];
 }
 
-export function studioFurniturePositions(level, furniture, saved) {
-  const defaults = studioDefaultPositions(level);
+export function studioFurniturePositions(level, furniture, saved, room = 0) {
+  const defaults = studioDefaultPositions(level, room);
   if (!Object.keys(defaults).length) return saved ?? {};
   const positions = { ...defaults, ...saved };
   if (!saved) return positions;
