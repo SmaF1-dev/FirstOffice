@@ -31,6 +31,8 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const settingsStep = 5;
 const minScale = 70;
 const maxScale = 110;
+const minZoom = 80;
+const maxZoom = 125;
 const roundSetting = (value, min, max) => Math.min(max, Math.max(min, Math.round(value / settingsStep) * settingsStep));
 const volumeLevels = [0, 1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
 const audioSettings = {
@@ -55,6 +57,7 @@ function applyScale(scale) {
   document.documentElement.style.fontSize = scale + '%';
 }
 applyScale(roundSetting(savedScale, minScale, maxScale));
+settings.cameraZoom = roundSetting(Number.isFinite(settings.cameraZoom) ? settings.cameraZoom : 110, minZoom, maxZoom);
 const motion = () => settings.motion && !reducedMotion.matches;
 const awardKey = 'first-office-achievements-v1';
 let quietEndingSummary = false;
@@ -506,6 +509,7 @@ function renderOffice() {
   office({ scenario: 'studio', director: person(), state: { ...sceneState, company: launchStaff?.map(id => studioWorker(studio, id)) },
     introScene: headquarters ? 'headquarters' : opening?.scene, introSpeech: opening?.speech,
     introMoment: headquarters ? 1850 : introMoment, introOffset,
+    zoomScale: playing ? settings.cameraZoom / 100 : 1,
     floors: playing && floors.length > 1 ? floors : undefined, shiftEndsAt: studio?.pending?.endsAt,
     motion: motion(), animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
   updateShiftDisplay(Date.now());
@@ -1657,7 +1661,15 @@ function settingsView() {
     ${volumeSetting('music', 'Музыка', 'music', 'Громкость музыки')}
     ${volumeSetting('click-sounds', 'Звуковые эффекты', 'speaker', 'Громкость эффектов')}
     <div class="studio-setting">
-      <strong>Масштаб</strong>
+      <strong>Приближение камеры</strong>
+      <label class="studio-setting-range">
+        <input type="range" min="${minZoom}" max="${maxZoom}" step="${settingsStep}" value="${settings.cameraZoom}" data-camera-zoom
+          aria-label="Приближение камеры" aria-valuetext="${settings.cameraZoom}%">
+        <output aria-hidden="true">${settings.cameraZoom}%</output>
+      </label>
+    </div>
+    <div class="studio-setting">
+      <strong>Масштаб интерфейса</strong>
       <label class="studio-setting-range">
         <input type="range" min="${minScale}" max="${maxScale}" step="${settingsStep}" value="${settings.scale}" data-studio-scale
           aria-label="Масштаб игры" aria-valuetext="${settings.scale}%">
@@ -2246,6 +2258,9 @@ dialog.addEventListener('input', event => {
       updateSettingToggle(audioVolume, settings[enabled]);
       if (audioVolume === 'music') audio.syncMusic();
       else audio.syncEffects();
+    } else if (slider.hasAttribute('data-camera-zoom')) {
+      settings.cameraZoom = value;
+      if (!title && studio?.phase === 'office') renderOffice();
     } else applyScale(value);
     const percent = value + '%';
     slider.setAttribute('aria-valuetext', percent);
