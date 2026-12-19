@@ -22,7 +22,7 @@ export const offices = [
 ];
 
 export const bench = { title: 'Стенд для тестирования', price: 480, qa: 4 };
-export const extraDesk = { title: 'Дополнительный стол в основном помещении', price: 720 };
+export const extraDesk = { title: 'Дополнительный стол на первом этаже', price: 720 };
 export const officeCapacity = studio => offices[studio?.office ?? 0].seats +
   (studio?.office === 4 ? studio.extraDeskRooms?.length ?? 0 : 0);
 export const officeDesks = (studio, room = 0) => offices[studio?.office ?? 0].desks +

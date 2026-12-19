@@ -162,14 +162,14 @@ const demoScene = {
   deskCrew: ['dev', 'qa', 'generalist', 'senior'].map(id => studioWorker(demoStudio, id)),
   market: 'home', upgraded: true, equipment: { id: 'bench', ready: 0 },
 };
-let roomFurniture;
-function currentFurniture(level, upgraded, desks, saved) {
-  if (roomFurniture?.level !== level || roomFurniture.upgraded !== upgraded ||
-      roomFurniture.room !== officeRoom || roomFurniture.desks !== desks || roomFurniture.saved !== saved) {
-    roomFurniture = { room: officeRoom, level, upgraded, desks, saved,
-      positions: studioFurniturePositions(level, studioFurniture(level, upgraded, desks), saved, officeRoom) };
+const floorFurniture = [];
+function currentFurniture(level, upgraded, desks, saved, room) {
+  const cached = floorFurniture[room];
+  if (cached?.level !== level || cached.upgraded !== upgraded || cached.desks !== desks || cached.saved !== saved) {
+    floorFurniture[room] = { level, upgraded, desks, saved,
+      positions: studioFurniturePositions(level, studioFurniture(level, upgraded, desks), saved, room) };
   }
-  return roomFurniture.positions;
+  return floorFurniture[room].positions;
 }
 const projectTitle = id => projectById[id].title;
 function draftBrief(id, terms = studio.draftTerms[id]) {
@@ -397,16 +397,19 @@ function renderOffice() {
   const launchStaff = headquarters ? studio.ending.report.office?.staff ?? studio.staff : null;
   const staffCount = (launchStaff ?? studio.staff).length;
   const flower = flowerGrowth(studio);
-  const upgraded = !!studio?.bench && officeRoom === 0;
-  const sceneState = {
-    level, workstations: desks, office: studio?.office ?? 0, room: officeRoom,
-    flowerStage: flower.stage,
-    deskCrew: (studio?.seats ?? []).slice(start, start + desks).map(id => studioWorker(studio, id)),
-    phase: studio?.signal ? 'event' : '',
-    index: studio?.day ?? 0, market: level === 1 ? 'garage' : 'home', upgraded,
-    equipment: upgraded ? { id: 'bench', ready: 0 } : null,
-    furniture: currentFurniture(level, upgraded, desks, studio?.furniture?.[furnitureKey()]),
-  };
+  const floors = rooms.map(({ start, desks }, room) => {
+    const upgraded = !!studio?.bench && room === 0;
+    return {
+      level, workstations: desks, office: studio?.office ?? 0, room,
+      flowerStage: flower.stage,
+      deskCrew: (studio?.seats ?? []).slice(start, start + desks).map(id => studioWorker(studio, id)),
+      phase: studio?.signal ? 'event' : '',
+      index: studio?.day ?? 0, market: level === 1 ? 'garage' : 'home', upgraded,
+      equipment: upgraded ? { id: 'bench', ready: 0 } : null,
+      furniture: currentFurniture(level, upgraded, desks, studio?.furniture?.[furnitureKey(room)], room),
+    };
+  });
+  const sceneState = floors[officeRoom];
   app.classList.toggle('no-motion', !motion());
   app.classList.toggle('studio-intro', !!opening);
   app.classList.toggle('studio-shift-hud', running || !!studio?.reportDue);
@@ -466,11 +469,11 @@ function renderOffice() {
   $('#office-caption').innerHTML = opening ? '' :
     `${textGroup(currentOffice.title, `Занято ${staffCount} из ${capacity}`)}<span class="studio-hero-name">${escapeText(person().name)}</span>
       ${playing && rooms.length > 1 ? `<span class="studio-room-switch">
-        ${button('‹', 'room', { value: officeRoom - 1, disabled: officeRoom === 0, label: 'Предыдущее помещение' })}
-        <span><select data-office-room aria-label="Выбрать помещение">${rooms.map((_, index) =>
-          `<option value="${index}"${index === officeRoom ? ' selected' : ''}>Помещение ${index + 1} из ${rooms.length}</option>`).join('')}</select>
+        ${button('↓', 'room', { value: officeRoom - 1, disabled: officeRoom === 0, label: 'Этаж ниже' })}
+        <span><select data-office-room aria-label="Выбрать этаж">${rooms.map((_, index) =>
+          `<option value="${index}"${index === officeRoom ? ' selected' : ''}>Этаж ${index + 1} из ${rooms.length}</option>`).join('')}</select>
           <small>Столы ${start + 1}–${start + desks}, ${sceneState.deskCrew.filter(Boolean).length} из ${desks} мест</small></span>
-        ${button('›', 'room', { value: officeRoom + 1, disabled: officeRoom === rooms.length - 1, label: 'Следующее помещение' })}
+        ${button('↑', 'room', { value: officeRoom + 1, disabled: officeRoom === rooms.length - 1, label: 'Этаж выше' })}
       </span>` : ''}`;
   const readyBlocks = active && deliveredBlocks(active.brief, active.progress.dev, active.progress.qa);
   $('#metrics').innerHTML = active ? `<article><span class="metric-icon sage">${icon('flag', 17)}</span><div><small>${progress}</small>
@@ -494,7 +497,7 @@ function renderOffice() {
   office({ scenario: 'studio', director: person(), state: { ...sceneState, company: launchStaff?.map(id => studioWorker(studio, id)) },
     introScene: headquarters ? 'headquarters' : opening?.scene, introSpeech: opening?.speech,
     introMoment: headquarters ? 1850 : introMoment, introOffset,
-    shiftEndsAt: studio?.pending?.endsAt,
+    floors: playing && floors.length > 1 ? floors : undefined, shiftEndsAt: studio?.pending?.endsAt,
     motion: motion(), animated: (running || (!!opening && opening.scene !== 'purchase')) && motion(), duration: shiftDuration });
   updateShiftDisplay(Date.now());
   renderHelper();
@@ -1185,19 +1188,19 @@ function investmentsView() {
   const equipment = studio.bench ? '<p>Стенд установлен.</p>' : `<p>Даёт ещё ${bench.qa} ч работы оборудования за смену.
     Тесты блоков и общая приёмка занимают время стенда. Чтобы использовать дополнительные часы, нужен свободный тестировщик или универсал.</p>
     ${button(investmentLabel('Купить стенд за ' + expense(bench.price), 'bench'), 'invest', { value: 'bench', disabled: !studio.pending && studio.cash < bench.price })}`;
-  const expansion = studio.extraDesk ? '<p>Пятый стол в основном помещении установлен.</p>' : `<p>Переносит рабочее место из третьего помещения в основное. Общая вместимость студии остаётся 10 человек.</p>
+  const expansion = studio.extraDesk ? '<p>Пятый стол на первом этаже установлен.</p>' : `<p>Переносит рабочее место с третьего этажа на первый. Общая вместимость студии остаётся 10 человек.</p>
     ${button(investmentLabel('Купить за ' + expense(extraDesk.price), 'extra-desk'), 'invest',
     { value: 'extra-desk', disabled: !studio.pending && studio.cash < extraDesk.price })}`;
   const roomDesk = 'extra-desk-' + officeRoom;
   return layout('Улучшения офиса', `<div class="studio-cards">
     <article class="studio-bench"><h3>${bench.title}</h3>${equipment}
       ${active ? `<p>${constrained ? 'Стенд ограничивает тестирование текущего заказа.' : 'Текущему заказу хватает часов стенда для этой смены.'}</p>` : ''}</article>
-    ${next ? `<article><h3>${next.title}</h3><p>Рабочих мест: ${next.seats}. Помещений: ${officeRooms({ office: studio.office + 1 }).length}. Стенд на ${next.qa} ч тестирования.
+    ${next ? `<article><h3>${next.title}</h3><p>Рабочих мест: ${next.seats}. Этажей: ${officeRooms({ office: studio.office + 1 }).length}. Стенд на ${next.qa} ч тестирования.
       Аренда ${expense(next.rent)} за смену.</p>${button(investmentLabel('Переехать за ' + expense(next.price), 'office'), 'invest',
       { value: 'office', disabled: !studio.pending && studio.cash < next.price })}</article>` : ''}
     ${studio.office === 2 ? `<article><h3>${extraDesk.title}</h3>${expansion}</article>` : ''}
-    ${studio.office === 4 ? `<article><h3>Шестой стол · Помещение ${officeRoom + 1}</h3>
-      <p>В штаб-квартире ${officeCapacity(studio)} из 60 рабочих мест. В каждом помещении можно добавить один стол.</p>
+    ${studio.office === 4 ? `<article><h3>Шестой стол · Этаж ${officeRoom + 1}</h3>
+      <p>В штаб-квартире ${officeCapacity(studio)} из 60 рабочих мест. На каждом этаже можно добавить один стол.</p>
       ${studio.extraDeskRooms?.includes(officeRoom) ? '<p>Шестой стол установлен.</p>' :
       button(investmentLabel('Купить за ' + expense(extraDesk.price), roomDesk), 'invest',
         { value: roomDesk, disabled: !studio.pending && studio.cash < extraDesk.price })}</article>` : ''}
@@ -1267,8 +1270,8 @@ function prepareLayout() {
     positions: { ...studioFurniturePositions(level, items, studio.furniture?.[furnitureKey()], officeRoom) } };
 }
 
-function furnitureKey() {
-  return officeRoom ? `${studio.office}-${officeRoom}` : studio.office;
+function furnitureKey(room = officeRoom) {
+  return room ? `${studio.office}-${room}` : studio.office;
 }
 
 function floorPercent([x, z]) {
@@ -1291,7 +1294,7 @@ function rearrangeView() {
   const { floor, items, selected, message } = layoutDraft;
   const shortNames = { laptop: 'Ноутбук', plant0: 'Горшок', plant1: 'Горшок' };
   const width = floor[2] - floor[0], depth = floor[3] - floor[1];
-  return layout(`Перестановка — ${offices[studio.office].title}${officeRooms(studio).length > 1 ? ', помещение ' + (officeRoom + 1) : ''}`, `<p>Перетащи предмет или выбери его и нажми на свободное место.
+  return layout(`Перестановка — ${offices[studio.office].title}${officeRooms(studio).length > 1 ? ', этаж ' + (officeRoom + 1) : ''}`, `<p>Перетащи предмет или выбери его и нажми на свободное место.
     У препятствия предмет остановится, а на свободное место за ним перескочит. Стрелками можно подвинуть его точнее.</p>
     <div class="studio-floor-plan" data-floor-plan style="aspect-ratio:${width / depth}" aria-label="Вид помещения сверху">
     ${items.map(item => {
@@ -1837,17 +1840,18 @@ document.addEventListener('click', event => {
   if (!trigger || trigger.hidden || trigger.disabled || app.inert || transitioning) return;
   const { studio: action, value } = trigger.dataset;
   const station = Object.keys(pins).find(id => pins[id] === trigger);
+  if (station && $('#scene').hasAttribute('data-lift')) return;
   if (station && ['desk', 'build', 'orders', 'problems'].includes(action) && studio?.phase === 'office') {
     office.walk(station, motion(), () => handleAction(action, value));
   } else handleAction(action, value);
 });
 
 $('#office').addEventListener('click', event => {
-  if (!title && event.target.matches('#scene') && studio?.phase === 'office' && !app.inert) office.walkClick(event, motion());
+  if (!title && event.target.matches('#scene:not([data-lift])') && studio?.phase === 'office' && !app.inert) office.walkClick(event, motion());
 });
 
 $('#office').addEventListener('keydown', event => {
-  if (title || app.inert || studio?.phase !== 'office' || !event.target.matches('#scene')) return;
+  if (title || app.inert || studio?.phase !== 'office' || !event.target.matches('#scene:not([data-lift])')) return;
   const offset = { ArrowLeft: [-.45, .2], ArrowRight: [.45, -.2], ArrowUp: [-.16, -.45], ArrowDown: [.16, .45] }[event.key];
   if (!offset) return;
   event.preventDefault();
@@ -1918,7 +1922,6 @@ function handleAction(action, value) {
       if (studio.phase !== 'office' || !officeRooms(studio)[room]) return;
       officeRoom = room;
       office.cancelWalk();
-      office.position('board');
       renderOffice();
       return;
     }

@@ -238,7 +238,7 @@ export function invest(studio, id) {
     const installed = installFurniture(upgraded, 'desk5', room);
     if (!installed) return studio;
     return entry({ ...installed, cash: roundCash(studio.cash - extraDesk.price) },
-      `Дополнительный стол в помещении №${room + 1}`, -extraDesk.price);
+      `Дополнительный стол на этаже №${room + 1}`, -extraDesk.price);
   }
   if (id === 'extra-desk' && studio.office === 2 && !studio.extraDesk && studio.cash >= extraDesk.price) {
     const upgraded = { ...studio, extraDesk: true };

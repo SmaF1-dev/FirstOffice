@@ -1130,7 +1130,6 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
   }
 
   if (interior?.tile) officeTileFloor(mesh, interior, -4.75, 4.75 + extension, -3.49, 3.49 + depthExtension);
-  const floorFaces = mesh.faces.length;
   const sideWall = interior?.side ?? (garage ? '#c0c0b4' : '#f2e7cb');
   const windowFrame = interior?.frame ?? (garage ? '#768077' : '#f8ead2');
   mesh.box(offset, .015, -3.46, width, 3.38, .19, wall);
@@ -1147,6 +1146,8 @@ function room(variant, state, openWindow, tokenShop, prologue, closing, outcome)
   mesh.box(-4.7, 3.38, zOffset, .24, .095, 7.04 + depthExtension, interior?.trim ?? (garage ? '#ced0c5' : '#fff0d8'));
   mesh.box(offset, .03, -3.33, width - .24, .15, .09, interior?.edge ?? (garage ? '#8e948a' : '#a1ac88'));
   mesh.box(-4.55, .03, .04 + zOffset, .09, .15, 6.69 + depthExtension, interior?.edge ?? (garage ? '#8e948a' : '#c6b58d'));
+  // The software renderer paints the shell before its smaller fixtures.
+  const floorFaces = mesh.faces.length;
 
   if (openWindow) {
     for (const z of [-1.73, .75]) {
@@ -1439,7 +1440,8 @@ void main() {
   gl_Position = vec4(clip, -dot(p, vec3(.478,.515,.709)) / 22., 1.);
   paint = c;
 }`;
-const fragmentSource = `precision mediump float; varying vec3 paint; void main() { gl_FragColor = vec4(paint, 1.); }`;
+const fragmentSource = `precision mediump float; varying vec3 paint; uniform float opacity;
+void main() { gl_FragColor = vec4(paint * opacity, opacity); }`;
 
 function webgl(canvas) {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -1458,12 +1460,14 @@ function webgl(canvas) {
   const scale = gl.getUniformLocation(program, 'zoom');
   const dimensions = gl.getUniformLocation(program, 'size');
   const origin = gl.getUniformLocation(program, 'center');
+  const opacity = gl.getUniformLocation(program, 'opacity');
   const attributes = [['p', 0], ['c', 12]].map(([name, offset]) => {
     const index = gl.getAttribLocation(program, name);
     gl.enableVertexAttribArray(index);
     return [index, offset];
   });
-  const layers = Array.from({ length: 2 }, () => ({ buffer: gl.createBuffer(), data: new Float32Array(0) }));
+  const layers = [];
+  const layerAt = slot => layers[slot] ??= { buffer: gl.createBuffer(), data: new Float32Array(0) };
   function renderLayer(layer, faces, cache) {
     if (!faces?.length) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
@@ -1494,26 +1498,36 @@ function webgl(canvas) {
     }
     gl.drawArrays(gl.TRIANGLES, 0, layer.vertices);
   }
-  return (faces, width, height, zoom, center, ratio, floorFaces, moving) => {
+  return (faces, width, height, zoom, center, ratio, floorFaces, moving, layer = {}) => {
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clear(layer.append ? gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniform1f(opacity, layer.opacity ?? 1);
     gl.uniform2f(dimensions, width, height);
     gl.uniform2f(origin, center[0], center[1]);
     gl.uniform1f(scale, zoom);
-    renderLayer(layers[0], faces, true);
-    renderLayer(layers[1], moving, false);
+    renderLayer(layerAt(layer.slot ?? 0), faces, true);
+    renderLayer(layerAt(1), moving, false);
   };
 }
 
 function software(canvas) {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return () => {};
-  return (faces, width, height, zoom, center, ratio, floorFaces, moving = []) => {
+  const output = canvas.getContext('2d');
+  if (!output) return () => {};
+  const sheet = document.createElement('canvas');
+  return (faces, width, height, zoom, center, ratio, floorFaces, moving = [], layer = {}) => {
+    const translucent = layer.opacity < 1;
+    if (translucent && (sheet.width !== canvas.width || sheet.height !== canvas.height)) {
+      sheet.width = canvas.width;
+      sheet.height = canvas.height;
+    }
+    const ctx = translucent ? sheet.getContext('2d') : output;
+    output.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (!layer.append) output.clearRect(0, 0, width, height);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.clearRect(0, 0, width, height);
+    if (translucent) ctx.clearRect(0, 0, width, height);
     const sorted = [...faces, ...moving].flatMap((face, i) => dot(face.normal, Z) > 0 ? [{
       ...face, floor: i < floorFaces,
-      depth: face.points.reduce((sum, point) => sum + dot(point, Z) / face.points.length, 0),
+      depth: i < floorFaces ? i : face.points.reduce((sum, point) => sum + dot(point, Z) / face.points.length, 0),
     }] : []).sort((a, b) => Number(b.floor) - Number(a.floor) || a.depth - b.depth);
     for (const face of sorted) {
       ctx.beginPath();
@@ -1523,6 +1537,11 @@ function software(canvas) {
       ctx.closePath();
       ctx.fillStyle = `rgb(${face.color.map(value => Math.round(value * 255)).join(' ')})`;
       ctx.fill();
+    }
+    if (translucent) {
+      output.globalAlpha = layer.opacity;
+      output.drawImage(sheet, 0, 0, width, height);
+      output.globalAlpha = 1;
     }
   };
 }
@@ -1740,6 +1759,70 @@ function headquartersOverview(director, company) {
   return { mesh, floorFaces };
 }
 
+const floorHeight = 8.3;
+const liftCenter = level => [studioFloor(level)[2] + 1.05, -.6];
+const floorDelay = room => room * 317 % 1180;
+// Keep both ends of a shift aligned, with staggered movement in between.
+const floorProgress = (progress, room, duration) => progress === null ? null :
+  progress - Math.sin(Math.PI * progress) * floorDelay(room) / duration;
+
+function liftLanding(state) {
+  const { level, upgraded, workstations, furniture } = state;
+  const items = studioFurniture(level, upgraded, workstations);
+  return nearestStudioPosition(level, [studioWalkRight(level), liftCenter(level)[1]], furnitureObstacles(items, furniture));
+}
+
+function liftTrip(previous, target, pose, now, current) {
+  if (current && now < current.start + current.boarding) {
+    return { ...current, to: target.room, duration: 720 + 165 * Math.abs(target.room - current.from) };
+  }
+  const from = current?.height ?? previous.room;
+  const cabin = liftCenter(target.level);
+  const landing = liftLanding(target);
+  const path = current ? [cabin] : studioWalkRoute(previous.level, pose.position, liftLanding(previous),
+    previous.upgraded, previous.furniture, undefined, previous.workstations);
+  const board = pathMetrics([...path, cabin]);
+  return { from, to: target.room, height: from, start: now, board, exit: pathMetrics([cabin, landing]),
+    facing: pose.facing, boarding: Math.min(1150, board.distance * 115),
+    duration: 720 + 165 * Math.abs(target.room - from) };
+}
+
+function ridePose(trip, timestamp) {
+  const elapsed = Math.max(0, timestamp - trip.start);
+  if (elapsed < trip.boarding) {
+    return walkPose(trip.board, elapsed / trip.boarding, elapsed, false, trip.facing, 0);
+  }
+  const progress = clamp((elapsed - trip.boarding) / trip.duration);
+  trip.height = trip.from + (trip.to - trip.from) * ease(progress);
+  if (progress < 1) return { position: trip.exit.path[0], facing: 0 };
+  const exit = clamp((elapsed - trip.boarding - trip.duration) / 310);
+  trip.done = exit === 1;
+  return walkPose(trip.exit, exit, elapsed, false, 0, -.95);
+}
+
+function liftRails(mesh, state, count) {
+  const [x, z] = liftCenter(state.level);
+  const height = state.room === count - 1 ? 2.6 : floorHeight;
+  for (const dx of [-.67, .67]) {
+    mesh.box(x + dx, -.28, z - .63, .09, height, .1, '#45685f');
+    mesh.box(x + dx, -.28, z - .55, .035, height, .05, '#e1be84');
+  }
+  mesh.box(x, -.29, z, 1.84, .24, 1.64, '#45685f');
+  mesh.box(x, -.05, z, 1.84, .06, 1.64, '#dbbe91');
+}
+
+function liftCabin(mesh, level) {
+  const [x, z] = liftCenter(level);
+  mesh.box(x, -.18, z, 1.54, .2, 1.42, '#234c44');
+  mesh.box(x, .02, z, 1.5, .04, 1.39, '#d6bb92');
+  mesh.box(x, .06, z - .62, 1.5, 2.18, .1, '#335f59');
+  mesh.box(x, .15, z - .56, 1.22, 1.94, .025, '#94b9ac');
+  mesh.box(x, 2.18, z, 1.62, .16, 1.5, '#244c43');
+  mesh.box(x, 2.19, z + .76, 1.32, .055, .025, '#ffdc89', true);
+  for (const dz of [-.62, .62]) mesh.box(x + .7, .05, z + dz, .075, 2.14, .075, '#31564f');
+  mesh.box(x + .7, .85, z, .08, .08, 1.29, '#eac289');
+}
+
 export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePins, onFootstep, onSpeech, onChairPush } = {}) {
   let drawMesh = webgl(canvas);
   if (!drawMesh) {
@@ -1773,6 +1856,9 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   let furniture = [];
   let choreography;
   let roomCache;
+  const floorCache = new Map();
+  let trip;
+  let idleTimer;
   let activity;
   let activityFrame;
   let crewFootstep = -1;
@@ -1793,7 +1879,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
 
   function shiftProgress(now = Date.now()) {
     const { shiftEndsAt, duration } = settings;
-    return shiftEndsAt > now ? clamp(1 - (shiftEndsAt - now) / duration) : null;
+    const progress = shiftEndsAt > now ? clamp(1 - (shiftEndsAt - now) / duration) : null;
+    return settings.floors && settings.motion ? floorProgress(progress, settings.state.room, duration) : progress;
   }
 
   function waitForChair() {
@@ -1867,6 +1954,63 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       pitch: .17 * reach, sitting: push >= .94 };
   }
 
+  function floorScene(state) {
+    let cached = floorCache.get(state.room);
+    if (!cached || cached.state.furniture !== state.furniture || cached.state.index !== state.index ||
+        cached.state.flowerStage !== state.flowerStage || cached.state.phase !== state.phase ||
+        state.deskCrew.some((worker, seat) => worker !== cached.state.deskCrew[seat])) {
+      const scene = room('studio', state, false, false, null, null, null);
+      liftRails(scene.mesh, state, settings.floors.length);
+      const cast = state.room === settings.state.room ? choreography : studioCrewScene(state.index, state);
+      cached = { state, scene, cast };
+      floorCache.set(state.room, cached);
+    }
+    return cached;
+  }
+
+  function drawFloors(camera, passenger, active, moving, view, time, progress, timestamp) {
+    const { width, height, zoom, center, ratio } = view;
+    const spacing = floorHeight * Y[1] * zoom;
+    const visible = settings.floors.filter(state => {
+      const y = height / 2 - center[1] - (state.room - camera) * spacing;
+      return y < height + zoom * 6 && y > -zoom * 7;
+    });
+    // Draw the closest storey last so its walls always mask the ghost floors.
+    visible.sort((a, b) => Math.abs(b.room - camera) - Math.abs(a.room - camera));
+    for (const index of floorCache.keys()) {
+      if (index !== settings.state.room && !visible.some(state => state.room === index)) floorCache.delete(index);
+    }
+    for (const [i, state] of visible.entries()) {
+      const distance = Math.abs(state.room - camera);
+      const origin = [center[0], center[1] + (state.room - camera) * spacing];
+      let scene = active, people = moving;
+      if (state.room !== settings.state.room || passenger) {
+        const { scene: background, cast } = floorScene(state);
+        scene = background;
+        const poses = [];
+        const delay = floorDelay(state.room);
+        const phase = floorProgress(progress, state.room, settings.duration);
+        for (const member of cast.crew) {
+          if (!member.occupied) continue;
+          const pose = studioCrewPose(member, cast.scenario, phase, time - delay);
+          if (phase === null && settings.motion) pose.typing = Math.sin((timestamp - delay) / 160 + member.worker) * .65;
+          poses[member.worker] = pose;
+        }
+        if (passenger && state.room === camera) poses[2] = passenger;
+        people = roomPeople(settings.director, state, poses);
+      }
+      if (state.room === camera) liftCabin(people, state.level);
+      const opacity = .29 + .71 * ease(clamp(1 - distance));
+      drawMesh(scene.mesh.faces, width, height, zoom, origin, ratio, scene.floorFaces, people.faces,
+        { append: i > 0, opacity, slot: 2 + state.room % 6 });
+    }
+    if (!passenger || Number.isInteger(camera)) return;
+    const lift = new Mesh();
+    liftCabin(lift, settings.state.level);
+    person(lift, passenger.position[0], .065, passenger.position[1], settings.director, passenger);
+    drawMesh([], width, height, zoom, center, ratio, 0, lift.faces, { append: true });
+  }
+
   function draw(timestamp) {
     if (!settings) return;
     const now = Date.now();
@@ -1914,11 +2058,19 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const extraWidth = Math.max(0, widthExtension - 3.35);
     const title = settings.title;
     const fullStudio = !title && expansion === 2 && !!settings.state?.deskCrew;
+    const tower = settings.floors && !title && closing === null && !outcome;
+    if (!tower && trip) {
+      trip = undefined;
+      canvas.removeAttribute('data-lift');
+    }
+    const passenger = trip && ridePose(trip, timestamp);
+    const camera = trip?.height ?? settings.state?.room;
     const zoom = Math.min(width / (12.6 + expansion * .9 + extraWidth * .85 + depthExtension * .56), height / (9.8 + expansion * .35 + extraWidth * .29 + depthExtension * .43)) *
-      (title ? .85 : fullStudio ? .92 : 1) * (settings.zoomScale ?? 1);
+      (title ? .85 : tower ? (width < height ? .84 : .74) : fullStudio ? .92 : 1) * (settings.zoomScale ?? 1);
     const offset = [extraWidth / 2, 0, depthExtension / 2];
     const center = [width * (title ? (width >= 820 ? .13 : -.065) : fullStudio ? -.045 : -.005) - dot(offset, X) * zoom,
       height * (title && width < 820 ? -.155 : fullStudio ? -.095 : -.12) - dot(offset, Y) * zoom];
+    if (tower) center[1] += height * .065 * (clamp(camera) + clamp(camera - settings.floors.length + 2) - 1);
     projectFloor = (pixelX, pixelY, y = 0) => {
       const u = (pixelX - width / 2 - center[0]) / zoom;
       const v = (height / 2 - center[1] - pixelY) / zoom - Y[1] * y;
@@ -1927,7 +2079,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     };
     const working = !settings.animated || started === null ? null : Math.min(1, time / settings.duration);
     const shift = shiftProgress(now);
-    const progress = conversation ? null : outcome?.animated ? Math.min(.65, outcome.progress) : working;
+    const progress = conversation ? null : outcome?.animated ? Math.min(.65, outcome.progress) :
+      tower ? floorProgress(working, settings.state.room, settings.duration) : working;
     const poses = crewPaths.map((_, worker) => crewPose(worker, progress, time, (settings.state?.index ?? 0) % 3));
     if (choreography) for (const member of choreography.crew) {
       const current = title ? (settings.animated ? .04 : null) : progress;
@@ -1936,7 +2089,12 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
         poses[member.worker] = waitingWorkerPose(borrowedChair);
       } else if (!settings.animated && workerIsAway(member, shift)) {
         poses[member.worker] = { position: member.route.path.at(-1), facing: member.angle };
-      } else poses[member.worker] = studioCrewPose(member, title ? 'title' : choreography.scenario, current, time);
+      } else {
+        const delay = tower ? floorDelay(settings.state.room) : 0;
+        const pose = studioCrewPose(member, title ? 'title' : choreography.scenario, current, time - delay);
+        if (tower && current === null && settings.motion) pose.typing = Math.sin((timestamp - delay) / 160 + member.worker) * .65;
+        poses[member.worker] = pose;
+      }
     }
     if (progress === null || settings.state?.deskCrew) poses[2] = director ?? { position: stationPosition(location), facing: stations[location].facing };
     if (title) poses[2] = { position: [.12, -1.65], facing: .24 };
@@ -1982,12 +2140,24 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const key = [settings.scenario, state?.level, state?.office, state?.room, state?.market, state?.phase, state?.upgraded, state?.branch,
       state?.workstations, state?.furniture, !!state?.deskCrew, state?.equipment?.id, state?.equipment?.ready <= state?.index, openWindow];
     const cacheable = !furnishing && closing === null && !outcome;
-    if (!cacheable || !roomCache || key.some((value, i) => value !== roomCache.key[i])) {
+    if (tower && !openWindow) {
+      roomCache = { key: [], scene: floorScene(state).scene };
+    } else if (!cacheable || !roomCache || key.some((value, i) => value !== roomCache.key[i])) {
       roomCache = { key: cacheable ? key : [], scene: room(settings.scenario, state, openWindow, tokenShop, furnishing, closing, outcome) };
     }
     const { mesh, shopAnchor, floorFaces } = roomCache.scene;
-    const moving = roomPeople(settings.director, state, poses, furnishing, activity);
-    drawMesh(mesh.faces, width, height, zoom, center, ratio, floorFaces, moving.faces);
+    const moving = passenger ? null : roomPeople(settings.director, state, poses, furnishing, activity);
+    if (tower) {
+      drawFloors(camera, passenger, roomCache.scene, moving, { width, height, zoom, center, ratio }, time, working, timestamp);
+      if (trip?.done) trip = undefined;
+      if (trip) {
+        speech.hidden = true;
+        voiceLine();
+        invalidate();
+        return;
+      }
+      canvas.removeAttribute('data-lift');
+    } else drawMesh(mesh.faces, width, height, zoom, center, ratio, floorFaces, moving.faces);
     const anchors = [];
     for (const [id, pin] of Object.entries(pins)) {
       if (pin.hidden) continue;
@@ -2052,6 +2222,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   }
 
   function renderFrame(time) {
+    clearTimeout(idleTimer);
     frame = 0;
     rendering = true;
     for (const [id, callback] of [...jobs]) {
@@ -2065,6 +2236,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     }
     rendering = false;
     if (dirty || animated || jobs.size) scheduleFrame();
+    else if (settings?.motion && settings.floors && !document.hidden &&
+      settings.floors.some(floor => floor.deskCrew.some(Boolean))) {
+      idleTimer = setTimeout(invalidate, 100);
+    }
   }
 
   const resizeObserver = new ResizeObserver(invalidate);
@@ -2089,6 +2264,22 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const borrowedSeat = borrowedChair?.member.seat;
     const ownerChanged = borrowedSeat !== undefined && state?.deskCrew?.[borrowedSeat]?.id !== previous?.deskCrew?.[borrowedSeat]?.id;
     if (geometryChanged || ownerChanged || update.title || update.introScene) standDirector();
+    const sameBuilding = settings?.floors && update.floors && state.level === previous.level;
+    if (!sameBuilding || !update.motion) {
+      trip = undefined;
+      canvas.removeAttribute('data-lift');
+      if (!sameBuilding) floorCache.clear();
+    }
+    if (sameBuilding && state.room !== previous.room) {
+      const start = director ?? stations[location];
+      if (update.motion) {
+        trip = liftTrip(previous, state, start, performance.now(), trip);
+        canvas.setAttribute('data-lift', '');
+      }
+      director = { position: liftLanding(state), facing: -.95 };
+      openWindow = false;
+      conversation = undefined;
+    }
     if (geometryChanged) {
       furniture = state?.deskCrew ? studioFurniture(state.level, state.upgraded, state.workstations) : [];
       if (state?.deskCrew && !update.introScene) alignDirector(state);
@@ -2174,6 +2365,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   };
   refresh.invalidate = invalidate;
   refresh.dispose = () => {
+    clearTimeout(idleTimer);
     resizeObserver.disconnect();
     clearTimeout(chairTimer);
     cancelAnimationFrame(frame);

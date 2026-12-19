@@ -1130,7 +1130,7 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   await inDialog('invest', 'extra-desk');
   assert.equal((await state()).seats.length, 10);
   assert.equal((await state()).cash, 280);
-  assert.match(await dialogText(), /Пятый стол в основном помещении установлен/);
+  assert.match(await dialogText(), /Пятый стол на первом этаже установлен/);
   await inDialog('close');
   await clickAt('#desk4-pin');
   await openView('desk');
@@ -1142,11 +1142,13 @@ export async function checkStudioGame({ evaluate, clickAt, send, until, capture,
   assert.equal(await evaluate('document.querySelector("#office").dataset.room'), '2');
   assert.equal(await evaluate('document.querySelectorAll(".scene-pin[id^=desk]:not([hidden])").length'), 3);
   await action('room', 2);
+  await until(() => evaluate('!document.querySelector("#scene").hasAttribute("data-lift")'), 'приезд на третий этаж');
   await clickAt('#rearrange-pin');
   await openView('rearrange');
   assert.match(await dialogText(), /Стол 9/);
   await inDialog('close');
   await action('room', 1);
+  await until(() => evaluate('!document.querySelector("#scene").hasAttribute("data-lift")'), 'приезд на второй этаж');
   await clickAt('#desk0-pin');
   await openView('desk');
   assert.match(await dialogText(), /Стол 6/);

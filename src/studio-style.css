@@ -115,7 +115,8 @@
 .studio-ui .office-caption .studio-room-switch { gap: .5rem; pointer-events: auto; }
 .studio-room-switch > span { display: grid; text-align: center; gap: .1rem; }
 .studio-room-switch small { color: var(--studio-muted); font-weight: 400; }
-.studio-room-switch button { padding: .2rem .55rem; min-width: 1.8rem; }
+.studio-room-switch button { padding: .2rem .55rem; min-width: 2rem; font-size: 1.2rem; }
+.office-view:has(#scene[data-lift]) .scene-pin { visibility: hidden; pointer-events: none; }
 .studio-room-switch select { max-inline-size: min(15rem, 49vw); font: inherit; color: var(--green); background: transparent; border: 0; }
 .studio-ui .office-speech { max-inline-size: min(21rem, 70vw); white-space: normal; overflow-wrap: anywhere; }
 .studio-ui :is(.office-speech, .studio-tip p) { font-size: var(--studio-body); line-height: 1.45; }
