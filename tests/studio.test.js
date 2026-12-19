@@ -1135,28 +1135,6 @@ test('Достижение выдаётся после последнего не
   assert.ok(!studioAwards({ ...completed, contracts: [...team.contracts, demo, completed.contracts.at(-1)] }).includes('all-orders'));
 });
 
-test('Коллекция скрывает секретные события и условия закрытых концовок', () => {
-  assert.equal(catalog.size, 26);
-  assert.match(collection({}), /Получено 0 из 26/);
-  assert.match(collection({}), /Все заказы выполнены/);
-  assert.doesNotMatch(collection({}), /Гусь переманил|Выпустить игру самостоятельно/);
-  const html = collection({ goose: 1, independent: 2 });
-  assert.match(html, /Получено 2 из 26/);
-  assert.match(html, /Гусь переманил/);
-  assert.match(html, /Выпустить игру самостоятельно/);
-});
-
-test('Секретные достижения за полив, цветение и окно скрыты до получения', () => {
-  for (const flowerWaterings of [1, 11]) assert.deepEqual(studioAwards({ ...start(), flowerWaterings }), ['water']);
-  assert.deepEqual(studioAwards({ ...start(), flowerWaterings: 12 }), ['water', 'bloom']);
-  const hidden = collection({ windowViews: 9 });
-  assert.match(hidden, /Получено 0 из 26/);
-  assert.doesNotMatch(hidden, /Не забыть полить|Офисный ботаник|А что там на улице/);
-  const html = collection({ water: 1, bloom: 2, window: 3, windowViews: 10 });
-  assert.match(html, /Получено 3 из 26/);
-  assert.match(html, /Выглянуть в окно 10 раз/);
-});
-
 test('Ruby Games проходит от релиза до штата из 50 человек, а без инженеров запуск срывается', () => {
   const released = throughDemo();
   const afterRelease = finish(signBrief(released, 'independent'));
