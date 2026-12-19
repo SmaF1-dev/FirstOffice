@@ -112,7 +112,7 @@ officeInfo.append($('#office-caption'), $('#metrics'));
 officeHud.append(officeInfo, $('#control'), $('#footer'));
 app.append(officeHud);
 const pins = { board: $('#board-pin'), team: $('#team-pin'), shop: $('#shop-pin'), archive: $('#archive-pin'), laptop: $('#laptop-pin') };
-for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3', 'desk4', 'window-view', 'flower']) {
+for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3', 'desk4', 'desk5', 'window-view', 'flower']) {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'scene-pin';
@@ -457,7 +457,7 @@ function renderOffice() {
   pins.flower.dataset.value = 'flower';
   pins.flower.disabled = watered;
 
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     const id = 'desk' + i, worker = sceneState.deskCrew[i];
     pin(id, 'desk', worker ? worker.name : `Стол ${start + i + 1} <small>Свободно</small>`, 'team',
       playing && i < desks && (!running || !!worker));
@@ -1188,6 +1188,7 @@ function investmentsView() {
   const expansion = studio.extraDesk ? '<p>Пятый стол в основном помещении установлен.</p>' : `<p>Переносит рабочее место из третьего помещения в основное. Общая вместимость студии остаётся 10 человек.</p>
     ${button(investmentLabel('Купить за ' + expense(extraDesk.price), 'extra-desk'), 'invest',
     { value: 'extra-desk', disabled: !studio.pending && studio.cash < extraDesk.price })}`;
+  const roomDesk = 'extra-desk-' + officeRoom;
   return layout('Улучшения офиса', `<div class="studio-cards">
     <article class="studio-bench"><h3>${bench.title}</h3>${equipment}
       ${active ? `<p>${constrained ? 'Стенд ограничивает тестирование текущего заказа.' : 'Текущему заказу хватает часов стенда для этой смены.'}</p>` : ''}</article>
@@ -1195,6 +1196,11 @@ function investmentsView() {
       Аренда ${expense(next.rent)} за смену.</p>${button(investmentLabel('Переехать за ' + expense(next.price), 'office'), 'invest',
       { value: 'office', disabled: !studio.pending && studio.cash < next.price })}</article>` : ''}
     ${studio.office === 2 ? `<article><h3>${extraDesk.title}</h3>${expansion}</article>` : ''}
+    ${studio.office === 4 ? `<article><h3>Шестой стол · Помещение ${officeRoom + 1}</h3>
+      <p>В штаб-квартире ${officeCapacity(studio)} из 60 рабочих мест. В каждом помещении можно добавить один стол.</p>
+      ${studio.extraDeskRooms?.includes(officeRoom) ? '<p>Шестой стол установлен.</p>' :
+      button(investmentLabel('Купить за ' + expense(extraDesk.price), roomDesk), 'invest',
+        { value: roomDesk, disabled: !studio.pending && studio.cash < extraDesk.price })}</article>` : ''}
     </div><p>Касса ${money(studio.cash)}. ${studio.pending ? 'Покупки вступят в силу после завершения смены.' : 'Переезд и покупка оплачиваются сразу.'}</p>`,
     studio.release ? (draft ? button('К ТЗ', 'brief') : button('К заказам', 'orders')) : '');
 }
@@ -1738,7 +1744,8 @@ function tickShift() {
     return;
   }
   office.cancelWalk();
-  const newFurniture = next.office !== studio.office || next.bench !== studio.bench || next.extraDesk !== studio.extraDesk;
+  const newFurniture = next.office !== studio.office || next.bench !== studio.bench || next.extraDesk !== studio.extraDesk ||
+    next.extraDeskRooms !== studio.extraDeskRooms;
   clearInterval(shiftClock);
   const arrivals = next.knownOffers.length > studio.knownOffers.length;
   completeShift(next);

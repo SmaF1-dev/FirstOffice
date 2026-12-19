@@ -23,13 +23,16 @@ export const offices = [
 
 export const bench = { title: 'Стенд для тестирования', price: 480, qa: 4 };
 export const extraDesk = { title: 'Дополнительный стол в основном помещении', price: 720 };
-export const officeCapacity = studio => offices[studio?.office ?? 0].seats;
-export const officeDesks = studio => offices[studio?.office ?? 0].desks + Number(studio?.office === 2 && studio.extraDesk === true);
+export const officeCapacity = studio => offices[studio?.office ?? 0].seats +
+  (studio?.office === 4 ? studio.extraDeskRooms?.length ?? 0 : 0);
+export const officeDesks = (studio, room = 0) => offices[studio?.office ?? 0].desks +
+  Number(studio?.office === 2 && room === 0 && studio.extraDesk === true ||
+    studio?.office === 4 && !!studio.extraDeskRooms?.includes(room));
 export function officeRooms(studio) {
-  const capacity = officeCapacity(studio);
+  const { seats: capacity, desks: base } = offices[studio?.office ?? 0];
   const firstRoom = officeDesks(studio);
   const rooms = studio?.office === 2 ? [firstRoom, 3, capacity - firstRoom - 3]
-    : Array.from({ length: Math.ceil(capacity / firstRoom) }, (_, index) => Math.min(firstRoom, capacity - index * firstRoom));
+    : Array.from({ length: Math.ceil(capacity / base) }, (_, index) => officeDesks(studio, index));
   let start = 0;
   return rooms.map(desks => {
     const room = { start, desks };

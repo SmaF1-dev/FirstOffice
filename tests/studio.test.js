@@ -10,7 +10,7 @@ import { officeActivityPoint, officeObstacles, stationPosition, studioCrewScene,
 import { heroNameError, resolveHero } from '../src/studio-hero.js';
 import { availableShiftPlans, finalShiftChoices, forecastProject, initialProgress, projectHours, projectReserve, shiftPlans,
   shiftResources } from '../src/studio-planning.js';
-import { analystShiftPay, bench, clientOffers, extraDesk, makeBrief, maxProjectDeadline, officeCapacity, officeDesks, officeRooms,
+import { analystShiftPay, bench, clientOffers, crewCandidates, extraDesk, makeBrief, maxProjectDeadline, officeCapacity, officeDesks, officeRooms,
   offices, platformFunding, platformProjects, roundToTen, studioWorker } from '../src/studio-projects.js';
 import { canPlaceFurniture, dragFurniture, studioFloor, studioFurniture, studioFurniturePositions, studioSafe, studioServer } from '../src/studio-layout.js';
 import { newPostalGame, postalAnalysis, postalMoves, restartPostalGame, sailPostalGame, shortestPostalRoute } from '../src/studio-postal.js';
@@ -1024,6 +1024,38 @@ test('Достижения учитывают только совершённы�
     const expected = ['jackpot', 'absurd'].includes(event.group) ? [event.id] : [];
     if (event.effect === 'end') expected.push('first');
     assert.deepEqual(studioAwards(next), expected);
+  }
+});
+
+test('Штаб-квартира расширяется до 60 мест без пересадки людей между помещениями', () => {
+  let state = restoreStudio({ ...newStudio('misha'), office: 4, contracts: [{ id: 'fair' }],
+    phase: 'office', cash: extraDesk.price * 10, bench: true, extraDesk: true });
+  const people = crewCandidates(state).filter(worker => worker.unlock === 1).map(worker => worker.id);
+  state = people.slice(0, 50).reduce(hire, state);
+  assert.equal(state.staff.length, 50);
+  assert.equal(hire(state, people[50]), state);
+  assert.equal(invest(state, 'extra-desk-10'), state);
+  const poor = { ...state, cash: extraDesk.price - 1 };
+  assert.equal(invest(poor, 'extra-desk-0'), poor);
+  for (const room of [9, 0, 4, 1, 7, 6, 8, 2, 5, 3]) {
+    const id = 'extra-desk-' + room;
+    state = invest(state, id);
+    assert.equal(invest(state, id), state);
+    assert.equal(officeRooms(state).length, 10);
+    const { start, desks } = officeRooms(state)[room];
+    assert.equal(desks, 6);
+    assert.equal(state.seats[start + 5], null);
+    const positions = state.furniture[room ? '4-' + room : 4];
+    const items = studioFurniture(6, room === 0, desks);
+    assert.ok(canPlaceFurniture(6, items, positions, 'desk5', positions.desk5));
+    state = hire(state, people[50 + room]);
+  }
+  state = restoreStudio(JSON.parse(JSON.stringify(state)));
+  assert.equal(state.cash, 0);
+  assert.equal(officeCapacity(state), 60);
+  assert.equal(state.staff.length, 60);
+  for (const [room, { start }] of officeRooms(state).entries()) {
+    assert.deepEqual(state.seats.slice(start, start + 6), [...people.slice(room * 5, room * 5 + 5), people[50 + room]]);
   }
 });
 

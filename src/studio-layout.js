@@ -1,5 +1,5 @@
-export const studioDesks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90], [6.54, .50], [6.90, -2.20]];
-export const studioSeats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93], [6.54, 1.50], [6.90, -1.20]];
+export const studioDesks = [[-1.81, -.93], [1.60, .30], [3.32, 1.90], [6.54, .50], [6.90, -2.20], [4.3, 1.85]];
+export const studioSeats = [[-1.81, .02], [1.60, 1.27], [3.32, 2.93], [6.54, 1.50], [6.90, -1.20], [4.3, 2.85]];
 export const studioSafe = [2.34, -1.12, .80, .62];
 export const studioServer = [3.54, -1.44, .75, .62];
 
@@ -23,7 +23,7 @@ const officeArrangements = {
     desk0: [-1, -.7], desk1: [1.65, -.7], desk2: [4.3, -.7], desk3: [6.95, -.7], desk4: [9.6, -.7],
     sofa: [-3.5, 2.15], laptop: [-2.2, 2.6], safe: [7.7, 3.6], tools: [5.2, -2.75],
     plant0: [-4.1, 3.75], plant1: [12.4, 4.3], cabinet: [11.4, -2.75], server: [11.9, -.6], studioRug: [4.6, 1.8],
-    reception: [10.9, 3.25],
+    reception: [10.9, 3.25], desk5: [4.3, 2.4],
   },
 };
 
@@ -61,7 +61,10 @@ export function studioDefaultPositions(level, room = 0) {
   };
   if (level === 4) positions.prototype = [7.85, rearLounge ? 1.25 : 2.8];
   if (level === 5) positions.conference = [9.45, rearLounge ? .65 : 2.55];
-  if (level === 6) positions.reception = [rearLounge ? 10.9 : 9.5, 2.7];
+  if (level === 6) {
+    positions.reception = [rearLounge ? 10.9 : 9.5, 2.7];
+    positions.desk5 = [9.6, -.75];
+  }
   [...plan].forEach((bay, i) => {
     positions['desk' + i] = [-1 + (bay % 4) * 2.65, bay < 4 ? -.75 : 2.6];
   });
@@ -75,7 +78,7 @@ const workstations = studioDesks.map(([x, z], i) => {
     [[x, z, 1.85, .98], [seatX, seatZ + .12, .58, .77]]);
 });
 
-export function studioFurniture(level, bench, capacity = level + 1) {
+export function studioFurniture(level, bench, capacity = Math.min(level + 1, 5)) {
   const furniture = [
     item('sofa', 'Диван', [-3.12, 1.94, .94, 2.15], undefined, 'sofa'),
     item('laptop', 'Стол с ноутбуком и ковёр', [-2.20, 1.80, 2.68, 2.13], [[-1.75, 2.13, .86, .86]], 'rug'),
@@ -207,8 +210,8 @@ export function dragFurniture(level, furniture, positions, id, from, desired) {
   return { position, blocked: true };
 }
 
-export function findFurniturePosition(level, furniture, positions, id) {
+export function findFurniturePosition(level, furniture, positions, id, room = 0) {
   const placement = furniturePlacement(level, furniture, positions, id);
-  const home = studioDefaultPositions(level)[id] ?? furniture.find(item => item.id === id).bounds.slice(0, 2);
+  const home = studioDefaultPositions(level, room)[id] ?? furniture.find(item => item.id === id).bounds.slice(0, 2);
   return fitsFurniture(placement, home) ? home : closestFurniturePosition(placement, home);
 }

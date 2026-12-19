@@ -1,6 +1,6 @@
 import { heroProfile, resolveHero } from './studio-hero.js';
 import { adjustedWage, bench, clientOffers, crewCandidates, extraDesk, makeBrief, makeCandidates, maxProjectDeadline,
-  officeCapacity, officeDesks, offices, platformFunding, platformProjects, projectById, projects, studioWorker } from './studio-projects.js';
+  officeCapacity, officeDesks, officeRooms, offices, platformFunding, platformProjects, projectById, projects, studioWorker } from './studio-projects.js';
 import { advanceShift, availableShiftPlans, deliveredBlocks, forecastProject, initialProgress, roundCash, shiftPlans, shiftResources } from './studio-planning.js';
 import { eventFromSignal, pickStudioEvent, randomFor } from './studio-events.js';
 import { findFurniturePosition, studioFurniture, studioFurniturePositions } from './studio-layout.js';
@@ -33,7 +33,7 @@ export function newStudio(director, seed = 0, profile) {
     director: resolveHero(director).id, ...(profile ? { profile: heroProfile(director, profile) } : {}), phase: 'intro', cash: openingCash, day: 1, staff: [], assigned: [], office: 0, bench: false,
     active: null, reports: [], contracts: [], analyzedProjects: [], ending: null,
     seed, candidates: makeCandidates(seed), economyVersion, seats: [null, null], knownOffers: [], orderDeadlines: {}, declinedOrders: [], draftTerms: {},
-    furniture: {}, extraDesk: false, flowerWaterings: 0,
+    furniture: {}, extraDesk: false, extraDeskRooms: [], flowerWaterings: 0,
     pending: null, reportDue: false, signal: null, seenEvents: [], cashHistory: [], deferred: [],
     guide: { step: 0, reached: 0, hidden: false, bench: false, rush: false }, rushDay: null,
   };
@@ -206,14 +206,15 @@ function entry(studio, title, amount, day = studio.day) {
   return { ...studio, cashHistory: [...(studio.cashHistory ?? []), { day, title, amount }] };
 }
 
-function installFurniture(studio, id) {
+function installFurniture(studio, id, room = 0) {
   const level = offices[studio.office].room;
-  const items = studioFurniture(level, studio.bench, officeDesks(studio));
-  const positions = studioFurniturePositions(level, items, studio.furniture?.[studio.office]);
-  const position = findFurniturePosition(level, items, positions, id);
+  const key = room ? `${studio.office}-${room}` : studio.office;
+  const items = studioFurniture(level, !room && studio.bench, officeDesks(studio, room));
+  const positions = studioFurniturePositions(level, items, studio.furniture?.[key], room);
+  const position = findFurniturePosition(level, items, positions, id, room);
   if (!position) return null;
   return { ...studio, furniture: { ...studio.furniture,
-    [studio.office]: { ...positions, [id]: position } } };
+    [key]: { ...positions, [id]: position } } };
 }
 
 const installBench = studio => installFurniture({ ...studio, bench: true }, 'server');
@@ -227,6 +228,18 @@ export function invest(studio, id) {
     return installed ? entry({ ...installed, cash: roundCash(studio.cash - bench.price) }, bench.title, -bench.price) : studio;
   }
   const next = nextOffice(studio);
+  if (studio.office === 4 && /^extra-desk-\d+$/.test(id) && studio.cash >= extraDesk.price) {
+    const room = Number(id.slice('extra-desk-'.length));
+    const current = officeRooms(studio)[room];
+    if (!current || studio.extraDeskRooms?.includes(room)) return studio;
+    const seats = [...studio.seats];
+    seats.splice(current.start + current.desks, 0, null);
+    const upgraded = { ...studio, seats, extraDeskRooms: [...(studio.extraDeskRooms ?? []), room] };
+    const installed = installFurniture(upgraded, 'desk5', room);
+    if (!installed) return studio;
+    return entry({ ...installed, cash: roundCash(studio.cash - extraDesk.price) },
+      `Дополнительный стол в помещении №${room + 1}`, -extraDesk.price);
+  }
   if (id === 'extra-desk' && studio.office === 2 && !studio.extraDesk && studio.cash >= extraDesk.price) {
     const upgraded = { ...studio, extraDesk: true };
     const installed = installFurniture(upgraded, 'desk4');

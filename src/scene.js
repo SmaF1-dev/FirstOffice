@@ -611,7 +611,7 @@ const studioShiftLines = {
   infra: ['Серверы готовы к проверке.', 'Проверю нагрузку на стенд.', 'Уточню состояние резервного сервера.'],
 };
 
-const studioCrewSeats = [0, 1, 3, 4, 5];
+const studioCrewSeats = [0, 1, 3, 4, 5, 6];
 
 function shiftLine(state, speaker) {
   const shift = state?.index ?? 0;
@@ -828,6 +828,7 @@ const corridorExits = [
   [seats[2], [2.20, 2.93], [2.20, 3.78]],
   [seats[3], [5.16, 1.50], [5.16, 3.78]],
   [seats[4], [5.16, -1.20], [5.16, 3.78]],
+  [seats[5], [4.3, 3.78]],
 ];
 
 function departurePose(worker, progress, from = corridorExits[2][0]) {
@@ -1399,7 +1400,7 @@ function roomPeople(director, state, poses, prologue, activity) {
   const mesh = new Mesh();
   const staffA = { skin: '#bd815e', shirt: '#678f88', hair: '#392e29' };
   const staffB = { skin: '#e4a77b', shirt: '#bd7864', hair: '#764e36' };
-  const fallback = [staffA, staffB, staffA, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }, staffB];
+  const fallback = [staffA, staffB, staffA, { skin: '#b77f63', shirt: '#718397', hair: '#402e25' }, staffB, staffA];
   const looks = fallback.map((look, seat) => {
     const worker = state?.deskCrew?.[seat];
     return worker?.look ? { ...worker.look, hairstyle: crewHairstyles[worker.id] } : look;
