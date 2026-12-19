@@ -635,14 +635,20 @@ const turnToward = (from, to, amount) => from + Math.atan2(Math.sin(to - from), 
 const facingAt = ([x, z], [a, b]) => Math.atan2(a - x, b - z);
 
 export function studioCrewScene(day, state) {
-  const scenario = ['meeting', 'monitor', 'board'][((day - 1) % 3 + 3) % 3];
+  const floor = state.room ?? 0;
+  const scenario = ['meeting', 'monitor', 'board'][((day - 1 + floor * 2 + Math.floor(floor / 3)) % 3 + 3) % 3];
   const { level, upgraded, furniture: positions, deskCrew, workstations = level + 1 } = state;
   const furniture = studioFurniture(level, upgraded, workstations);
   const offset = (id, point) => point.map((value, axis) => value + furnitureOffset(furniture, id, positions)[axis]);
   const cast = studioCrewSeats.slice(0, workstations).map((worker, seat) => ({
     worker, seat, occupied: !!deskCrew[seat], position: offset(`desk${seat}`, seats[seat]),
+    rhythm: ((day * 43 + floor * 73 + seat * 37 + seat * seat * 7) % 101) / 101,
   }));
   const participants = cast.filter(member => member.occupied);
+  if (participants.length > 1) {
+    const first = (floor + Math.floor((day - 1) / 3)) % participants.length;
+    participants.push(...participants.splice(0, first));
+  }
   const host = scenario === 'monitor' && participants.length > 1 ? participants[1] : undefined;
   const crew = cast.map(member => ({ ...member, route: pathMetrics([member.position]) }));
   const visiting = scenario === 'meeting' ? participants : scenario === 'board' ? participants.slice(0, 2) : participants.slice(0, 1);
@@ -665,11 +671,13 @@ export function studioCrewScene(day, state) {
       if (walk.at(-1) !== target) continue;
       const lookAt = scenario === 'board' ? [target[0] - .36, -3.2]
         : scenario === 'monitor' ? offset(`desk${host?.seat ?? seat}`, desks[host?.seat ?? seat]) : [.18, 1.37];
-      const start = .12 + index * .047, arrive = scenario === 'meeting' ? .45 : .37 + index * .16;
-      const leave = scenario === 'meeting' ? .65 + index * .025 : scenario === 'monitor' ? .62 : .66 + index * .09;
+      const start = .055 + index * .042 + member.rhythm * .095;
+      const arrive = scenario === 'meeting' ? .36 + index * .025 + member.rhythm * .09 :
+        .33 + index * .13 + member.rhythm * .09;
+      const leave = .60 + ((member.rhythm * 3.7 + index * .23) % 1) * .17;
       crew[seat] = { ...member, route: pathMetrics([...exit, ...walk.slice(1)]), angle: facingAt(target, lookAt),
         approach, approachDistance: pathMetrics(exit).distance,
-        start, arrive, leave, finish: Math.min(.95, leave + (arrive - start) * .66) };
+        start, arrive, leave, finish: Math.min(.97, leave + .15 + (arrive - start) * .35) };
       break;
     }
   });
@@ -719,20 +727,30 @@ function walkPose(route, progress, time, returning, startAngle, endAngle) {
 
 function studioCrewPose(member, scenario, progress, time) {
   const { position, occupied, worker, guest, route, start, arrive, leave, finish, angle } = member;
-  const resting = { position, facing: Math.PI, sitting: true, hidden: !occupied, typing: progress === null ? 0 : Math.sin(time / 86 + worker) };
+  const rhythm = member.rhythm;
+  const clock = time * (.78 + rhythm * .49) + rhythm * 4700;
+  const resting = { position, facing: Math.PI, sitting: true, hidden: !occupied, typing: 0 };
   if (!occupied || progress === null) return resting;
+  const pause = Math.max(0, Math.sin(clock / 530)) ** 3;
+  const habit = Math.floor(rhythm * 4);
+  resting.typing = Math.sin(clock / 73) * (1 - pause);
+  resting.pitch = .045 * Math.sin(clock / 390) + pause * (habit === 0 ? -.16 : .07);
+  resting.facing += pause * (habit === 1 ? .78 : habit === 2 ? -.68 : .12);
+  resting.armLift = pause * (habit === 3 ? .55 : .13);
+  resting.reaching = pause * .24;
   if (guest && progress >= guest.arrive - .04 && progress <= guest.leave + .05) {
     const turn = ease(clamp(Math.min((progress - guest.arrive + .04) / .09, (guest.leave + .05 - progress) / .09)));
     return { ...resting, typing: 0, facing: turnToward(Math.PI, facingAt(position, guest.route.path.at(-1)), turn), reaching: .24 * turn };
   }
   if (!route.distance || progress < start || progress >= finish) return resting;
-  if (progress < arrive) return walkPose(route, (progress - start) / (arrive - start), time, false, Math.PI, angle);
-  if (progress > leave) return walkPose(route, 1 - (progress - leave) / (finish - leave), time, true, angle, Math.PI);
+  if (progress < arrive) return walkPose(route, (progress - start) / (arrive - start), clock, false, Math.PI, angle);
+  if (progress > leave) return walkPose(route, 1 - (progress - leave) / (finish - leave), clock, true, angle, Math.PI);
   const gesture = Math.sin(Math.PI * clamp((progress - arrive) / (leave - arrive)));
   return { position: route.path.at(-1), facing: angle,
     reaching: scenario === 'meeting' ? 0 : gesture * .33,
-    armLift: scenario === 'board' ? gesture * .42 : gesture * .16,
-    talking: scenario === 'meeting' && (Math.floor(progress * 23) + worker) % 4 === 0 };
+    pitch: gesture * .075 * Math.sin(clock / 180),
+    armLift: gesture * (.65 + .35 * Math.sin(clock / 139)) * (scenario === 'board' ? .52 : .32),
+    talking: scenario === 'meeting' && Math.sin(clock / 287) > .52 };
 }
 
 function investmentSafe(mesh) {
@@ -1869,6 +1887,27 @@ function headquartersOverview(director, company) {
   return { mesh, floorFaces };
 }
 
+const reactions = {
+  music: ['О, это в главное меню!', 'Ещё раз припев!', 'Так и хочется подпевать.'],
+  coffee: ['Мне тоже, без сахара!', 'А молоко ещё есть?', 'По запаху уже проснулся.'],
+  arcade: ['Ну как, побили рекорд?', 'Я следующий!', 'У меня на третьей паре всё путается.'],
+  victory: ['Все пары! Вот это память!', 'А теперь на время?', 'У нас новый чемпион!'],
+  garden: ['Скоро тут будут джунгли!', 'Тут бы ещё гамак.'],
+  plant: ['Смотри, новый листок!', 'Ему бы поближе к окну.'],
+  book: ['Оставь закладку, я потом дочитаю.', 'А там есть глава про дедлайны?'],
+  workshop: ['Держать или уже отпускать?', 'Винтики в верхнем ящике!'],
+  prototype: ['Оно летает!', 'Можно мне потестировать?'],
+  conference: ['А можно слайд назад?', 'Вот теперь понятно!'],
+  reception: ['К нам кто-то пришёл?', 'Это моя доставка?'],
+  server: ['Только не перезагружай!', 'Потише стал, слышите?'],
+  sofa: ['Подушку подать?', 'Тоже хочу пять минут тишины.'],
+  studioRug: ['Раз, два, три!', 'Мне тоже пора размяться.'],
+  box0: ['Кажется, пора подкачать.', 'А где второе?'],
+  box1: ['Там мой старый джойстик!', 'Так вот где все кабели!'],
+  'window-view': ['Как там погода?', 'Оставь открытым, душно.'],
+  lift: ['Привет! Мы тут!', 'Как дела на других этажах?'],
+};
+
 const floorHeight = 8.3;
 const liftCenter = level => [studioFloor(level)[2] + 1.05, -.6];
 const floorDelay = room => room * 317 % 1180;
@@ -1968,6 +2007,50 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
   let roomCache;
   const floorCache = new Map();
   let trip;
+  let reaction;
+  let lastGroup = false;
+  function react(kind) {
+    const lines = reactions[kind] ?? reactions.plant;
+    const crew = choreography?.crew.filter(member => member.occupied) ?? [];
+    if (!crew.length || settings.title || settings.introScene || exiting || outcome) return;
+    const lead = Math.floor(Math.random() * crew.length);
+    const group = crew.length > 1 && (kind === 'victory' || (!lastGroup && Math.random() < .58));
+    lastGroup = group;
+    const people = group ? [...crew.slice(lead), ...crew.slice(0, lead)] : [crew[lead]];
+    reaction = { people, start: performance.now(), lines, line: Math.floor(Math.random() * lines.length), kind };
+    invalidate();
+  }
+
+  function reactToDirector(poses, timestamp) {
+    if (!reaction) return;
+    const { people, start, lines, line, kind } = reaction;
+    const elapsed = timestamp - start;
+    const duration = people.length > 1 ? 3300 : 2100;
+    if (elapsed >= duration || conversation || exiting || outcome || trip || !poses[2]) {
+      reaction = undefined;
+      return;
+    }
+    invalidate();
+    const reply = people.length > 1 && elapsed >= 1680 ? 1 : 0;
+    const speaker = people[reply].worker;
+    for (const [i, member] of people.entries()) {
+      const pose = poses[member.worker];
+      if (!pose || pose.hidden) continue;
+      const local = elapsed - i * 95 - member.rhythm * 180;
+      if (local < 0) continue;
+      const talking = member.worker === speaker;
+      pose.talking = talking && elapsed > 180 && elapsed < duration - 160;
+      if (!settings.motion) continue;
+      const amount = ease(clamp(Math.min(local / 320, (duration - elapsed) / 420)));
+      const beat = Math.sin(local / (kind === 'music' ? 96 : 145 + member.rhythm * 65));
+      pose.typing = 0;
+      pose.facing = turnToward(pose.facing, facingAt(pose.position, poses[2].position), amount * (pose.sitting ? .7 : .95));
+      pose.armLift = amount * (talking || kind === 'victory' ? .42 + beat * .17 : .14 + beat * .1);
+      pose.pitch = amount * (beat * .1 - .04);
+      if (kind === 'studioRug' || kind === 'victory') pose.elevation = Math.max(0, beat) * amount * .15;
+    }
+    if (elapsed > 180 && elapsed < duration - 160) return { speaker, text: lines[(line + reply) % lines.length] };
+  }
   let idleTimer;
   let activity;
   let activityFrame;
@@ -2246,6 +2329,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
       }
     }
     if (exiting) for (const [worker, pose] of exiting) poses[worker] = pose;
+    const response = reactToDirector(poses, timestamp);
     lastPoses = poses;
     const furnishing = prologue?.pose ? prologue : null;
     const state = settings.state;
@@ -2261,7 +2345,10 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const moving = passenger ? null : roomPeople(settings.director, state, poses, furnishing, activity);
     if (tower) {
       drawFloors(camera, passenger, roomCache.scene, moving, { width, height, zoom, center, ratio }, time, working, timestamp);
-      if (trip?.done) trip = undefined;
+      if (trip?.done) {
+        trip = undefined;
+        if (Math.random() < .4) react('lift');
+      }
       if (trip) {
         speech.hidden = true;
         voiceLine();
@@ -2300,16 +2387,16 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     const staffCount = (state?.workstations ?? expansion + 2) + 1;
     const chairSpeaker = borrowedChair?.line ? borrowedChair.member.worker : undefined;
     const speaker = conversation?.speaker ?? (outcome || exiting ? -1 :
-      chairSpeaker ?? poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden));
+      chairSpeaker ?? response?.speaker ?? poses.slice(0, staffCount).findIndex(pose => pose.talking && !pose.hidden));
     speech.hidden = speaker < 0;
     if (speaker >= 0) {
       const [x, z] = poses[speaker].position;
       const head = [x, 2.17, z];
       speech.style.left = `${width / 2 + center[0] + dot(head, X) * zoom}px`;
       speech.style.top = `${height / 2 - center[1] - dot(head, Y) * zoom}px`;
-      speech.textContent = conversation?.text ?? (speaker === chairSpeaker ? borrowedChair.line : shiftLine(settings.state, speaker));
+      speech.textContent = conversation?.text ?? (speaker === chairSpeaker ? borrowedChair.line : response?.text ?? shiftLine(settings.state, speaker));
       if (!title) voiceLine(speaker, speech.textContent, Math.max(-.55, Math.min(.55, dot(head, X) / 8)));
-      if (conversation) {
+      if (conversation || response) {
         const half = speech.offsetWidth / 2 + 6;
         const x = parseFloat(speech.style.left);
         const left = Math.max(half, Math.min(width - half, x));
@@ -2367,6 +2454,8 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     director = { position, facing: previous.facing };
   }
   const refresh = update => {
+    if (update.title || update.introScene || update.state?.room !== settings?.state?.room ||
+        update.state?.level !== settings?.state?.level) reaction = undefined;
     if (settings?.introScene !== update.introScene) started = null;
     if (settings?.shiftEndsAt !== update.shiftEndsAt) crewFootstep = -1;
     const state = update.state;
@@ -2478,6 +2567,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     invalidate();
   };
   refresh.invalidate = invalidate;
+  refresh.react = react;
   refresh.dispose = () => {
     clearTimeout(idleTimer);
     resizeObserver.disconnect();
@@ -2536,6 +2626,7 @@ export function makeOffice(canvas, pins, speech, { tokenShop = false, arrangePin
     refresh.walk(target, motion, () => {
       if (Math.hypot(director.position[0] - target[0], director.position[1] - target[1]) > .12) return unreachable();
       director.facing = prop ? facingAt(target, [prop.x, prop.z]) : station.facing;
+      if (kind !== 'arcade') react(kind);
       if (!motion || kind === 'arcade') {
         if (prop && kind !== 'arcade') {
           const still = { kind, prop, progress: .6 };

@@ -536,6 +536,7 @@ function open(name) {
 }
 
 function close() {
+  if (view === 'arcade' && arcade) office.react(arcade.found.size === arcade.cards.length ? 'victory' : 'arcade');
   arcade = undefined;
   teamFilters = {};
   if (eventRevealTimer) {
@@ -1703,6 +1704,7 @@ function flipCard(index) {
     if (game.cards[a] === game.cards[b]) {
       game.found.add(a).add(b);
       game.flipped = [];
+      if (game.found.size === game.cards.length) awards.award(['prop-arcade']);
       void audio.play(game.found.size === game.cards.length ? 'award' : 'confirm');
     } else setTimeout(() => {
       if (view !== 'arcade' || arcade !== game) return;
@@ -1729,7 +1731,10 @@ function useProp(prop) {
   audio.unlockEffects();
   office.interact(prop.kind, motion(), () => {
     if (prop.kind === 'arcade') startArcade();
-    else announce(prop.label);
+    else {
+      announce(prop.label);
+      awards.award(['prop-' + prop.kind]);
+    }
   }, () => announce('Нет свободного подхода. Попробуйте переставить предмет.'), () => {
     if (prop.kind === 'music') audio.melody();
     else void audio.play(({ coffee: 'water', garden: 'water', cabinet: 'water', plant: 'water',
