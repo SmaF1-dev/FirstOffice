@@ -753,3 +753,16 @@
 .award-toast strong { display: block; font-size: 1.125rem; margin: .15rem 0; }
 .award-toast small { color: #765116; font-weight: 600; }
 .award-toast .award-icon { width: 2.75rem; height: 2.75rem; }
+.studio-dialog[data-view="studio-arcade"] { width: min(31rem, calc(100% - 1.5rem)); }
+.arcade-board {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: .55rem;
+  background: #263d40; border-radius: 14px; padding: .8rem; margin-top: 1rem;
+}
+.arcade-board button {
+  min-width: 0; aspect-ratio: 1; padding: 0; border-radius: 10px;
+  font: 700 clamp(1.45rem, 5vw, 2rem) Rubik, sans-serif;
+  color: #e6f4d7; background: #426865; border: 2px solid #649389;
+}
+.arcade-board button:hover, .arcade-board button:focus-visible { border-color: #ffda84; }
+.arcade-board .arcade-face { color: #613f28; background: #ffdc93; border-color: #efb966; }
+.arcade-board button:disabled { opacity: 1; background: #a4d5ae; border-color: #85b998; color: #285143; }

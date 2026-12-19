@@ -197,5 +197,20 @@ export function makeStudioAudio(settings) {
     next(0);
   }
 
-  return { syncMusic, setMusicLevel, syncEffects, unlockEffects, play, speak };
+  function melody() {
+    if (!context || !settings.clickSounds || !settings.clickVolume) return;
+    const start = context.currentTime;
+    for (const [i, pitch] of [0, 4, 7, 12, 9, 7, 4, 0].entries()) {
+      const tone = context.createOscillator(), envelope = context.createGain();
+      const at = start + i * .3;
+      tone.frequency.value = 261.63 * 2 ** (pitch / 12);
+      envelope.gain.setValueAtTime(0, at);
+      envelope.gain.linearRampToValueAtTime(.065, at + .015);
+      envelope.gain.exponentialRampToValueAtTime(.0001, at + .55);
+      tone.connect(envelope).connect(effects);
+      tone.start(at);
+      tone.stop(at + .56);
+    }
+  }
+  return { syncMusic, setMusicLevel, syncEffects, unlockEffects, play, speak, melody };
 }

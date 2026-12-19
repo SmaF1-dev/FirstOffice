@@ -173,24 +173,35 @@ export function makeCandidates(seed) {
 
 const defaultCandidates = makeCandidates(0);
 const specialists = [
-  { skill: 'design', role: 'Геймдизайнер', names: ['Вера', 'Кирилл', 'Лина', 'Ренат'], hours: 6, wage: 23,
+  { skill: 'design', role: 'Геймдизайнер', names: 'Вера Кирилл Лина Ренат Ася Матвей Юля Влад Зоя Ян Лиза Тимофей Люба Филипп Агата Вадим Дина Гоша Алиса Макс Рита Алексей Влада Давид Кира Митя Ульяна'.split(' '), hours: 6, wage: 23,
     help: 'Готовит материалы и сценарии по ТЗ.' },
-  { skill: 'infra', role: 'Инженер инфраструктуры', names: ['Лев', 'Тая', 'Марат', 'Нина'], hours: 6, wage: 27,
+  { skill: 'infra', role: 'Инженер инфраструктуры', names: 'Тая Лев Мирослав Нина Инга Фёдор Оксана Павел Лилия Захар Лера Степан Ирина Антон Алина Даниил Саша Елисей Ия Пётр Надя Олег Мира Георгий Маша Константин Майя'.split(' '), hours: 6, wage: 27,
     help: 'Настраивает серверы. Час настройки занимает полчаса общего стенда.' },
-  { skill: 'dev', role: 'Программист', names: ['Артём', 'Полина', 'Иван', 'Диана'], hours: 7, wage: 24,
+  { skill: 'dev', role: 'Программист', names: 'Артём Полина Иван Диана Андрей Рая Никита Варя Мирон Элина Руслан Катерина Витя Арина Савва Инна Демид Регина Игорь Тома Ваня Эля Эмиль Василиса Гриша Лана Юрий'.split(' '), hours: 7, wage: 24,
     help: candidates[0].help },
-  { skill: 'qa', role: 'Тестировщик', names: ['Вика', 'Егор', 'Лада', 'Семён'], hours: 6, wage: 20,
+  { skill: 'qa', role: 'Тестировщик', names: 'Вика Егор Лада Семён Марина Арсений Вита Лёша Ева Валера Люся Виталий Злата Рустам Клара Лёня Ксюша Вова Яся Дима Римма Слава Роза Даня Альбина Дамир Ада'.split(' '), hours: 6, wage: 20,
     help: 'Проверяет блоки и проводит приёмку.' },
-  { skill: 'shared', role: 'Универсал', names: ['Даша', 'Глеб', 'Лена', 'Марк'], hours: 6, wage: 28,
+  { skill: 'shared', role: 'Универсал', names: 'Даша Глеб Лена Марк Юна Родион Лариса Сергей Настя Лука Зина Богдан Тамара Вадик Света Абель Жанна Валентин Луиза Виктор Олеся Марсель Алла Боря Карина Роман Эмма'.split(' '), hours: 6, wage: 28,
     help: candidates[3].help },
 ];
-const departments = [1, 2, 4, 8, 12].flatMap((count, minOffice) => specialists.flatMap(spec => {
+const uniforms = ['#336760', '#af6354', '#84709d', '#40698b', '#a57339', '#587a48', '#a04d70', '#487d89'];
+const haircuts = ['short', 'bob', 'bun', 'ponytail', 'long'];
+const departments = [1, 2, 4, 8, 12].flatMap((count, minOffice) => specialists.flatMap((spec, role) => {
   if (!minOffice && !['design', 'infra'].includes(spec.skill)) return [];
   return Array.from({ length: count }, (_, index) => {
     const serial = minOffice * 12 + index + 1;
+    const ordinal = [0, 1, 3, 7, 15][minOffice] + index;
+    const style = ordinal * 7 + role * 11;
+    const tier = minOffice < 2 ? 0 : [0, 1, -1, 0][(index + role) % 4];
     return {
-      id: `${spec.skill}-${serial}`, name: spec.names[serial % spec.names.length],
-      role: spec.role, skill: spec.skill, grade: 'Специалист', hours: spec.hours, wage: spec.wage,
+      id: `${spec.skill}-${serial}`, name: spec.names[ordinal],
+      role: spec.role, skill: spec.skill, grade: ['Младший', 'Специалист', 'Старший'][tier + 1],
+      hours: spec.hours + tier, wage: spec.wage + tier * 3 + (minOffice >= 2 ? index % 3 - 1 : 0),
+      look: {
+        skin: ['#e5af85', '#bc805c', '#d99976', '#955d49', '#f1bf99'][style % 5],
+        shirt: uniforms[style % uniforms.length], hairstyle: haircuts[(style + minOffice) % haircuts.length],
+        hair: ['#342826', '#b86b38', '#56392d', '#d3a655', '#272638', '#774739'][style % 6],
+      },
       rate: 1, help: spec.help, minOffice, unlock: 1,
     };
   });

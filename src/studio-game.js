@@ -14,7 +14,7 @@ import { present } from './presentation.js';
 import { portrait } from './portrait.js';
 import { heroNameError, heroOptions, heroProfile, resolveHero } from './studio-hero.js';
 import { fadeThrough } from './scene-transition.js';
-import { makeHeroPreview, makeOffice, officeActivityPoint } from './scene.js';
+import { makeHeroPreview, makeOffice, officeActivityPoint, officeProps } from './scene.js';
 import { studioPinLayout } from './studio-pins.js';
 import { eventById, eventFromSignal } from './studio-events.js';
 import { guideStep, guideSteps, tutorialAction, tutorialHint } from './studio-guide.js';
@@ -112,7 +112,9 @@ officeInfo.append($('#office-caption'), $('#metrics'));
 officeHud.append(officeInfo, $('#control'), $('#footer'));
 app.append(officeHud);
 const pins = { board: $('#board-pin'), team: $('#team-pin'), shop: $('#shop-pin'), archive: $('#archive-pin'), laptop: $('#laptop-pin') };
-for (const name of ['monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3', 'desk4', 'desk5', 'window-view', 'flower']) {
+const propPins = ['tools', 'prototype', 'conference', 'reception'];
+let activeProps = [];
+for (const name of [...propPins, 'monitor', 'rearrange', 'desk0', 'desk1', 'desk2', 'desk3', 'desk4', 'desk5', 'window-view', 'flower']) {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'scene-pin';
@@ -410,6 +412,13 @@ function renderOffice() {
     };
   });
   const sceneState = floors[officeRoom];
+  activeProps = playing ? officeProps(sceneState) : [];
+  sceneState.props = activeProps;
+  for (const id of propPins) {
+    const prop = sceneState.props.find(item => item.id === id);
+    pin(id, 'use-prop', prop?.label ?? '', prop?.kind === 'garden' ? 'plant' : 'game', !!prop);
+    pins[id].dataset.value = id;
+  }
   app.classList.toggle('no-motion', !motion());
   app.classList.toggle('studio-intro', !!opening);
   app.classList.toggle('studio-shift-hud', running || !!studio?.reportDue);
@@ -521,6 +530,7 @@ function open(name) {
 }
 
 function close() {
+  arcade = undefined;
   teamFilters = {};
   if (eventRevealTimer) {
     clearTimeout(eventRevealTimer);
@@ -1657,7 +1667,63 @@ function settingsView() {
   </div>`, primary('Готово', 'close'));
 }
 
+let arcade;
+function startArcade() {
+  const cards = [...'◆★☀♥♣☾◆★☀♥♣☾'];
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  arcade = { cards, found: new Set(), flipped: [], turns: 0 };
+  open('arcade');
+}
+
+function flipCard(index) {
+  const game = arcade;
+  if (!game || game.found.has(index) || game.flipped.includes(index) || game.flipped.length === 2) return;
+  game.flipped.push(index);
+  if (game.flipped.length === 2) {
+    game.turns++;
+    const [a, b] = game.flipped;
+    if (game.cards[a] === game.cards[b]) {
+      game.found.add(a).add(b);
+      game.flipped = [];
+      void audio.play(game.found.size === game.cards.length ? 'award' : 'confirm');
+    } else setTimeout(() => {
+      if (view !== 'arcade' || arcade !== game) return;
+      game.flipped = [];
+      renderDialog();
+    }, 750);
+  }
+  renderDialog();
+}
+
+function arcadeView() {
+  const { cards, flipped, found, turns } = arcade;
+  return layout('Игровой автомат', `<p aria-live="polite">${found.size === cards.length ? 'Все пары собраны!' : 'Открывайте по две карточки и находите пары.'}
+    Пар — ${found.size / 2} из 6. Ходов — ${turns}.</p>
+    <div class="arcade-board">${cards.map((symbol, i) => {
+      const solved = found.has(i), visible = solved || flipped.includes(i);
+      return button(visible ? symbol : '?', 'flip-card', { value: i, disabled: solved,
+        style: visible ? 'arcade-face' : 'arcade-back', label: `Карточка ${i + 1}${visible ? ', ' + symbol : ''}` });
+    }).join('')}</div>`, button('Новая игра', 'arcade-reset') + primary('В офис', 'close'));
+}
+
+function useProp(prop) {
+  if (!prop || studio.phase !== 'office' || $('#scene').hasAttribute('data-lift')) return;
+  audio.unlockEffects();
+  office.interact(prop.kind, motion(), () => {
+    if (prop.kind === 'arcade') startArcade();
+    else announce(prop.label);
+  }, () => announce('Нет свободного подхода. Попробуйте переставить предмет.'), () => {
+    if (prop.kind === 'music') audio.melody();
+    else void audio.play(({ coffee: 'water', garden: 'water', cabinet: 'water', plant: 'water',
+      reception: 'notice', book: 'paper', server: 'typing', sofa: 'bed' })[prop.kind] ?? 'deskTap');
+  }, prop);
+}
+
 const views = {
+  arcade: arcadeView,
   achievements: () => layout('Достижения', awards.html()),
   practice: practiceView,
   setup: setupView, orders: projectsView, brief: briefView, team: teamView, staff: staffCheckView,
@@ -1846,8 +1912,18 @@ document.addEventListener('click', event => {
   } else handleAction(action, value);
 });
 
+$('#office').addEventListener('pointermove', event => {
+  if (!event.target.matches('#scene') || title) return;
+  const prop = office.propAt(event);
+  event.target.title = prop?.label ?? '';
+  event.target.style.cursor = prop ? 'pointer' : '';
+});
+
 $('#office').addEventListener('click', event => {
-  if (!title && event.target.matches('#scene:not([data-lift])') && studio?.phase === 'office' && !app.inert) office.walkClick(event, motion());
+  if (title || !event.target.matches('#scene:not([data-lift])') || studio?.phase !== 'office' || app.inert) return;
+  const prop = office.propAt(event);
+  if (prop) useProp(prop);
+  else office.walkClick(event, motion());
 });
 
 $('#office').addEventListener('keydown', event => {
@@ -1868,6 +1944,9 @@ $('#office-caption').addEventListener('change', event => {
 function handleAction(action, value) {
   switch (action) {
     case 'title-new': showEditor(); return;
+    case 'use-prop': useProp(activeProps.find(prop => prop.id === value)); return;
+    case 'flip-card': flipCard(Number(value)); return;
+    case 'arcade-reset': startArcade(); return;
     case 'achievements': open('achievements'); return;
     case 'presentation': showPresentation(); return;
     case 'title-continue': resumeCampaign(); return;
